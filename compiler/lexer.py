@@ -1,0 +1,101 @@
+"""Convert MyLang source text into tokens."""
+
+from __future__ import annotations
+
+from compiler.tokens import Token, TokenKind
+
+
+_KEYWORDS = {
+    "fn": TokenKind.FN,
+    "return": TokenKind.RETURN,
+    "i64": TokenKind.I64,
+}
+
+_SINGLE_CHARACTER_TOKENS = {
+    "(": TokenKind.LEFT_PAREN,
+    ")": TokenKind.RIGHT_PAREN,
+    "{": TokenKind.LEFT_BRACE,
+    "}": TokenKind.RIGHT_BRACE,
+    "+": TokenKind.PLUS,
+    "-": TokenKind.MINUS,
+    "*": TokenKind.STAR,
+    ";": TokenKind.SEMICOLON,
+}
+
+
+class LexerError(ValueError):
+    """Raised when source text contains an unsupported character."""
+
+
+def tokenize(source: str) -> list[Token]:
+    """Tokenize version-zero MyLang source code."""
+    tokens: list[Token] = []
+    index = 0
+    line = 1
+    column = 1
+
+    def advance() -> str:
+        nonlocal index, line, column
+        character = source[index]
+        index += 1
+        if character == "\n":
+            line += 1
+            column = 1
+        else:
+            column += 1
+        return character
+
+    while index < len(source):
+        character = source[index]
+
+        if character.isspace():
+            advance()
+            continue
+
+        start_index = index
+        start_line = line
+        start_column = column
+
+        if character == "-" and index + 1 < len(source) and source[index + 1] == ">":
+            advance()
+            advance()
+            tokens.append(Token(TokenKind.ARROW, "->", start_line, start_column))
+            continue
+
+        if "0" <= character <= "9":
+            while index < len(source) and "0" <= source[index] <= "9":
+                advance()
+            lexeme = source[start_index:index]
+            tokens.append(
+                Token(
+                    TokenKind.INTEGER,
+                    lexeme,
+                    start_line,
+                    start_column,
+                    int(lexeme),
+                )
+            )
+            continue
+
+        if character == "_" or character.isalpha():
+            while index < len(source):
+                current = source[index]
+                if current != "_" and not current.isalnum():
+                    break
+                advance()
+            lexeme = source[start_index:index]
+            kind = _KEYWORDS.get(lexeme, TokenKind.IDENTIFIER)
+            tokens.append(Token(kind, lexeme, start_line, start_column))
+            continue
+
+        if kind := _SINGLE_CHARACTER_TOKENS.get(character):
+            advance()
+            tokens.append(Token(kind, character, start_line, start_column))
+            continue
+
+        raise LexerError(
+            f"{start_line}:{start_column}: unexpected character {character!r}"
+        )
+
+    tokens.append(Token(TokenKind.EOF, "", line, column))
+    return tokens
