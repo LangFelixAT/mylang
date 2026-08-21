@@ -1,0 +1,41 @@
+# Roadmap
+
+Each milestone should end with an executable example and automated tests.
+
+## 0. Return 42
+
+- Tokenize the version-zero language.
+- Parse it into an abstract syntax tree.
+- Validate the required `main` function and `i64` return type.
+- Generate readable x86-64 assembly.
+- Assemble and link a native Windows executable.
+- Verify that the process exits with code 42.
+
+## 1. Small programs
+
+- Function parameters and calls.
+- Local variables.
+- Comparisons and `bool`.
+- `if` and `while`.
+
+## 2. Systems-language core
+
+- Fixed-width signed and unsigned integer types.
+- Bitwise operations.
+- Arrays and structs.
+- Pointers and explicit loads and stores.
+- Volatile memory operations.
+- External functions and assembly interoperability.
+
+## 3. Freestanding target
+
+- Generate code without an operating-system runtime.
+- Define the freestanding entry-point contract.
+- Build a small standard library that is optional rather than language-mandated.
+- Run compiler-generated code in an emulator.
+
+## 4. Bare metal
+
+- Write a bootloader.
+- Load and enter a MyLang kernel.
+- Add serial output, interrupts, and memory management incrementally.
