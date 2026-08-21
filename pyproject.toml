@@ -1,0 +1,11 @@
+[project]
+name = "mylang-compiler"
+version = "0.1.0"
+description = "A small compiled x86-64 systems language built for learning"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]

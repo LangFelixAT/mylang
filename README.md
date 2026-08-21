@@ -24,6 +24,21 @@ The initial pipeline will be:
 MyLang source -> MyLang compiler -> x86-64 assembly -> assembler/linker -> executable
 ```
 
+## Development
+
+The bootstrap compiler is a Python 3.12 package in `compiler/`. Run its command
+line interface with:
+
+```powershell
+python -m compiler --help
+```
+
+Run the test suite with:
+
+```powershell
+python -m pytest
+```
+
 ## Project principles
 
 - Learn each layer instead of hiding it behind a large compiler framework.
