@@ -53,6 +53,36 @@ primary        = INTEGER | "(", expression, ")";
 - Arithmetic overflow wraps modulo 2^64; it is not undefined behavior.
 - `main` returns its result to the hosted environment.
 
+## Version 1: initialized local variables
+
+Version 1 adds explicitly typed local variables and name expressions:
+
+```text
+i64 main() {
+    i64 x = 20;
+    i64 y = x + 22;
+    return y;
+}
+```
+
+These productions replace the corresponding Version 0 productions:
+
+```text
+block                = "{", { variable_declaration }, return_statement, "}";
+variable_declaration = type, IDENTIFIER, "=", expression, ";";
+primary              = INTEGER | IDENTIFIER | "(", expression, ")";
+```
+
+Local-variable semantics:
+
+- Every variable declaration requires an initializer.
+- Initializers and declarations execute from top to bottom.
+- A variable is visible only after its initializer has been evaluated.
+- A name must refer to an earlier declaration in the same function.
+- Declaring the same name twice is an error.
+- Assignment is not supported yet.
+- Declarations precede the function's one required final `return`.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

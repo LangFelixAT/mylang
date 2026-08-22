@@ -22,6 +22,7 @@ class TokenKind(Enum):
     PLUS = auto()
     MINUS = auto()
     STAR = auto()
+    EQUAL = auto()
     SEMICOLON = auto()
 
     EOF = auto()

@@ -11,6 +11,7 @@ from compiler import __version__
 from compiler.codegen import generate
 from compiler.lexer import LexerError, tokenize
 from compiler.parser import ParserError, parse
+from compiler.semantic import SemanticError, analyze
 
 
 def create_argument_parser() -> argparse.ArgumentParser:
@@ -52,7 +53,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         program = parse(tokenize(source))
-    except (LexerError, ParserError) as error:
+        analyze(program)
+    except (LexerError, ParserError, SemanticError) as error:
         print(f"{arguments.source}:{error}", file=sys.stderr)
         return 1
 

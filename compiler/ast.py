@@ -16,8 +16,20 @@ class BinaryOperator(Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class SourceLocation:
+    line: int
+    column: int
+
+
+@dataclass(frozen=True, slots=True)
 class IntegerLiteral:
     value: int
+
+
+@dataclass(frozen=True, slots=True)
+class NameExpression:
+    name: str
+    location: SourceLocation
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,7 +39,7 @@ class BinaryExpression:
     right: Expression
 
 
-Expression: TypeAlias = IntegerLiteral | BinaryExpression
+Expression: TypeAlias = IntegerLiteral | NameExpression | BinaryExpression
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,10 +48,26 @@ class ReturnStatement:
 
 
 @dataclass(frozen=True, slots=True)
+class VariableDeclaration:
+    name: str
+    type_name: str
+    initializer: Expression
+    location: SourceLocation
+
+
+Statement: TypeAlias = VariableDeclaration | ReturnStatement
+
+
+@dataclass(frozen=True, slots=True)
+class Block:
+    statements: tuple[Statement, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Function:
     name: str
     return_type: str
-    body: ReturnStatement
+    body: Block
 
 
 @dataclass(frozen=True, slots=True)

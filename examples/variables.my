@@ -1,0 +1,5 @@
+i64 main() {
+    i64 x = 20;
+    i64 y = x + 22;
+    return y;
+}

@@ -98,6 +98,36 @@ def test_reports_source_errors_without_a_traceback(tmp_path: Path) -> None:
     assert not output_path.exists()
 
 
+def test_reports_semantic_errors_without_a_traceback(tmp_path: Path) -> None:
+    source_path = tmp_path / "unknown.my"
+    output_path = tmp_path / "unknown.s"
+    source_path.write_text(
+        """i64 main() {
+    return missing;
+}
+""",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "compiler",
+            str(source_path),
+            "-o",
+            str(output_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1
+    assert result.stderr == f"{source_path}:2:12: unknown variable 'missing'\n"
+    assert not output_path.exists()
+
+
 def test_reports_a_missing_source_file_without_a_traceback(tmp_path: Path) -> None:
     source_path = tmp_path / "missing.my"
     output_path = tmp_path / "missing.s"

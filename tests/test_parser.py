@@ -3,10 +3,14 @@ import pytest
 from compiler.ast import (
     BinaryExpression,
     BinaryOperator,
+    Block,
     Function,
     IntegerLiteral,
+    NameExpression,
     Program,
     ReturnStatement,
+    SourceLocation,
+    VariableDeclaration,
 )
 from compiler.lexer import tokenize
 from compiler.parser import ParserError, parse
@@ -19,11 +23,50 @@ def test_parses_complete_program() -> None:
         function=Function(
             name="main",
             return_type="i64",
-            body=ReturnStatement(
-                expression=BinaryExpression(
-                    left=IntegerLiteral(value=6),
-                    operator=BinaryOperator.MULTIPLY,
-                    right=IntegerLiteral(value=7),
+            body=Block(
+                statements=(
+                    ReturnStatement(
+                        expression=BinaryExpression(
+                            left=IntegerLiteral(value=6),
+                            operator=BinaryOperator.MULTIPLY,
+                            right=IntegerLiteral(value=7),
+                        )
+                    ),
+                )
+            ),
+        )
+    )
+
+
+def test_parses_a_variable_declaration_and_name_use() -> None:
+    source = """i64 main() {
+    i64 x = 20;
+    return x + 22;
+}
+"""
+
+    assert parse(tokenize(source)) == Program(
+        function=Function(
+            name="main",
+            return_type="i64",
+            body=Block(
+                statements=(
+                    VariableDeclaration(
+                        name="x",
+                        type_name="i64",
+                        initializer=IntegerLiteral(value=20),
+                        location=SourceLocation(line=2, column=9),
+                    ),
+                    ReturnStatement(
+                        expression=BinaryExpression(
+                            left=NameExpression(
+                                name="x",
+                                location=SourceLocation(line=3, column=12),
+                            ),
+                            operator=BinaryOperator.ADD,
+                            right=IntegerLiteral(value=22),
+                        )
+                    ),
                 )
             ),
         )
@@ -33,7 +76,9 @@ def test_parses_complete_program() -> None:
 def test_multiplication_has_higher_precedence_than_addition() -> None:
     source = "i64 main() { return 1 + 2 * 3; }"
 
-    expression = parse(tokenize(source)).function.body.expression
+    return_statement = parse(tokenize(source)).function.body.statements[-1]
+    assert isinstance(return_statement, ReturnStatement)
+    expression = return_statement.expression
 
     assert expression == BinaryExpression(
         left=IntegerLiteral(value=1),
@@ -49,7 +94,9 @@ def test_multiplication_has_higher_precedence_than_addition() -> None:
 def test_parentheses_override_operator_precedence() -> None:
     source = "i64 main() { return (1 + 2) * 3; }"
 
-    expression = parse(tokenize(source)).function.body.expression
+    return_statement = parse(tokenize(source)).function.body.statements[-1]
+    assert isinstance(return_statement, ReturnStatement)
+    expression = return_statement.expression
 
     assert expression == BinaryExpression(
         left=BinaryExpression(
@@ -65,7 +112,9 @@ def test_parentheses_override_operator_precedence() -> None:
 def test_subtraction_is_left_associative() -> None:
     source = "i64 main() { return 10 - 3 - 2; }"
 
-    expression = parse(tokenize(source)).function.body.expression
+    return_statement = parse(tokenize(source)).function.body.statements[-1]
+    assert isinstance(return_statement, ReturnStatement)
+    expression = return_statement.expression
 
     assert expression == BinaryExpression(
         left=BinaryExpression(
@@ -88,6 +137,19 @@ def test_reports_the_location_of_a_missing_semicolon() -> None:
         parse(tokenize(source))
 
     assert str(error.value) == "3:1: expected ';', found '}'"
+
+
+def test_requires_a_variable_initializer() -> None:
+    source = """i64 main() {
+    i64 x;
+    return x;
+}
+"""
+
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert str(error.value) == "2:10: expected '=', found ';'"
 
 
 def test_rejects_tokens_after_the_function() -> None:

@@ -2,7 +2,7 @@
 
 Each milestone should end with an executable example and automated tests.
 
-## 0. Return 42
+## 0. Return 42 (complete)
 
 - Tokenize the version-zero language.
 - Parse it into an abstract syntax tree.
@@ -13,8 +13,8 @@ Each milestone should end with an executable example and automated tests.
 
 ## 1. Small programs
 
+- Local variables. (complete)
 - Function parameters and calls.
-- Local variables.
 - Comparisons and `bool`.
 - `if` and `while`.
 

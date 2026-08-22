@@ -86,11 +86,57 @@ main:
     )
 
 
+def test_generates_stack_storage_for_local_variables() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 x = 20;
+    i64 y = x + 22;
+    return y;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 20
+    mov qword ptr [rbp - 8], rax
+    mov rax, qword ptr [rbp - 8]
+    push rax
+    mov rax, 22
+    pop rcx
+    add rax, rcx
+    mov qword ptr [rbp - 16], rax
+    mov rax, qword ptr [rbp - 16]
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
 def test_generated_assembly_returns_the_expression_result(tmp_path: Path) -> None:
     clang = shutil.which("clang")
     assert clang is not None, "Clang must be installed to run this integration test"
 
-    program = parse(tokenize("i64 main() { return (20 + 2) * 2 - 2; }"))
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 x = 20;
+    i64 y = x + 22;
+    return y;
+}
+"""
+        )
+    )
     assembly_path = tmp_path / "program.s"
     executable_path = tmp_path / "program.exe"
     assembly_path.write_text(generate(program), encoding="utf-8")

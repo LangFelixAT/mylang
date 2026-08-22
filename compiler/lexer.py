@@ -18,6 +18,7 @@ _SINGLE_CHARACTER_TOKENS = {
     "+": TokenKind.PLUS,
     "-": TokenKind.MINUS,
     "*": TokenKind.STAR,
+    "=": TokenKind.EQUAL,
     ";": TokenKind.SEMICOLON,
 }
 

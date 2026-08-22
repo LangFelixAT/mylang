@@ -5,16 +5,21 @@ from __future__ import annotations
 from compiler.ast import (
     BinaryExpression,
     BinaryOperator,
+    Block,
     Expression,
     Function,
     IntegerLiteral,
+    NameExpression,
     Program,
     ReturnStatement,
+    SourceLocation,
+    VariableDeclaration,
 )
 from compiler.tokens import Token, TokenKind
 
 _TOKEN_NAMES = {
     TokenKind.EOF: "end of file",
+    TokenKind.EQUAL: "'='",
     TokenKind.SEMICOLON: "';'",
 }
 
@@ -36,9 +41,10 @@ class _Parser:
         self._consume(TokenKind.LEFT_PAREN)
         self._consume(TokenKind.RIGHT_PAREN)
         self._consume(TokenKind.LEFT_BRACE)
-        self._consume(TokenKind.RETURN)
-        expression = self._parse_expression()
-        self._consume(TokenKind.SEMICOLON)
+        statements = []
+        while self._check(TokenKind.I64):
+            statements.append(self._parse_variable_declaration())
+        statements.append(self._parse_return_statement())
         self._consume(TokenKind.RIGHT_BRACE)
         self._consume(TokenKind.EOF)
 
@@ -46,9 +52,28 @@ class _Parser:
             function=Function(
                 name=name.lexeme,
                 return_type=return_type.lexeme,
-                body=ReturnStatement(expression=expression),
+                body=Block(statements=tuple(statements)),
             )
         )
+
+    def _parse_variable_declaration(self) -> VariableDeclaration:
+        type_token = self._consume(TokenKind.I64)
+        name = self._consume(TokenKind.IDENTIFIER)
+        self._consume(TokenKind.EQUAL)
+        initializer = self._parse_expression()
+        self._consume(TokenKind.SEMICOLON)
+        return VariableDeclaration(
+            name=name.lexeme,
+            type_name=type_token.lexeme,
+            initializer=initializer,
+            location=SourceLocation(line=name.line, column=name.column),
+        )
+
+    def _parse_return_statement(self) -> ReturnStatement:
+        self._consume(TokenKind.RETURN)
+        expression = self._parse_expression()
+        self._consume(TokenKind.SEMICOLON)
+        return ReturnStatement(expression=expression)
 
     def _parse_expression(self) -> Expression:
         expression = self._parse_term()
@@ -87,6 +112,13 @@ class _Parser:
             expression = self._parse_expression()
             self._consume(TokenKind.RIGHT_PAREN)
             return expression
+
+        if self._check(TokenKind.IDENTIFIER):
+            token = self._advance()
+            return NameExpression(
+                name=token.lexeme,
+                location=SourceLocation(line=token.line, column=token.column),
+            )
 
         token = self._consume(TokenKind.INTEGER)
         assert token.value is not None

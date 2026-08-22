@@ -64,6 +64,15 @@ def test_arrow_is_not_an_operator() -> None:
     assert str(error.value) == "1:2: unexpected character '>'"
 
 
+def test_tokenizes_variable_initializer_operator() -> None:
+    tokens = tokenize("=")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.EQUAL,
+        TokenKind.EOF,
+    ]
+
+
 def test_empty_source_produces_eof() -> None:
     assert tokenize("") == [
         Token(TokenKind.EOF, "", line=1, column=1),
