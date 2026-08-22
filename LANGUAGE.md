@@ -80,8 +80,38 @@ Local-variable semantics:
 - A variable is visible only after its initializer has been evaluated.
 - A name must refer to an earlier declaration in the same function.
 - Declaring the same name twice is an error.
-- Assignment is not supported yet.
 - Declarations precede the function's one required final `return`.
+
+## Version 2: assignment
+
+Version 2 allows an existing local variable to receive a new value:
+
+```text
+i64 main() {
+    i64 x = 20;
+    x = x + 22;
+    return x;
+}
+```
+
+This production replaces Version 1's `block` production and adds assignment
+statements:
+
+```text
+block                = "{", { variable_declaration | assignment_statement },
+                       return_statement, "}";
+assignment_statement = IDENTIFIER, "=", expression, ";";
+```
+
+Assignment semantics:
+
+- The assignment target must have been declared earlier in the same function.
+- The right-hand expression is evaluated before the target receives its new
+  value, so `x = x + 1;` reads the old value of `x`.
+- Assignment is a statement and does not produce a value.
+- Statements execute from top to bottom.
+- Declarations and assignments precede the function's one required final
+  `return`.
 
 ## Long-term constraints
 

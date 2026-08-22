@@ -1,6 +1,7 @@
 """Validate meaning that cannot be checked by the parser alone."""
 
 from compiler.ast import (
+    AssignmentStatement,
     BinaryExpression,
     Expression,
     IntegerLiteral,
@@ -29,6 +30,15 @@ def analyze(program: Program) -> None:
                 )
             _analyze_expression(statement.initializer, names)
             names.add(statement.name)
+            continue
+        if isinstance(statement, AssignmentStatement):
+            if statement.name not in names:
+                location = statement.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"unknown variable {statement.name!r}"
+                )
+            _analyze_expression(statement.expression, names)
             continue
         if isinstance(statement, ReturnStatement):
             _analyze_expression(statement.expression, names)

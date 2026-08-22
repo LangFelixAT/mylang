@@ -1,6 +1,7 @@
 import pytest
 
 from compiler.ast import (
+    AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
     Block,
@@ -70,6 +71,30 @@ def test_parses_a_variable_declaration_and_name_use() -> None:
                 )
             ),
         )
+    )
+
+
+def test_parses_assignment_as_a_statement() -> None:
+    source = """i64 main() {
+    i64 x = 20;
+    x = x + 22;
+    return x;
+}
+"""
+
+    assignment = parse(tokenize(source)).function.body.statements[1]
+
+    assert assignment == AssignmentStatement(
+        name="x",
+        expression=BinaryExpression(
+            left=NameExpression(
+                name="x",
+                location=SourceLocation(line=3, column=9),
+            ),
+            operator=BinaryOperator.ADD,
+            right=IntegerLiteral(value=22),
+        ),
+        location=SourceLocation(line=3, column=5),
     )
 
 

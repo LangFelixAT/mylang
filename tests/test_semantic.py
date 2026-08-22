@@ -54,3 +54,20 @@ def test_reports_a_duplicate_variable() -> None:
         analyze(program)
 
     assert str(error.value) == "3:9: duplicate variable 'x'"
+
+
+def test_reports_assignment_to_an_unknown_variable() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    missing = 42;
+    return 0;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "2:5: unknown variable 'missing'"

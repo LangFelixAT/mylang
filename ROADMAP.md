@@ -14,6 +14,7 @@ Each milestone should end with an executable example and automated tests.
 ## 1. Small programs
 
 - Local variables. (complete)
+- Assignment. (complete)
 - Function parameters and calls.
 - Comparisons and `bool`.
 - `if` and `while`.

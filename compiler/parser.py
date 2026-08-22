@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from compiler.ast import (
+    AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
     Block,
@@ -42,8 +43,11 @@ class _Parser:
         self._consume(TokenKind.RIGHT_PAREN)
         self._consume(TokenKind.LEFT_BRACE)
         statements = []
-        while self._check(TokenKind.I64):
-            statements.append(self._parse_variable_declaration())
+        while self._check(TokenKind.I64) or self._check(TokenKind.IDENTIFIER):
+            if self._check(TokenKind.I64):
+                statements.append(self._parse_variable_declaration())
+            else:
+                statements.append(self._parse_assignment_statement())
         statements.append(self._parse_return_statement())
         self._consume(TokenKind.RIGHT_BRACE)
         self._consume(TokenKind.EOF)
@@ -74,6 +78,17 @@ class _Parser:
         expression = self._parse_expression()
         self._consume(TokenKind.SEMICOLON)
         return ReturnStatement(expression=expression)
+
+    def _parse_assignment_statement(self) -> AssignmentStatement:
+        name = self._consume(TokenKind.IDENTIFIER)
+        self._consume(TokenKind.EQUAL)
+        expression = self._parse_expression()
+        self._consume(TokenKind.SEMICOLON)
+        return AssignmentStatement(
+            name=name.lexeme,
+            expression=expression,
+            location=SourceLocation(line=name.line, column=name.column),
+        )
 
     def _parse_expression(self) -> Expression:
         expression = self._parse_term()

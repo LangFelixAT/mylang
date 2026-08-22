@@ -48,6 +48,13 @@ class ReturnStatement:
 
 
 @dataclass(frozen=True, slots=True)
+class AssignmentStatement:
+    name: str
+    expression: Expression
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class VariableDeclaration:
     name: str
     type_name: str
@@ -55,7 +62,7 @@ class VariableDeclaration:
     location: SourceLocation
 
 
-Statement: TypeAlias = VariableDeclaration | ReturnStatement
+Statement: TypeAlias = AssignmentStatement | VariableDeclaration | ReturnStatement
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,6 +1,7 @@
 """Generate textual x86-64 assembly from a MyLang syntax tree."""
 
 from compiler.ast import (
+    AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
     Expression,
@@ -40,6 +41,17 @@ def generate(program: Program) -> str:
             offset = (len(local_offsets) + 1) * 8
             instructions.append(f"mov qword ptr [rbp - {offset}], rax")
             local_offsets[statement.name] = offset
+            continue
+
+        if isinstance(statement, AssignmentStatement):
+            try:
+                offset = local_offsets[statement.name]
+            except KeyError as error:
+                raise TypeError(f"unknown variable: {statement.name}") from error
+            instructions.extend(
+                _generate_expression(statement.expression, local_offsets)
+            )
+            instructions.append(f"mov qword ptr [rbp - {offset}], rax")
             continue
 
         if isinstance(statement, ReturnStatement):

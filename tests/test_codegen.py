@@ -123,6 +123,43 @@ main:
     )
 
 
+def test_generates_code_that_updates_a_local_variable() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 x = 20;
+    x = x + 22;
+    return x;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 20
+    mov qword ptr [rbp - 8], rax
+    mov rax, qword ptr [rbp - 8]
+    push rax
+    mov rax, 22
+    pop rcx
+    add rax, rcx
+    mov qword ptr [rbp - 8], rax
+    mov rax, qword ptr [rbp - 8]
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
 def test_generated_assembly_returns_the_expression_result(tmp_path: Path) -> None:
     clang = shutil.which("clang")
     assert clang is not None, "Clang must be installed to run this integration test"
@@ -131,8 +168,8 @@ def test_generated_assembly_returns_the_expression_result(tmp_path: Path) -> Non
         tokenize(
             """i64 main() {
     i64 x = 20;
-    i64 y = x + 22;
-    return y;
+    x = x + 22;
+    return x;
 }
 """
         )
