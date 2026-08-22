@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from compiler import __version__
+from compiler.codegen import generate
+from compiler.lexer import LexerError, tokenize
+from compiler.parser import ParserError, parse
 
 
 def create_argument_parser() -> argparse.ArgumentParser:
@@ -19,14 +24,41 @@ def create_argument_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {__version__}",
     )
+    parser.add_argument(
+        "source",
+        type=Path,
+        help="MyLang source file to compile.",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        required=True,
+        help="Assembly file to write.",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the compiler command-line interface."""
     parser = create_argument_parser()
-    parser.parse_args(argv)
-    parser.print_help()
+    arguments = parser.parse_args(argv)
+
+    try:
+        source = arguments.source.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        print(f"{arguments.source}: file not found", file=sys.stderr)
+        return 1
+
+    try:
+        program = parse(tokenize(source))
+    except (LexerError, ParserError) as error:
+        print(f"{arguments.source}:{error}", file=sys.stderr)
+        return 1
+
+    assembly = generate(program)
+    arguments.output.write_text(assembly, encoding="utf-8")
+
     return 0
 
 

@@ -7,10 +7,10 @@ The project intentionally starts in hosted mode. Early MyLang programs will run
 as normal Windows executables, giving the compiler a fast development and test
 cycle. A freestanding target, custom bootloader, and kernel will come later.
 
-## Current milestone
+## Current status
 
-Compile this program into textual x86-64 assembly and then into a native
-executable whose exit code is `42`:
+The compiler can translate a complete version-zero program into textual x86-64
+assembly:
 
 ```text
 fn main() -> i64 {
@@ -18,11 +18,27 @@ fn main() -> i64 {
 }
 ```
 
-The initial pipeline will be:
+The implemented pipeline is:
 
 ```text
 MyLang source -> MyLang compiler -> x86-64 assembly -> assembler/linker -> executable
 ```
+
+Compile the example to assembly with:
+
+```powershell
+python -m compiler examples/return_42.my -o return_42.s
+```
+
+Then use Clang and LLD to create and run a freestanding Windows executable:
+
+```powershell
+clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" return_42.s -o return_42.exe
+.\return_42.exe
+$LASTEXITCODE
+```
+
+The final command prints `42`.
 
 ## Development
 

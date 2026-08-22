@@ -15,13 +15,17 @@ def generate(program: Program) -> str:
     instructions = _generate_expression(program.function.body.expression)
     body = "\n".join(f"    {instruction}" for instruction in instructions)
 
-    return f""".intel_syntax noprefix
-            .text
-            .globl main
-            main:
-            {body}
-                ret
-            """
+    return "\n".join(
+        [
+            ".intel_syntax noprefix",
+            ".text",
+            ".globl main",
+            "main:",
+            body,
+            "    ret",
+            "",
+        ]
+    )
 
 
 def _generate_expression(expression: Expression) -> list[str]:
