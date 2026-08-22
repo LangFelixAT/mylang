@@ -9,7 +9,6 @@ from enum import Enum, auto
 class TokenKind(Enum):
     """Kinds of tokens recognized by the version-zero language."""
 
-    FN = auto()
     RETURN = auto()
     I64 = auto()
 
@@ -20,7 +19,6 @@ class TokenKind(Enum):
     RIGHT_PAREN = auto()
     LEFT_BRACE = auto()
     RIGHT_BRACE = auto()
-    ARROW = auto()
     PLUS = auto()
     MINUS = auto()
     STAR = auto()

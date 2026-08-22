@@ -27,7 +27,7 @@ The first implementation supports only:
 Example:
 
 ```text
-fn main() -> i64 {
+i64 main() {
     return (6 + 1) * 6;
 }
 ```
@@ -36,7 +36,8 @@ fn main() -> i64 {
 
 ```text
 program        = function, EOF;
-function       = "fn", "main", "(", ")", "->", "i64", block;
+function       = type, "main", "(", ")", block;
+type           = "i64";
 block          = "{", return_statement, "}";
 return_statement = "return", expression, ";";
 expression     = term, { ("+" | "-"), term };

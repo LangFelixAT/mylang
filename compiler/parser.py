@@ -29,14 +29,12 @@ class _Parser:
         self._current = 0
 
     def parse_program(self) -> Program:
-        self._consume(TokenKind.FN)
+        return_type = self._consume(TokenKind.I64)
         name = self._consume(TokenKind.IDENTIFIER)
         if name.lexeme != "main":
             self._error(name, "expected 'main'")
         self._consume(TokenKind.LEFT_PAREN)
         self._consume(TokenKind.RIGHT_PAREN)
-        self._consume(TokenKind.ARROW)
-        return_type = self._consume(TokenKind.I64)
         self._consume(TokenKind.LEFT_BRACE)
         self._consume(TokenKind.RETURN)
         expression = self._parse_expression()

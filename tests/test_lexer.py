@@ -5,7 +5,7 @@ from compiler.tokens import Token, TokenKind
 
 
 def test_tokenizes_version_zero_program() -> None:
-    source = """fn main() -> i64 {
+    source = """i64 main() {
     return 6 * 7;
 }
 """
@@ -13,12 +13,10 @@ def test_tokenizes_version_zero_program() -> None:
     tokens = tokenize(source)
 
     assert [(token.kind, token.lexeme, token.value) for token in tokens] == [
-        (TokenKind.FN, "fn", None),
+        (TokenKind.I64, "i64", None),
         (TokenKind.IDENTIFIER, "main", None),
         (TokenKind.LEFT_PAREN, "(", None),
         (TokenKind.RIGHT_PAREN, ")", None),
-        (TokenKind.ARROW, "->", None),
-        (TokenKind.I64, "i64", None),
         (TokenKind.LEFT_BRACE, "{", None),
         (TokenKind.RETURN, "return", None),
         (TokenKind.INTEGER, "6", 6),
@@ -31,7 +29,7 @@ def test_tokenizes_version_zero_program() -> None:
 
 
 def test_reports_location_of_unexpected_character() -> None:
-    source = """fn main() -> i64 {
+    source = """i64 main() {
     return 6 @ 7;
 }
 """
@@ -53,14 +51,17 @@ def test_tracks_locations_while_ignoring_whitespace() -> None:
     ]
 
 
-def test_distinguishes_arrow_from_minus() -> None:
-    tokens = tokenize("-> -")
+def test_fn_is_not_a_reserved_keyword() -> None:
+    tokens = tokenize("fn")
 
-    assert [token.kind for token in tokens] == [
-        TokenKind.ARROW,
-        TokenKind.MINUS,
-        TokenKind.EOF,
-    ]
+    assert tokens[0].kind is TokenKind.IDENTIFIER
+
+
+def test_arrow_is_not_an_operator() -> None:
+    with pytest.raises(LexerError) as error:
+        tokenize("->")
+
+    assert str(error.value) == "1:2: unexpected character '>'"
 
 
 def test_empty_source_produces_eof() -> None:

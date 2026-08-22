@@ -10,7 +10,7 @@ from compiler.parser import parse
 
 
 def test_generates_a_function_that_returns_an_integer() -> None:
-    program = parse(tokenize("fn main() -> i64 { return 42; }"))
+    program = parse(tokenize("i64 main() { return 42; }"))
 
     assert (
         generate(program)
@@ -25,7 +25,7 @@ main:
 
 
 def test_generates_addition() -> None:
-    program = parse(tokenize("fn main() -> i64 { return 20 + 22; }"))
+    program = parse(tokenize("i64 main() { return 20 + 22; }"))
 
     assert (
         generate(program)
@@ -44,7 +44,7 @@ main:
 
 
 def test_generates_subtraction_in_left_to_right_order() -> None:
-    program = parse(tokenize("fn main() -> i64 { return 50 - 8; }"))
+    program = parse(tokenize("i64 main() { return 50 - 8; }"))
 
     assert (
         generate(program)
@@ -64,7 +64,7 @@ main:
 
 
 def test_generates_nested_multiplication() -> None:
-    program = parse(tokenize("fn main() -> i64 { return (2 + 3) * 4; }"))
+    program = parse(tokenize("i64 main() { return (2 + 3) * 4; }"))
 
     assert (
         generate(program)
@@ -90,7 +90,7 @@ def test_generated_assembly_returns_the_expression_result(tmp_path: Path) -> Non
     clang = shutil.which("clang")
     assert clang is not None, "Clang must be installed to run this integration test"
 
-    program = parse(tokenize("fn main() -> i64 { return (20 + 2) * 2 - 2; }"))
+    program = parse(tokenize("i64 main() { return (20 + 2) * 2 - 2; }"))
     assembly_path = tmp_path / "program.s"
     executable_path = tmp_path / "program.exe"
     assembly_path.write_text(generate(program), encoding="utf-8")

@@ -13,7 +13,7 @@ The compiler can translate a complete version-zero program into textual x86-64
 assembly:
 
 ```text
-fn main() -> i64 {
+i64 main() {
     return 6 * 7;
 }
 ```

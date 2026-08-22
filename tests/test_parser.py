@@ -13,7 +13,7 @@ from compiler.parser import ParserError, parse
 
 
 def test_parses_complete_program() -> None:
-    source = "fn main() -> i64 { return 6 * 7; }"
+    source = "i64 main() { return 6 * 7; }"
 
     assert parse(tokenize(source)) == Program(
         function=Function(
@@ -31,7 +31,7 @@ def test_parses_complete_program() -> None:
 
 
 def test_multiplication_has_higher_precedence_than_addition() -> None:
-    source = "fn main() -> i64 { return 1 + 2 * 3; }"
+    source = "i64 main() { return 1 + 2 * 3; }"
 
     expression = parse(tokenize(source)).function.body.expression
 
@@ -47,7 +47,7 @@ def test_multiplication_has_higher_precedence_than_addition() -> None:
 
 
 def test_parentheses_override_operator_precedence() -> None:
-    source = "fn main() -> i64 { return (1 + 2) * 3; }"
+    source = "i64 main() { return (1 + 2) * 3; }"
 
     expression = parse(tokenize(source)).function.body.expression
 
@@ -63,7 +63,7 @@ def test_parentheses_override_operator_precedence() -> None:
 
 
 def test_subtraction_is_left_associative() -> None:
-    source = "fn main() -> i64 { return 10 - 3 - 2; }"
+    source = "i64 main() { return 10 - 3 - 2; }"
 
     expression = parse(tokenize(source)).function.body.expression
 
@@ -79,7 +79,7 @@ def test_subtraction_is_left_associative() -> None:
 
 
 def test_reports_the_location_of_a_missing_semicolon() -> None:
-    source = """fn main() -> i64 {
+    source = """i64 main() {
     return 42
 }
 """
@@ -91,7 +91,7 @@ def test_reports_the_location_of_a_missing_semicolon() -> None:
 
 
 def test_rejects_tokens_after_the_function() -> None:
-    source = """fn main() -> i64 { return 42; }
+    source = """i64 main() { return 42; }
 trailing"""
 
     with pytest.raises(ParserError) as error:

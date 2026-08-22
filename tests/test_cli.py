@@ -33,7 +33,7 @@ def test_compiles_source_file_to_assembly(tmp_path: Path) -> None:
     source_path = tmp_path / "answer.my"
     output_path = tmp_path / "answer.s"
     source_path.write_text(
-        "fn main() -> i64 { return 20 + 22; }",
+        "i64 main() { return 20 + 22; }",
         encoding="utf-8",
     )
 
@@ -72,7 +72,7 @@ def test_reports_source_errors_without_a_traceback(tmp_path: Path) -> None:
     source_path = tmp_path / "broken.my"
     output_path = tmp_path / "broken.s"
     source_path.write_text(
-        """fn main() -> i64 {
+        """i64 main() {
     return 42
 }
 """,

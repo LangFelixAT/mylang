@@ -6,7 +6,6 @@ from compiler.tokens import Token, TokenKind
 
 
 _KEYWORDS = {
-    "fn": TokenKind.FN,
     "return": TokenKind.RETURN,
     "i64": TokenKind.I64,
 }
@@ -55,12 +54,6 @@ def tokenize(source: str) -> list[Token]:
         start_index = index
         start_line = line
         start_column = column
-
-        if character == "-" and index + 1 < len(source) and source[index + 1] == ">":
-            advance()
-            advance()
-            tokens.append(Token(TokenKind.ARROW, "->", start_line, start_column))
-            continue
 
         if "0" <= character <= "9":
             while index < len(source) and "0" <= source[index] <= "9":
