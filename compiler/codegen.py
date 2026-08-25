@@ -4,6 +4,7 @@ from compiler.ast import (
     AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
+    BooleanLiteral,
     Expression,
     IntegerLiteral,
     NameExpression,
@@ -92,6 +93,9 @@ def _generate_expression(
     if isinstance(expression, IntegerLiteral):
         return [f"mov rax, {expression.value}"]
 
+    if isinstance(expression, BooleanLiteral):
+        return [f"mov rax, {int(expression.value)}"]
+
     if isinstance(expression, NameExpression):
         try:
             offset = local_offsets[expression.name]
@@ -134,6 +138,48 @@ def _generate_expression(
             *_generate_expression(expression.right, local_offsets),
             "pop rcx",
             "imul rax, rcx",
+        ]
+
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator is BinaryOperator.LESS
+    ):
+        return [
+            *_generate_expression(expression.left, local_offsets),
+            "push rax",
+            *_generate_expression(expression.right, local_offsets),
+            "pop rcx",
+            "cmp rcx, rax",
+            "setl al",
+            "movzx rax, al",
+        ]
+
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator is BinaryOperator.EQUAL
+    ):
+        return [
+            *_generate_expression(expression.left, local_offsets),
+            "push rax",
+            *_generate_expression(expression.right, local_offsets),
+            "pop rcx",
+            "cmp rcx, rax",
+            "sete al",
+            "movzx rax, al",
+        ]
+
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator is BinaryOperator.NOT_EQUAL
+    ):
+        return [
+            *_generate_expression(expression.left, local_offsets),
+            "push rax",
+            *_generate_expression(expression.right, local_offsets),
+            "pop rcx",
+            "cmp rcx, rax",
+            "setne al",
+            "movzx rax, al",
         ]
 
     raise TypeError(f"unsupported expression: {type(expression).__name__}")

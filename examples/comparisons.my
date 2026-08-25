@@ -1,0 +1,7 @@
+i64 main() {
+    i64 x = 20;
+    bool less = x < 22;
+    bool equal = less == true;
+    bool different = equal != false;
+    return x + 22;
+}

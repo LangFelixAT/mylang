@@ -113,6 +113,48 @@ Assignment semantics:
 - Declarations and assignments precede the function's one required final
   `return`.
 
+## Version 3: booleans and comparisons
+
+Version 3 adds a distinct `bool` type, the literals `true` and `false`, and
+the comparison operators `<`, `==`, and `!=`:
+
+```text
+i64 main() {
+    i64 x = 20;
+    bool less = x < 22;
+    bool equal = less == true;
+    return 42;
+}
+```
+
+These productions replace the corresponding Version 2 productions:
+
+```text
+type       = "i64" | "bool";
+expression = equality;
+equality   = comparison, { ("==" | "!="), comparison };
+comparison = additive, { "<", additive };
+additive   = term, { ("+" | "-"), term };
+term       = primary, { "*", primary };
+primary    = INTEGER | "true" | "false" | IDENTIFIER
+           | "(", expression, ")";
+```
+
+Boolean and comparison semantics:
+
+- `bool` and `i64` are distinct types with no implicit conversion between
+  them.
+- `true` and `false` are the only boolean literals.
+- Boolean values are normalized to `1` for true and `0` for false.
+- `<` compares two signed `i64` values and produces a `bool`.
+- `==` and `!=` require two operands of the same type and produce a `bool`.
+- Arithmetic operators require two `i64` operands.
+- Variable initializers, assignments, and return expressions must match their
+  declared destination type.
+- Operator precedence, from tightest to loosest, is `*`, `+`/`-`, `<`,
+  then `==`/`!=`.
+- The hosted `main` function still returns `i64`.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

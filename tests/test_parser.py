@@ -5,6 +5,7 @@ from compiler.ast import (
     BinaryExpression,
     BinaryOperator,
     Block,
+    BooleanLiteral,
     Function,
     IntegerLiteral,
     NameExpression,
@@ -31,7 +32,8 @@ def test_parses_complete_program() -> None:
                             left=IntegerLiteral(value=6),
                             operator=BinaryOperator.MULTIPLY,
                             right=IntegerLiteral(value=7),
-                        )
+                        ),
+                        location=SourceLocation(line=1, column=14),
                     ),
                 )
             ),
@@ -66,11 +68,80 @@ def test_parses_a_variable_declaration_and_name_use() -> None:
                             ),
                             operator=BinaryOperator.ADD,
                             right=IntegerLiteral(value=22),
-                        )
+                        ),
+                        location=SourceLocation(line=3, column=5),
                     ),
                 )
             ),
         )
+    )
+
+
+def test_parses_boolean_type_and_literals() -> None:
+    source = """i64 main() {
+    bool enabled = true;
+    bool disabled = false;
+    return 0;
+}
+"""
+
+    statements = parse(tokenize(source)).function.body.statements
+
+    assert statements[:2] == (
+        VariableDeclaration(
+            name="enabled",
+            type_name="bool",
+            initializer=BooleanLiteral(value=True),
+            location=SourceLocation(line=2, column=10),
+        ),
+        VariableDeclaration(
+            name="disabled",
+            type_name="bool",
+            initializer=BooleanLiteral(value=False),
+            location=SourceLocation(line=3, column=10),
+        ),
+    )
+
+
+def test_comparisons_have_lower_precedence_than_arithmetic() -> None:
+    source = """i64 main() {
+    bool answer = 1 + 2 < 4 == true;
+    return 0;
+}
+"""
+
+    declaration = parse(tokenize(source)).function.body.statements[0]
+    assert isinstance(declaration, VariableDeclaration)
+
+    assert declaration.initializer == BinaryExpression(
+        left=BinaryExpression(
+            left=BinaryExpression(
+                left=IntegerLiteral(value=1),
+                operator=BinaryOperator.ADD,
+                right=IntegerLiteral(value=2),
+            ),
+            operator=BinaryOperator.LESS,
+            right=IntegerLiteral(value=4),
+        ),
+        operator=BinaryOperator.EQUAL,
+        right=BooleanLiteral(value=True),
+    )
+
+
+def test_parses_not_equal_comparison() -> None:
+    source = """i64 main() {
+    bool answer = true != false;
+    return 0;
+}
+"""
+
+    declaration = parse(tokenize(source)).function.body.statements[0]
+    assert isinstance(declaration, VariableDeclaration)
+
+    assert declaration.initializer == BinaryExpression(
+        left=BooleanLiteral(value=True),
+        operator=BinaryOperator.NOT_EQUAL,
+        right=BooleanLiteral(value=False),
     )
 
 

@@ -73,6 +73,25 @@ def test_tokenizes_variable_initializer_operator() -> None:
     ]
 
 
+def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
+    tokens = tokenize("bool flag = true == false != 1 < 2;")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.BOOL,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.TRUE,
+        TokenKind.EQUAL_EQUAL,
+        TokenKind.FALSE,
+        TokenKind.BANG_EQUAL,
+        TokenKind.INTEGER,
+        TokenKind.LESS,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.EOF,
+    ]
+
+
 def test_empty_source_produces_eof() -> None:
     assert tokenize("") == [
         Token(TokenKind.EOF, "", line=1, column=1),

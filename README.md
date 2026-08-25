@@ -9,14 +9,16 @@ cycle. A freestanding target, custom bootloader, and kernel will come later.
 
 ## Current status
 
-The compiler supports initialized and mutable `i64` local variables, and
-translates programs into textual x86-64 assembly:
+The compiler supports initialized and mutable `i64` and `bool` local
+variables, strict type checking, and comparison expressions. It translates
+programs into textual x86-64 assembly:
 
 ```text
 i64 main() {
     i64 x = 20;
-    x = x + 22;
-    return x;
+    bool less = x < 22;
+    bool equal = less == true;
+    return x + 22;
 }
 ```
 
@@ -29,14 +31,14 @@ MyLang source -> MyLang compiler -> x86-64 assembly -> assembler/linker -> execu
 Compile the example to assembly with:
 
 ```powershell
-python -m compiler examples/assignment.my -o assignment.s
+python -m compiler examples/comparisons.my -o comparisons.s
 ```
 
 Then use Clang and LLD to create and run a freestanding Windows executable:
 
 ```powershell
-clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" assignment.s -o assignment.exe
-.\assignment.exe
+clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" comparisons.s -o comparisons.exe
+.\comparisons.exe
 $LASTEXITCODE
 ```
 

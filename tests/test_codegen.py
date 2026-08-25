@@ -7,6 +7,7 @@ from pathlib import Path
 from compiler.codegen import generate
 from compiler.lexer import tokenize
 from compiler.parser import parse
+from compiler.semantic import analyze
 
 
 def test_generates_a_function_that_returns_an_integer() -> None:
@@ -160,6 +161,147 @@ main:
     )
 
 
+def test_generates_normalized_boolean_literals() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool enabled = true;
+    bool disabled = false;
+    return 42;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 1
+    mov qword ptr [rbp - 8], rax
+    mov rax, 0
+    mov qword ptr [rbp - 16], rax
+    mov rax, 42
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
+def test_generates_signed_less_than_comparison() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool answer = 20 < 22;
+    return 42;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 20
+    push rax
+    mov rax, 22
+    pop rcx
+    cmp rcx, rax
+    setl al
+    movzx rax, al
+    mov qword ptr [rbp - 8], rax
+    mov rax, 42
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
+def test_generates_equality_comparison() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool answer = true == false;
+    return 42;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 1
+    push rax
+    mov rax, 0
+    pop rcx
+    cmp rcx, rax
+    sete al
+    movzx rax, al
+    mov qword ptr [rbp - 8], rax
+    mov rax, 42
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
+def test_generates_inequality_comparison() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool answer = true != false;
+    return 42;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 1
+    push rax
+    mov rax, 0
+    pop rcx
+    cmp rcx, rax
+    setne al
+    movzx rax, al
+    mov qword ptr [rbp - 8], rax
+    mov rax, 42
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
 def test_generated_assembly_returns_the_expression_result(tmp_path: Path) -> None:
     clang = shutil.which("clang")
     assert clang is not None, "Clang must be installed to run this integration test"
@@ -168,12 +310,15 @@ def test_generated_assembly_returns_the_expression_result(tmp_path: Path) -> Non
         tokenize(
             """i64 main() {
     i64 x = 20;
-    x = x + 22;
-    return x;
+    bool less = x < 22;
+    bool equal = less == true;
+    bool different = equal != false;
+    return x + 22;
 }
 """
         )
     )
+    analyze(program)
     assembly_path = tmp_path / "program.s"
     executable_path = tmp_path / "program.exe"
     assembly_path.write_text(generate(program), encoding="utf-8")

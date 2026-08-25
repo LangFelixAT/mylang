@@ -13,6 +13,9 @@ class BinaryOperator(Enum):
     ADD = auto()
     SUBTRACT = auto()
     MULTIPLY = auto()
+    LESS = auto()
+    EQUAL = auto()
+    NOT_EQUAL = auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +27,11 @@ class SourceLocation:
 @dataclass(frozen=True, slots=True)
 class IntegerLiteral:
     value: int
+
+
+@dataclass(frozen=True, slots=True)
+class BooleanLiteral:
+    value: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,12 +47,15 @@ class BinaryExpression:
     right: Expression
 
 
-Expression: TypeAlias = IntegerLiteral | NameExpression | BinaryExpression
+Expression: TypeAlias = (
+    IntegerLiteral | BooleanLiteral | NameExpression | BinaryExpression
+)
 
 
 @dataclass(frozen=True, slots=True)
 class ReturnStatement:
     expression: Expression
+    location: SourceLocation
 
 
 @dataclass(frozen=True, slots=True)

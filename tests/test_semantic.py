@@ -71,3 +71,150 @@ def test_reports_assignment_to_an_unknown_variable() -> None:
         analyze(program)
 
     assert str(error.value) == "2:5: unknown variable 'missing'"
+
+
+def test_rejects_an_initializer_with_the_wrong_type() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool answer = 42;
+    return 0;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:10: cannot initialize variable 'answer' of type 'bool' with 'i64'"
+    )
+
+
+def test_comparison_expression_has_boolean_type() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool answer = 20 < 22;
+    return 0;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_arithmetic_requires_integer_operands() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 answer = true + 1;
+    return answer;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:9: operator '+' requires 'i64' operands, found 'bool' and 'i64'"
+    )
+
+
+def test_less_than_requires_integer_operands() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool answer = true < false;
+    return 0;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:10: operator '<' requires 'i64' operands, found 'bool' and 'bool'"
+    )
+
+
+def test_equality_requires_operands_of_the_same_type() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool answer = 1 == true;
+    return 0;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:10: operator '==' requires operands of the same type, found 'i64' and 'bool'"
+    )
+
+
+def test_inequality_requires_operands_of_the_same_type() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool answer = false != 0;
+    return 0;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:10: operator '!=' requires operands of the same type, found 'bool' and 'i64'"
+    )
+
+
+def test_rejects_assignment_with_the_wrong_type() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 answer = 0;
+    answer = true;
+    return answer;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "3:5: cannot assign 'bool' to variable 'answer' of type 'i64'"
+    )
+
+
+def test_return_expression_must_match_the_function_type() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    return true;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:5: cannot return 'bool' from a function returning 'i64'"
+    )

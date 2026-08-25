@@ -8,6 +8,14 @@ from compiler.tokens import Token, TokenKind
 _KEYWORDS = {
     "return": TokenKind.RETURN,
     "i64": TokenKind.I64,
+    "bool": TokenKind.BOOL,
+    "true": TokenKind.TRUE,
+    "false": TokenKind.FALSE,
+}
+
+_DOUBLE_CHARACTER_TOKENS = {
+    "==": TokenKind.EQUAL_EQUAL,
+    "!=": TokenKind.BANG_EQUAL,
 }
 
 _SINGLE_CHARACTER_TOKENS = {
@@ -19,6 +27,7 @@ _SINGLE_CHARACTER_TOKENS = {
     "-": TokenKind.MINUS,
     "*": TokenKind.STAR,
     "=": TokenKind.EQUAL,
+    "<": TokenKind.LESS,
     ";": TokenKind.SEMICOLON,
 }
 
@@ -80,6 +89,13 @@ def tokenize(source: str) -> list[Token]:
             lexeme = source[start_index:index]
             kind = _KEYWORDS.get(lexeme, TokenKind.IDENTIFIER)
             tokens.append(Token(kind, lexeme, start_line, start_column))
+            continue
+
+        two_characters = source[index : index + 2]
+        if kind := _DOUBLE_CHARACTER_TOKENS.get(two_characters):
+            advance()
+            advance()
+            tokens.append(Token(kind, two_characters, start_line, start_column))
             continue
 
         if kind := _SINGLE_CHARACTER_TOKENS.get(character):

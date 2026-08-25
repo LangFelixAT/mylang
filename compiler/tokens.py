@@ -11,6 +11,9 @@ class TokenKind(Enum):
 
     RETURN = auto()
     I64 = auto()
+    BOOL = auto()
+    TRUE = auto()
+    FALSE = auto()
 
     IDENTIFIER = auto()
     INTEGER = auto()
@@ -23,6 +26,9 @@ class TokenKind(Enum):
     MINUS = auto()
     STAR = auto()
     EQUAL = auto()
+    EQUAL_EQUAL = auto()
+    BANG_EQUAL = auto()
+    LESS = auto()
     SEMICOLON = auto()
 
     EOF = auto()

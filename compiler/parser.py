@@ -7,6 +7,7 @@ from compiler.ast import (
     BinaryExpression,
     BinaryOperator,
     Block,
+    BooleanLiteral,
     Expression,
     Function,
     IntegerLiteral,
@@ -43,8 +44,12 @@ class _Parser:
         self._consume(TokenKind.RIGHT_PAREN)
         self._consume(TokenKind.LEFT_BRACE)
         statements = []
-        while self._check(TokenKind.I64) or self._check(TokenKind.IDENTIFIER):
-            if self._check(TokenKind.I64):
+        while (
+            self._check(TokenKind.I64)
+            or self._check(TokenKind.BOOL)
+            or self._check(TokenKind.IDENTIFIER)
+        ):
+            if self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
                 statements.append(self._parse_variable_declaration())
             else:
                 statements.append(self._parse_assignment_statement())
@@ -61,7 +66,10 @@ class _Parser:
         )
 
     def _parse_variable_declaration(self) -> VariableDeclaration:
-        type_token = self._consume(TokenKind.I64)
+        if self._check(TokenKind.BOOL):
+            type_token = self._advance()
+        else:
+            type_token = self._consume(TokenKind.I64)
         name = self._consume(TokenKind.IDENTIFIER)
         self._consume(TokenKind.EQUAL)
         initializer = self._parse_expression()
@@ -74,10 +82,13 @@ class _Parser:
         )
 
     def _parse_return_statement(self) -> ReturnStatement:
-        self._consume(TokenKind.RETURN)
+        return_token = self._consume(TokenKind.RETURN)
         expression = self._parse_expression()
         self._consume(TokenKind.SEMICOLON)
-        return ReturnStatement(expression=expression)
+        return ReturnStatement(
+            expression=expression,
+            location=SourceLocation(line=return_token.line, column=return_token.column),
+        )
 
     def _parse_assignment_statement(self) -> AssignmentStatement:
         name = self._consume(TokenKind.IDENTIFIER)
@@ -91,6 +102,36 @@ class _Parser:
         )
 
     def _parse_expression(self) -> Expression:
+        expression = self._parse_comparison()
+
+        while self._check(TokenKind.EQUAL_EQUAL) or self._check(TokenKind.BANG_EQUAL):
+            operator = (
+                BinaryOperator.EQUAL
+                if self._advance().kind is TokenKind.EQUAL_EQUAL
+                else BinaryOperator.NOT_EQUAL
+            )
+            expression = BinaryExpression(
+                left=expression,
+                operator=operator,
+                right=self._parse_comparison(),
+            )
+
+        return expression
+
+    def _parse_comparison(self) -> Expression:
+        expression = self._parse_additive()
+
+        while self._check(TokenKind.LESS):
+            self._advance()
+            expression = BinaryExpression(
+                left=expression,
+                operator=BinaryOperator.LESS,
+                right=self._parse_additive(),
+            )
+
+        return expression
+
+    def _parse_additive(self) -> Expression:
         expression = self._parse_term()
 
         while self._check(TokenKind.PLUS) or self._check(TokenKind.MINUS):
@@ -134,6 +175,10 @@ class _Parser:
                 name=token.lexeme,
                 location=SourceLocation(line=token.line, column=token.column),
             )
+
+        if self._check(TokenKind.TRUE) or self._check(TokenKind.FALSE):
+            token = self._advance()
+            return BooleanLiteral(value=token.kind is TokenKind.TRUE)
 
         token = self._consume(TokenKind.INTEGER)
         assert token.value is not None

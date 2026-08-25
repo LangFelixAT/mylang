@@ -3,11 +3,14 @@
 from compiler.ast import (
     AssignmentStatement,
     BinaryExpression,
+    BinaryOperator,
+    BooleanLiteral,
     Expression,
     IntegerLiteral,
     NameExpression,
     Program,
     ReturnStatement,
+    SourceLocation,
     VariableDeclaration,
 )
 
@@ -19,7 +22,8 @@ class SemanticError(ValueError):
 def analyze(program: Program) -> None:
     """Validate names and types in a complete program."""
 
-    names: set[str] = set()
+    names: dict[str, str] = {}
+    return_type = program.function.return_type
     for statement in program.function.body.statements:
         if isinstance(statement, VariableDeclaration):
             if statement.name in names:
@@ -28,8 +32,18 @@ def analyze(program: Program) -> None:
                     f"{location.line}:{location.column}: "
                     f"duplicate variable {statement.name!r}"
                 )
-            _analyze_expression(statement.initializer, names)
-            names.add(statement.name)
+            initializer_type = _analyze_expression(
+                statement.initializer, names, statement.location
+            )
+            if initializer_type != statement.type_name:
+                location = statement.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"cannot initialize variable {statement.name!r} "
+                    f"of type {statement.type_name!r} "
+                    f"with {initializer_type!r}"
+                )
+            names[statement.name] = statement.type_name
             continue
         if isinstance(statement, AssignmentStatement):
             if statement.name not in names:
@@ -38,17 +52,44 @@ def analyze(program: Program) -> None:
                     f"{location.line}:{location.column}: "
                     f"unknown variable {statement.name!r}"
                 )
-            _analyze_expression(statement.expression, names)
+            expression_type = _analyze_expression(
+                statement.expression, names, statement.location
+            )
+            variable_type = names[statement.name]
+            if expression_type != variable_type:
+                location = statement.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"cannot assign {expression_type!r} "
+                    f"to variable {statement.name!r} "
+                    f"of type {variable_type!r}"
+                )
             continue
         if isinstance(statement, ReturnStatement):
-            _analyze_expression(statement.expression, names)
+            expression_type = _analyze_expression(
+                statement.expression, names, statement.location
+            )
+            if expression_type != return_type:
+                location = statement.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"cannot return {expression_type!r} "
+                    f"from a function returning {return_type!r}"
+                )
             continue
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
 
 
-def _analyze_expression(expression: Expression, names: set[str]) -> None:
+def _analyze_expression(
+    expression: Expression,
+    names: dict[str, str],
+    error_location: SourceLocation,
+) -> str:
     if isinstance(expression, IntegerLiteral):
-        return
+        return "i64"
+
+    if isinstance(expression, BooleanLiteral):
+        return "bool"
 
     if isinstance(expression, NameExpression):
         if expression.name not in names:
@@ -57,11 +98,46 @@ def _analyze_expression(expression: Expression, names: set[str]) -> None:
                 f"{location.line}:{location.column}: "
                 f"unknown variable {expression.name!r}"
             )
-        return
+        return names[expression.name]
 
     if isinstance(expression, BinaryExpression):
-        _analyze_expression(expression.left, names)
-        _analyze_expression(expression.right, names)
-        return
+        left_type = _analyze_expression(expression.left, names, error_location)
+        right_type = _analyze_expression(expression.right, names, error_location)
+        arithmetic_operators = {
+            BinaryOperator.ADD: "+",
+            BinaryOperator.SUBTRACT: "-",
+            BinaryOperator.MULTIPLY: "*",
+        }
+        if expression.operator in arithmetic_operators:
+            if left_type != "i64" or right_type != "i64":
+                operator = arithmetic_operators[expression.operator]
+                raise SemanticError(
+                    f"{error_location.line}:{error_location.column}: "
+                    f"operator {operator!r} requires 'i64' operands, "
+                    f"found {left_type!r} and {right_type!r}"
+                )
+            return "i64"
+        if expression.operator is BinaryOperator.LESS:
+            if left_type != "i64" or right_type != "i64":
+                raise SemanticError(
+                    f"{error_location.line}:{error_location.column}: "
+                    "operator '<' requires 'i64' operands, "
+                    f"found {left_type!r} and {right_type!r}"
+                )
+            return "bool"
+        equality_operators = {
+            BinaryOperator.EQUAL: "==",
+            BinaryOperator.NOT_EQUAL: "!=",
+        }
+        if expression.operator in equality_operators:
+            if left_type != right_type:
+                operator = equality_operators[expression.operator]
+                raise SemanticError(
+                    f"{error_location.line}:{error_location.column}: "
+                    f"operator {operator!r} requires operands "
+                    "of the same type, "
+                    f"found {left_type!r} and {right_type!r}"
+                )
+            return "bool"
 
     raise TypeError(f"unsupported expression: {type(expression).__name__}")
