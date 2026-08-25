@@ -25,6 +25,39 @@ main:
     )
 
 
+def test_generates_multiple_functions_and_a_zero_argument_call() -> None:
+    program = parse(
+        tokenize(
+            """i64 answer() {
+    return 42;
+}
+
+i64 main() {
+    return answer();
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+answer:
+    mov rax, 42
+    ret
+main:
+    push rbp
+    mov rbp, rsp
+    call answer
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
 def test_generates_addition() -> None:
     program = parse(tokenize("i64 main() { return 20 + 22; }"))
 
@@ -515,6 +548,53 @@ def test_generated_control_flow_returns_the_expected_result(
         counter = counter + 1;
     }
     return result;
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_function_call_returns_the_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 twenty_two() {
+    i64 value = 22;
+    return value;
+}
+
+i64 main() {
+    i64 value = 20;
+    return value + twenty_two();
 }
 """
         )

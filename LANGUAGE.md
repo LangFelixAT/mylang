@@ -275,6 +275,45 @@ Nested-control-flow semantics:
 - The compiler assigns unique labels across the complete function, including
   all nesting levels.
 
+## Version 7: functions and zero-argument calls
+
+Version 7 allows a program to define multiple named functions and use their
+results in expressions:
+
+```text
+i64 twenty_two() {
+    i64 value = 22;
+    return value;
+}
+
+i64 main() {
+    i64 value = 20;
+    return value + twenty_two();
+}
+```
+
+These productions replace the corresponding Version 6 productions:
+
+```text
+program         = function, { function }, EOF;
+function        = "i64", IDENTIFIER, "(", ")", block;
+primary         = INTEGER | "true" | "false" | IDENTIFIER
+                | call_expression | "(", expression, ")";
+call_expression = IDENTIFIER, "(", ")";
+```
+
+Function-call semantics:
+
+- A program must define exactly one function named `main`.
+- Function names must be unique.
+- Every function currently returns `i64` and accepts no arguments.
+- A function may call any function in the program, regardless of definition
+  order.
+- Calling an unknown function is an error.
+- A call is an expression whose type is the called function's return type.
+- Each invocation receives its own local-variable stack frame.
+- The returned `i64` value is passed in the x86-64 `rax` register.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

@@ -1,0 +1,9 @@
+i64 twenty_two() {
+    i64 value = 22;
+    return value;
+}
+
+i64 main() {
+    i64 value = 20;
+    return value + twenty_two();
+}

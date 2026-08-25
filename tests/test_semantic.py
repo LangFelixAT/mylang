@@ -350,3 +350,76 @@ def test_nested_control_flow_is_analyzed() -> None:
     assert str(error.value) == (
         "5:13: cannot assign 'bool' to variable 'result' of type 'i64'"
     )
+
+
+def test_call_to_a_function_declared_later_is_analyzed() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    return answer();
+}
+
+i64 answer() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_reports_a_call_to_an_unknown_function() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    return missing();
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "2:12: unknown function 'missing'"
+
+
+def test_reports_a_duplicate_function() -> None:
+    program = parse(
+        tokenize(
+            """i64 answer() {
+    return 20;
+}
+
+i64 answer() {
+    return 22;
+}
+
+i64 main() {
+    return answer();
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "5:5: duplicate function 'answer'"
+
+
+def test_requires_a_main_function() -> None:
+    program = parse(
+        tokenize(
+            """i64 answer() {
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "program must define a 'main' function"

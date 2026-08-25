@@ -41,6 +41,12 @@ class NameExpression:
 
 
 @dataclass(frozen=True, slots=True)
+class CallExpression:
+    name: str
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class BinaryExpression:
     left: Expression
     operator: BinaryOperator
@@ -48,7 +54,7 @@ class BinaryExpression:
 
 
 Expression: TypeAlias = (
-    IntegerLiteral | BooleanLiteral | NameExpression | BinaryExpression
+    IntegerLiteral | BooleanLiteral | NameExpression | CallExpression | BinaryExpression
 )
 
 
@@ -107,8 +113,9 @@ class Function:
     name: str
     return_type: str
     body: Block
+    location: SourceLocation
 
 
 @dataclass(frozen=True, slots=True)
 class Program:
-    function: Function
+    functions: tuple[Function, ...]

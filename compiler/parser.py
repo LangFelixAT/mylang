@@ -8,6 +8,7 @@ from compiler.ast import (
     BinaryOperator,
     Block,
     BooleanLiteral,
+    CallExpression,
     Expression,
     Function,
     IntegerLiteral,
@@ -38,10 +39,15 @@ class _Parser:
         self._current = 0
 
     def parse_program(self) -> Program:
+        functions = [self._parse_function()]
+        while self._check(TokenKind.I64):
+            functions.append(self._parse_function())
+        self._consume(TokenKind.EOF)
+        return Program(functions=tuple(functions))
+
+    def _parse_function(self) -> Function:
         return_type = self._consume(TokenKind.I64)
         name = self._consume(TokenKind.IDENTIFIER)
-        if name.lexeme != "main":
-            self._error(name, "expected 'main'")
         self._consume(TokenKind.LEFT_PAREN)
         self._consume(TokenKind.RIGHT_PAREN)
         self._consume(TokenKind.LEFT_BRACE)
@@ -63,14 +69,11 @@ class _Parser:
                 statements.append(self._parse_assignment_statement())
         statements.append(self._parse_return_statement())
         self._consume(TokenKind.RIGHT_BRACE)
-        self._consume(TokenKind.EOF)
-
-        return Program(
-            function=Function(
-                name=name.lexeme,
-                return_type=return_type.lexeme,
-                body=Block(statements=tuple(statements)),
-            )
+        return Function(
+            name=name.lexeme,
+            return_type=return_type.lexeme,
+            body=Block(statements=tuple(statements)),
+            location=SourceLocation(line=name.line, column=name.column),
         )
 
     def _parse_variable_declaration(self) -> VariableDeclaration:
@@ -225,9 +228,14 @@ class _Parser:
 
         if self._check(TokenKind.IDENTIFIER):
             token = self._advance()
+            location = SourceLocation(line=token.line, column=token.column)
+            if self._check(TokenKind.LEFT_PAREN):
+                self._advance()
+                self._consume(TokenKind.RIGHT_PAREN)
+                return CallExpression(name=token.lexeme, location=location)
             return NameExpression(
                 name=token.lexeme,
-                location=SourceLocation(line=token.line, column=token.column),
+                location=location,
             )
 
         if self._check(TokenKind.TRUE) or self._check(TokenKind.FALSE):

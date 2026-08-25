@@ -9,7 +9,9 @@ from compiler.ast import (
     BinaryOperator,
     Block,
     BooleanLiteral,
+    CallExpression,
     Expression,
+    Function,
     IfStatement,
     IntegerLiteral,
     NameExpression,
@@ -23,23 +25,43 @@ from compiler.ast import (
 def generate(program: Program) -> str:
     """Generate Intel-syntax x86-64 assembly for a complete program."""
 
-    statements = program.function.body.statements
+    label_ids = count()
+    functions = [
+        _generate_function(function, label_ids) for function in program.functions
+    ]
+    return "\n".join(
+        [
+            ".intel_syntax noprefix",
+            ".text",
+            ".globl main",
+            *functions,
+            "",
+        ]
+    )
+
+
+def _generate_function(
+    function: Function,
+    label_ids: Iterator[int],
+) -> str:
+    statements = function.body.statements
     local_count = sum(
         isinstance(statement, VariableDeclaration) for statement in statements
     )
     local_offsets: dict[str, int] = {}
     instructions: list[str] = []
-    label_ids = count()
+    needs_frame = bool(local_count) or _block_contains_call(function.body)
 
-    if local_count:
-        stack_size = ((local_count * 8 + 15) // 16) * 16
+    if needs_frame:
         instructions.extend(
             [
                 "push rbp",
                 "mov rbp, rsp",
-                f"sub rsp, {stack_size}",
             ]
         )
+        if local_count:
+            stack_size = ((local_count * 8 + 15) // 16) * 16
+            instructions.append(f"sub rsp, {stack_size}")
 
     for statement in statements:
         if isinstance(statement, VariableDeclaration):
@@ -75,7 +97,7 @@ def generate(program: Program) -> str:
 
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
 
-    if local_count:
+    if needs_frame:
         instructions.extend(
             [
                 "mov rsp, rbp",
@@ -89,16 +111,48 @@ def generate(program: Program) -> str:
         for instruction in instructions
     )
 
-    return "\n".join(
-        [
-            ".intel_syntax noprefix",
-            ".text",
-            ".globl main",
-            "main:",
-            body,
-            "",
-        ]
-    )
+    return "\n".join([f"{function.name}:", body])
+
+
+def _block_contains_call(block: Block) -> bool:
+    for statement in block.statements:
+        if isinstance(statement, VariableDeclaration) and _expression_contains_call(
+            statement.initializer
+        ):
+            return True
+        if isinstance(statement, AssignmentStatement) and _expression_contains_call(
+            statement.expression
+        ):
+            return True
+        if isinstance(statement, ReturnStatement) and _expression_contains_call(
+            statement.expression
+        ):
+            return True
+        if isinstance(statement, IfStatement):
+            if _expression_contains_call(statement.condition):
+                return True
+            if _block_contains_call(statement.then_body):
+                return True
+            if statement.else_body is not None and _block_contains_call(
+                statement.else_body
+            ):
+                return True
+        if isinstance(statement, WhileStatement):
+            if _expression_contains_call(statement.condition):
+                return True
+            if _block_contains_call(statement.body):
+                return True
+    return False
+
+
+def _expression_contains_call(expression: Expression) -> bool:
+    if isinstance(expression, CallExpression):
+        return True
+    if isinstance(expression, BinaryExpression):
+        return _expression_contains_call(expression.left) or _expression_contains_call(
+            expression.right
+        )
+    return False
 
 
 def _generate_assignment(
@@ -187,6 +241,7 @@ def _generate_while_statement(
 def _generate_expression(
     expression: Expression,
     local_offsets: dict[str, int],
+    stack_depth: int = 0,
 ) -> list[str]:
     if isinstance(expression, IntegerLiteral):
         return [f"mov rax, {expression.value}"]
@@ -201,14 +256,23 @@ def _generate_expression(
             raise TypeError(f"unknown variable: {expression.name}") from error
         return [f"mov rax, qword ptr [rbp - {offset}]"]
 
+    if isinstance(expression, CallExpression):
+        if stack_depth % 2:
+            return [
+                "sub rsp, 8",
+                f"call {expression.name}",
+                "add rsp, 8",
+            ]
+        return [f"call {expression.name}"]
+
     if (
         isinstance(expression, BinaryExpression)
         and expression.operator is BinaryOperator.ADD
     ):
         return [
-            *_generate_expression(expression.left, local_offsets),
+            *_generate_expression(expression.left, local_offsets, stack_depth),
             "push rax",
-            *_generate_expression(expression.right, local_offsets),
+            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
             "pop rcx",
             "add rax, rcx",
         ]
@@ -218,9 +282,9 @@ def _generate_expression(
         and expression.operator is BinaryOperator.SUBTRACT
     ):
         return [
-            *_generate_expression(expression.left, local_offsets),
+            *_generate_expression(expression.left, local_offsets, stack_depth),
             "push rax",
-            *_generate_expression(expression.right, local_offsets),
+            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
             "pop rcx",
             "sub rcx, rax",
             "mov rax, rcx",
@@ -231,9 +295,9 @@ def _generate_expression(
         and expression.operator is BinaryOperator.MULTIPLY
     ):
         return [
-            *_generate_expression(expression.left, local_offsets),
+            *_generate_expression(expression.left, local_offsets, stack_depth),
             "push rax",
-            *_generate_expression(expression.right, local_offsets),
+            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
             "pop rcx",
             "imul rax, rcx",
         ]
@@ -243,9 +307,9 @@ def _generate_expression(
         and expression.operator is BinaryOperator.LESS
     ):
         return [
-            *_generate_expression(expression.left, local_offsets),
+            *_generate_expression(expression.left, local_offsets, stack_depth),
             "push rax",
-            *_generate_expression(expression.right, local_offsets),
+            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
             "pop rcx",
             "cmp rcx, rax",
             "setl al",
@@ -257,9 +321,9 @@ def _generate_expression(
         and expression.operator is BinaryOperator.EQUAL
     ):
         return [
-            *_generate_expression(expression.left, local_offsets),
+            *_generate_expression(expression.left, local_offsets, stack_depth),
             "push rax",
-            *_generate_expression(expression.right, local_offsets),
+            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
             "pop rcx",
             "cmp rcx, rax",
             "sete al",
@@ -271,9 +335,9 @@ def _generate_expression(
         and expression.operator is BinaryOperator.NOT_EQUAL
     ):
         return [
-            *_generate_expression(expression.left, local_offsets),
+            *_generate_expression(expression.left, local_offsets, stack_depth),
             "push rax",
-            *_generate_expression(expression.right, local_offsets),
+            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
             "pop rcx",
             "cmp rcx, rax",
             "setne al",

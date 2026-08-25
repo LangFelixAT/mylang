@@ -6,6 +6,7 @@ from compiler.ast import (
     BinaryOperator,
     Block,
     BooleanLiteral,
+    CallExpression,
     Function,
     IfStatement,
     IntegerLiteral,
@@ -24,20 +25,23 @@ def test_parses_complete_program() -> None:
     source = "i64 main() { return 6 * 7; }"
 
     assert parse(tokenize(source)) == Program(
-        function=Function(
-            name="main",
-            return_type="i64",
-            body=Block(
-                statements=(
-                    ReturnStatement(
-                        expression=BinaryExpression(
-                            left=IntegerLiteral(value=6),
-                            operator=BinaryOperator.MULTIPLY,
-                            right=IntegerLiteral(value=7),
+        functions=(
+            Function(
+                name="main",
+                return_type="i64",
+                body=Block(
+                    statements=(
+                        ReturnStatement(
+                            expression=BinaryExpression(
+                                left=IntegerLiteral(value=6),
+                                operator=BinaryOperator.MULTIPLY,
+                                right=IntegerLiteral(value=7),
+                            ),
+                            location=SourceLocation(line=1, column=14),
                         ),
-                        location=SourceLocation(line=1, column=14),
-                    ),
-                )
+                    )
+                ),
+                location=SourceLocation(line=1, column=5),
             ),
         )
     )
@@ -51,29 +55,32 @@ def test_parses_a_variable_declaration_and_name_use() -> None:
 """
 
     assert parse(tokenize(source)) == Program(
-        function=Function(
-            name="main",
-            return_type="i64",
-            body=Block(
-                statements=(
-                    VariableDeclaration(
-                        name="x",
-                        type_name="i64",
-                        initializer=IntegerLiteral(value=20),
-                        location=SourceLocation(line=2, column=9),
-                    ),
-                    ReturnStatement(
-                        expression=BinaryExpression(
-                            left=NameExpression(
-                                name="x",
-                                location=SourceLocation(line=3, column=12),
-                            ),
-                            operator=BinaryOperator.ADD,
-                            right=IntegerLiteral(value=22),
+        functions=(
+            Function(
+                name="main",
+                return_type="i64",
+                body=Block(
+                    statements=(
+                        VariableDeclaration(
+                            name="x",
+                            type_name="i64",
+                            initializer=IntegerLiteral(value=20),
+                            location=SourceLocation(line=2, column=9),
                         ),
-                        location=SourceLocation(line=3, column=5),
-                    ),
-                )
+                        ReturnStatement(
+                            expression=BinaryExpression(
+                                left=NameExpression(
+                                    name="x",
+                                    location=SourceLocation(line=3, column=12),
+                                ),
+                                operator=BinaryOperator.ADD,
+                                right=IntegerLiteral(value=22),
+                            ),
+                            location=SourceLocation(line=3, column=5),
+                        ),
+                    )
+                ),
+                location=SourceLocation(line=1, column=5),
             ),
         )
     )
@@ -87,7 +94,7 @@ def test_parses_boolean_type_and_literals() -> None:
 }
 """
 
-    statements = parse(tokenize(source)).function.body.statements
+    statements = parse(tokenize(source)).functions[0].body.statements
 
     assert statements[:2] == (
         VariableDeclaration(
@@ -112,7 +119,7 @@ def test_comparisons_have_lower_precedence_than_arithmetic() -> None:
 }
 """
 
-    declaration = parse(tokenize(source)).function.body.statements[0]
+    declaration = parse(tokenize(source)).functions[0].body.statements[0]
     assert isinstance(declaration, VariableDeclaration)
 
     assert declaration.initializer == BinaryExpression(
@@ -137,7 +144,7 @@ def test_parses_not_equal_comparison() -> None:
 }
 """
 
-    declaration = parse(tokenize(source)).function.body.statements[0]
+    declaration = parse(tokenize(source)).functions[0].body.statements[0]
     assert isinstance(declaration, VariableDeclaration)
 
     assert declaration.initializer == BinaryExpression(
@@ -155,7 +162,7 @@ def test_parses_assignment_as_a_statement() -> None:
 }
 """
 
-    assignment = parse(tokenize(source)).function.body.statements[1]
+    assignment = parse(tokenize(source)).functions[0].body.statements[1]
 
     assert assignment == AssignmentStatement(
         name="x",
@@ -183,7 +190,7 @@ def test_parses_if_else_with_assignment_branches() -> None:
 }
 """
 
-    statement = parse(tokenize(source)).function.body.statements[1]
+    statement = parse(tokenize(source)).functions[0].body.statements[1]
 
     assert statement == IfStatement(
         condition=BinaryExpression(
@@ -223,7 +230,7 @@ def test_parses_if_without_else() -> None:
 }
 """
 
-    statement = parse(tokenize(source)).function.body.statements[1]
+    statement = parse(tokenize(source)).functions[0].body.statements[1]
 
     assert isinstance(statement, IfStatement)
     assert statement.else_body is None
@@ -239,7 +246,7 @@ def test_parses_while_with_assignment_body() -> None:
 }
 """
 
-    statement = parse(tokenize(source)).function.body.statements[1]
+    statement = parse(tokenize(source)).functions[0].body.statements[1]
 
     assert statement == WhileStatement(
         condition=BinaryExpression(
@@ -283,7 +290,7 @@ def test_parses_nested_control_flow() -> None:
 }
 """
 
-    outer_statement = parse(tokenize(source)).function.body.statements[1]
+    outer_statement = parse(tokenize(source)).functions[0].body.statements[1]
 
     assert isinstance(outer_statement, WhileStatement)
     assert isinstance(outer_statement.body.statements[0], IfStatement)
@@ -293,7 +300,7 @@ def test_parses_nested_control_flow() -> None:
 def test_multiplication_has_higher_precedence_than_addition() -> None:
     source = "i64 main() { return 1 + 2 * 3; }"
 
-    return_statement = parse(tokenize(source)).function.body.statements[-1]
+    return_statement = parse(tokenize(source)).functions[0].body.statements[-1]
     assert isinstance(return_statement, ReturnStatement)
     expression = return_statement.expression
 
@@ -311,7 +318,7 @@ def test_multiplication_has_higher_precedence_than_addition() -> None:
 def test_parentheses_override_operator_precedence() -> None:
     source = "i64 main() { return (1 + 2) * 3; }"
 
-    return_statement = parse(tokenize(source)).function.body.statements[-1]
+    return_statement = parse(tokenize(source)).functions[0].body.statements[-1]
     assert isinstance(return_statement, ReturnStatement)
     expression = return_statement.expression
 
@@ -329,7 +336,7 @@ def test_parentheses_override_operator_precedence() -> None:
 def test_subtraction_is_left_associative() -> None:
     source = "i64 main() { return 10 - 3 - 2; }"
 
-    return_statement = parse(tokenize(source)).function.body.statements[-1]
+    return_statement = parse(tokenize(source)).functions[0].body.statements[-1]
     assert isinstance(return_statement, ReturnStatement)
     expression = return_statement.expression
 
@@ -377,3 +384,27 @@ trailing"""
         parse(tokenize(source))
 
     assert str(error.value) == "2:1: expected end of file, found 'trailing'"
+
+
+def test_parses_multiple_named_functions_and_a_call() -> None:
+    source = """i64 answer() {
+    return 42;
+}
+
+i64 main() {
+    return answer();
+}
+"""
+
+    program = parse(tokenize(source))
+
+    assert tuple(function.name for function in program.functions) == (
+        "answer",
+        "main",
+    )
+    return_statement = program.functions[1].body.statements[-1]
+    assert isinstance(return_statement, ReturnStatement)
+    assert return_statement.expression == CallExpression(
+        name="answer",
+        location=SourceLocation(line=6, column=12),
+    )

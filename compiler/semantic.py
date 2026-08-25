@@ -6,7 +6,9 @@ from compiler.ast import (
     BinaryOperator,
     Block,
     BooleanLiteral,
+    CallExpression,
     Expression,
+    Function,
     IfStatement,
     IntegerLiteral,
     NameExpression,
@@ -25,9 +27,29 @@ class SemanticError(ValueError):
 def analyze(program: Program) -> None:
     """Validate names and types in a complete program."""
 
+    function_types: dict[str, str] = {}
+    for function in program.functions:
+        if function.name in function_types:
+            location = function.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"duplicate function {function.name!r}"
+            )
+        function_types[function.name] = function.return_type
+
+    if "main" not in function_types:
+        raise SemanticError("program must define a 'main' function")
+
+    for function in program.functions:
+        _analyze_function(function, function_types)
+
+
+def _analyze_function(
+    function: Function,
+    function_types: dict[str, str],
+) -> None:
     names: dict[str, str] = {}
-    return_type = program.function.return_type
-    for statement in program.function.body.statements:
+    for statement in function.body.statements:
         if isinstance(statement, VariableDeclaration):
             if statement.name in names:
                 location = statement.location
@@ -36,7 +58,10 @@ def analyze(program: Program) -> None:
                     f"duplicate variable {statement.name!r}"
                 )
             initializer_type = _analyze_expression(
-                statement.initializer, names, statement.location
+                statement.initializer,
+                names,
+                function_types,
+                statement.location,
             )
             if initializer_type != statement.type_name:
                 location = statement.location
@@ -49,37 +74,47 @@ def analyze(program: Program) -> None:
             names[statement.name] = statement.type_name
             continue
         if isinstance(statement, AssignmentStatement):
-            _analyze_assignment(statement, names)
+            _analyze_assignment(statement, names, function_types)
             continue
         if isinstance(statement, IfStatement):
-            _analyze_if_statement(statement, names)
+            _analyze_if_statement(statement, names, function_types)
             continue
         if isinstance(statement, WhileStatement):
-            _analyze_while_statement(statement, names)
+            _analyze_while_statement(statement, names, function_types)
             continue
         if isinstance(statement, ReturnStatement):
             expression_type = _analyze_expression(
-                statement.expression, names, statement.location
+                statement.expression,
+                names,
+                function_types,
+                statement.location,
             )
-            if expression_type != return_type:
+            if expression_type != function.return_type:
                 location = statement.location
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
                     f"cannot return {expression_type!r} "
-                    f"from a function returning {return_type!r}"
+                    f"from a function returning {function.return_type!r}"
                 )
             continue
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
 
 
-def _analyze_assignment(statement: AssignmentStatement, names: dict[str, str]) -> None:
+def _analyze_assignment(
+    statement: AssignmentStatement,
+    names: dict[str, str],
+    function_types: dict[str, str],
+) -> None:
     if statement.name not in names:
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: unknown variable {statement.name!r}"
         )
     expression_type = _analyze_expression(
-        statement.expression, names, statement.location
+        statement.expression,
+        names,
+        function_types,
+        statement.location,
     )
     variable_type = names[statement.name]
     if expression_type != variable_type:
@@ -92,24 +127,37 @@ def _analyze_assignment(statement: AssignmentStatement, names: dict[str, str]) -
         )
 
 
-def _analyze_control_flow_block(block: Block, names: dict[str, str]) -> None:
+def _analyze_control_flow_block(
+    block: Block,
+    names: dict[str, str],
+    function_types: dict[str, str],
+) -> None:
     for statement in block.statements:
         if isinstance(statement, AssignmentStatement):
-            _analyze_assignment(statement, names)
+            _analyze_assignment(statement, names, function_types)
             continue
         if isinstance(statement, IfStatement):
-            _analyze_if_statement(statement, names)
+            _analyze_if_statement(statement, names, function_types)
             continue
         if isinstance(statement, WhileStatement):
-            _analyze_while_statement(statement, names)
+            _analyze_while_statement(statement, names, function_types)
             continue
         raise TypeError(
             f"unsupported control-flow statement: {type(statement).__name__}"
         )
 
 
-def _analyze_if_statement(statement: IfStatement, names: dict[str, str]) -> None:
-    condition_type = _analyze_expression(statement.condition, names, statement.location)
+def _analyze_if_statement(
+    statement: IfStatement,
+    names: dict[str, str],
+    function_types: dict[str, str],
+) -> None:
+    condition_type = _analyze_expression(
+        statement.condition,
+        names,
+        function_types,
+        statement.location,
+    )
     if condition_type != "bool":
         location = statement.location
         raise SemanticError(
@@ -117,13 +165,22 @@ def _analyze_if_statement(statement: IfStatement, names: dict[str, str]) -> None
             "if condition must have type 'bool', "
             f"found {condition_type!r}"
         )
-    _analyze_control_flow_block(statement.then_body, names)
+    _analyze_control_flow_block(statement.then_body, names, function_types)
     if statement.else_body is not None:
-        _analyze_control_flow_block(statement.else_body, names)
+        _analyze_control_flow_block(statement.else_body, names, function_types)
 
 
-def _analyze_while_statement(statement: WhileStatement, names: dict[str, str]) -> None:
-    condition_type = _analyze_expression(statement.condition, names, statement.location)
+def _analyze_while_statement(
+    statement: WhileStatement,
+    names: dict[str, str],
+    function_types: dict[str, str],
+) -> None:
+    condition_type = _analyze_expression(
+        statement.condition,
+        names,
+        function_types,
+        statement.location,
+    )
     if condition_type != "bool":
         location = statement.location
         raise SemanticError(
@@ -131,12 +188,13 @@ def _analyze_while_statement(statement: WhileStatement, names: dict[str, str]) -
             "while condition must have type 'bool', "
             f"found {condition_type!r}"
         )
-    _analyze_control_flow_block(statement.body, names)
+    _analyze_control_flow_block(statement.body, names, function_types)
 
 
 def _analyze_expression(
     expression: Expression,
     names: dict[str, str],
+    function_types: dict[str, str],
     error_location: SourceLocation,
 ) -> str:
     if isinstance(expression, IntegerLiteral):
@@ -154,9 +212,28 @@ def _analyze_expression(
             )
         return names[expression.name]
 
+    if isinstance(expression, CallExpression):
+        if expression.name not in function_types:
+            location = expression.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"unknown function {expression.name!r}"
+            )
+        return function_types[expression.name]
+
     if isinstance(expression, BinaryExpression):
-        left_type = _analyze_expression(expression.left, names, error_location)
-        right_type = _analyze_expression(expression.right, names, error_location)
+        left_type = _analyze_expression(
+            expression.left,
+            names,
+            function_types,
+            error_location,
+        )
+        right_type = _analyze_expression(
+            expression.right,
+            names,
+            function_types,
+            error_location,
+        )
         arithmetic_operators = {
             BinaryOperator.ADD: "+",
             BinaryOperator.SUBTRACT: "-",

@@ -19,7 +19,8 @@ Each milestone should end with an executable example and automated tests.
 - `if`/`else`. (complete)
 - `while`. (complete)
 - Nested control flow. (complete)
-- Function parameters and calls.
+- Multiple functions and zero-argument calls. (complete)
+- Function parameters and argument passing.
 
 ## 2. Systems-language core
 
