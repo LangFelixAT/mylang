@@ -73,7 +73,17 @@ class VariableDeclaration:
     location: SourceLocation
 
 
-Statement: TypeAlias = AssignmentStatement | VariableDeclaration | ReturnStatement
+@dataclass(frozen=True, slots=True)
+class IfStatement:
+    condition: Expression
+    then_body: Block
+    else_body: Block | None
+    location: SourceLocation
+
+
+Statement: TypeAlias = (
+    AssignmentStatement | IfStatement | VariableDeclaration | ReturnStatement
+)
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,6 +11,8 @@ _KEYWORDS = {
     "bool": TokenKind.BOOL,
     "true": TokenKind.TRUE,
     "false": TokenKind.FALSE,
+    "if": TokenKind.IF,
+    "else": TokenKind.ELSE,
 }
 
 _DOUBLE_CHARACTER_TOKENS = {

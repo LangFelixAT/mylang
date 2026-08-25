@@ -92,6 +92,16 @@ def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     ]
 
 
+def test_tokenizes_control_flow_keywords() -> None:
+    tokens = tokenize("if else")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.IF,
+        TokenKind.ELSE,
+        TokenKind.EOF,
+    ]
+
+
 def test_empty_source_produces_eof() -> None:
     assert tokenize("") == [
         Token(TokenKind.EOF, "", line=1, column=1),

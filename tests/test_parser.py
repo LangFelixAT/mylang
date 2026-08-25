@@ -7,6 +7,7 @@ from compiler.ast import (
     Block,
     BooleanLiteral,
     Function,
+    IfStatement,
     IntegerLiteral,
     NameExpression,
     Program,
@@ -167,6 +168,64 @@ def test_parses_assignment_as_a_statement() -> None:
         ),
         location=SourceLocation(line=3, column=5),
     )
+
+
+def test_parses_if_else_with_assignment_branches() -> None:
+    source = """i64 main() {
+    i64 result = 0;
+    if (20 < 22) {
+        result = 42;
+    } else {
+        result = 1;
+    }
+    return result;
+}
+"""
+
+    statement = parse(tokenize(source)).function.body.statements[1]
+
+    assert statement == IfStatement(
+        condition=BinaryExpression(
+            left=IntegerLiteral(value=20),
+            operator=BinaryOperator.LESS,
+            right=IntegerLiteral(value=22),
+        ),
+        then_body=Block(
+            statements=(
+                AssignmentStatement(
+                    name="result",
+                    expression=IntegerLiteral(value=42),
+                    location=SourceLocation(line=4, column=9),
+                ),
+            )
+        ),
+        else_body=Block(
+            statements=(
+                AssignmentStatement(
+                    name="result",
+                    expression=IntegerLiteral(value=1),
+                    location=SourceLocation(line=6, column=9),
+                ),
+            )
+        ),
+        location=SourceLocation(line=3, column=5),
+    )
+
+
+def test_parses_if_without_else() -> None:
+    source = """i64 main() {
+    i64 result = 0;
+    if (true) {
+        result = 42;
+    }
+    return result;
+}
+"""
+
+    statement = parse(tokenize(source)).function.body.statements[1]
+
+    assert isinstance(statement, IfStatement)
+    assert statement.else_body is None
 
 
 def test_multiplication_has_higher_precedence_than_addition() -> None:

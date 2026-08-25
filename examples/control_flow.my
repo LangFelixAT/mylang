@@ -1,0 +1,9 @@
+i64 main() {
+    i64 result = 0;
+    if (20 < 22) {
+        result = 42;
+    } else {
+        result = 1;
+    }
+    return result;
+}

@@ -11,6 +11,7 @@ from compiler.ast import (
     Expression,
     Function,
     IntegerLiteral,
+    IfStatement,
     NameExpression,
     Program,
     ReturnStatement,
@@ -48,9 +49,12 @@ class _Parser:
             self._check(TokenKind.I64)
             or self._check(TokenKind.BOOL)
             or self._check(TokenKind.IDENTIFIER)
+            or self._check(TokenKind.IF)
         ):
             if self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
                 statements.append(self._parse_variable_declaration())
+            elif self._check(TokenKind.IF):
+                statements.append(self._parse_if_statement())
             else:
                 statements.append(self._parse_assignment_statement())
         statements.append(self._parse_return_statement())
@@ -100,6 +104,31 @@ class _Parser:
             expression=expression,
             location=SourceLocation(line=name.line, column=name.column),
         )
+
+    def _parse_if_statement(self) -> IfStatement:
+        if_token = self._consume(TokenKind.IF)
+        self._consume(TokenKind.LEFT_PAREN)
+        condition = self._parse_expression()
+        self._consume(TokenKind.RIGHT_PAREN)
+        then_body = self._parse_assignment_block()
+        else_body = None
+        if self._check(TokenKind.ELSE):
+            self._advance()
+            else_body = self._parse_assignment_block()
+        return IfStatement(
+            condition=condition,
+            then_body=then_body,
+            else_body=else_body,
+            location=SourceLocation(line=if_token.line, column=if_token.column),
+        )
+
+    def _parse_assignment_block(self) -> Block:
+        self._consume(TokenKind.LEFT_BRACE)
+        statements = []
+        while self._check(TokenKind.IDENTIFIER):
+            statements.append(self._parse_assignment_statement())
+        self._consume(TokenKind.RIGHT_BRACE)
+        return Block(statements=tuple(statements))
 
     def _parse_expression(self) -> Expression:
         expression = self._parse_comparison()

@@ -218,3 +218,67 @@ def test_return_expression_must_match_the_function_type() -> None:
     assert str(error.value) == (
         "2:5: cannot return 'bool' from a function returning 'i64'"
     )
+
+
+def test_if_condition_must_be_boolean() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    if (1) {
+        result = 42;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == ("3:5: if condition must have type 'bool', found 'i64'")
+
+
+def test_if_then_branch_is_analyzed() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    if (true) {
+        missing = 42;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "4:9: unknown variable 'missing'"
+
+
+def test_if_else_branch_is_analyzed() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    if (true) {
+        result = 42;
+    } else {
+        result = false;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "6:9: cannot assign 'bool' to variable 'result' of type 'i64'"
+    )

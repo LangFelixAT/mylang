@@ -302,18 +302,142 @@ main:
     )
 
 
-def test_generated_assembly_returns_the_expression_result(tmp_path: Path) -> None:
+def test_generates_if_else_control_flow() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    if (20 < 22) {
+        result = 42;
+    } else {
+        result = 1;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 0
+    mov qword ptr [rbp - 8], rax
+    mov rax, 20
+    push rax
+    mov rax, 22
+    pop rcx
+    cmp rcx, rax
+    setl al
+    movzx rax, al
+    cmp rax, 0
+    je .Lelse0
+    mov rax, 42
+    mov qword ptr [rbp - 8], rax
+    jmp .Lend0
+.Lelse0:
+    mov rax, 1
+    mov qword ptr [rbp - 8], rax
+.Lend0:
+    mov rax, qword ptr [rbp - 8]
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
+def test_generates_if_without_else() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    if (true) {
+        result = 42;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 0
+    mov qword ptr [rbp - 8], rax
+    mov rax, 1
+    cmp rax, 0
+    je .Lend0
+    mov rax, 42
+    mov qword ptr [rbp - 8], rax
+.Lend0:
+    mov rax, qword ptr [rbp - 8]
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
+def test_generates_unique_labels_for_multiple_if_statements() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    if (true) {
+        result = 20;
+    }
+    if (false) {
+        result = 22;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert assembly.count(".Lend0:") == 1
+    assert assembly.count(".Lend1:") == 1
+    assert "je .Lend0" in assembly
+    assert "je .Lend1" in assembly
+
+
+def test_generated_if_else_selects_the_correct_branches(
+    tmp_path: Path,
+) -> None:
     clang = shutil.which("clang")
     assert clang is not None, "Clang must be installed to run this integration test"
 
     program = parse(
         tokenize(
             """i64 main() {
-    i64 x = 20;
-    bool less = x < 22;
-    bool equal = less == true;
-    bool different = equal != false;
-    return x + 22;
+    i64 result = 0;
+    if (20 < 22) {
+        result = 40;
+    } else {
+        result = 1;
+    }
+    if (22 < 20) {
+        result = 1;
+    } else {
+        result = result + 2;
+    }
+    return result;
 }
 """
         )

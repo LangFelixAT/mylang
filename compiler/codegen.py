@@ -4,8 +4,10 @@ from compiler.ast import (
     AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
+    Block,
     BooleanLiteral,
     Expression,
+    IfStatement,
     IntegerLiteral,
     NameExpression,
     Program,
@@ -23,6 +25,7 @@ def generate(program: Program) -> str:
     )
     local_offsets: dict[str, int] = {}
     instructions: list[str] = []
+    next_label_id = 0
 
     if local_count:
         stack_size = ((local_count * 8 + 15) // 16) * 16
@@ -45,14 +48,28 @@ def generate(program: Program) -> str:
             continue
 
         if isinstance(statement, AssignmentStatement):
-            try:
-                offset = local_offsets[statement.name]
-            except KeyError as error:
-                raise TypeError(f"unknown variable: {statement.name}") from error
+            instructions.extend(_generate_assignment(statement, local_offsets))
+            continue
+
+        if isinstance(statement, IfStatement):
+            label_id = next_label_id
+            next_label_id += 1
+            else_label = f".Lelse{label_id}"
+            end_label = f".Lend{label_id}"
             instructions.extend(
-                _generate_expression(statement.expression, local_offsets)
+                _generate_expression(statement.condition, local_offsets)
             )
-            instructions.append(f"mov qword ptr [rbp - {offset}], rax")
+            false_label = else_label if statement.else_body is not None else end_label
+            instructions.extend(["cmp rax, 0", f"je {false_label}"])
+            instructions.extend(
+                _generate_assignment_block(statement.then_body, local_offsets)
+            )
+            if statement.else_body is not None:
+                instructions.extend([f"jmp {end_label}", f"{else_label}:"])
+                instructions.extend(
+                    _generate_assignment_block(statement.else_body, local_offsets)
+                )
+            instructions.append(f"{end_label}:")
             continue
 
         if isinstance(statement, ReturnStatement):
@@ -72,7 +89,10 @@ def generate(program: Program) -> str:
         )
     instructions.append("ret")
 
-    body = "\n".join(f"    {instruction}" for instruction in instructions)
+    body = "\n".join(
+        instruction if instruction.endswith(":") else f"    {instruction}"
+        for instruction in instructions
+    )
 
     return "\n".join(
         [
@@ -84,6 +104,32 @@ def generate(program: Program) -> str:
             "",
         ]
     )
+
+
+def _generate_assignment(
+    statement: AssignmentStatement,
+    local_offsets: dict[str, int],
+) -> list[str]:
+    try:
+        offset = local_offsets[statement.name]
+    except KeyError as error:
+        raise TypeError(f"unknown variable: {statement.name}") from error
+    return [
+        *_generate_expression(statement.expression, local_offsets),
+        f"mov qword ptr [rbp - {offset}], rax",
+    ]
+
+
+def _generate_assignment_block(
+    block: Block,
+    local_offsets: dict[str, int],
+) -> list[str]:
+    instructions: list[str] = []
+    for statement in block.statements:
+        if not isinstance(statement, AssignmentStatement):
+            raise TypeError(f"unsupported branch statement: {type(statement).__name__}")
+        instructions.extend(_generate_assignment(statement, local_offsets))
+    return instructions
 
 
 def _generate_expression(

@@ -14,6 +14,8 @@ class TokenKind(Enum):
     BOOL = auto()
     TRUE = auto()
     FALSE = auto()
+    IF = auto()
+    ELSE = auto()
 
     IDENTIFIER = auto()
     INTEGER = auto()

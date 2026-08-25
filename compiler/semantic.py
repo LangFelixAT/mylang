@@ -4,8 +4,10 @@ from compiler.ast import (
     AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
+    Block,
     BooleanLiteral,
     Expression,
+    IfStatement,
     IntegerLiteral,
     NameExpression,
     Program,
@@ -46,24 +48,22 @@ def analyze(program: Program) -> None:
             names[statement.name] = statement.type_name
             continue
         if isinstance(statement, AssignmentStatement):
-            if statement.name not in names:
-                location = statement.location
-                raise SemanticError(
-                    f"{location.line}:{location.column}: "
-                    f"unknown variable {statement.name!r}"
-                )
-            expression_type = _analyze_expression(
-                statement.expression, names, statement.location
+            _analyze_assignment(statement, names)
+            continue
+        if isinstance(statement, IfStatement):
+            condition_type = _analyze_expression(
+                statement.condition, names, statement.location
             )
-            variable_type = names[statement.name]
-            if expression_type != variable_type:
+            if condition_type != "bool":
                 location = statement.location
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
-                    f"cannot assign {expression_type!r} "
-                    f"to variable {statement.name!r} "
-                    f"of type {variable_type!r}"
+                    "if condition must have type 'bool', "
+                    f"found {condition_type!r}"
                 )
+            _analyze_assignment_block(statement.then_body, names)
+            if statement.else_body is not None:
+                _analyze_assignment_block(statement.else_body, names)
             continue
         if isinstance(statement, ReturnStatement):
             expression_type = _analyze_expression(
@@ -78,6 +78,33 @@ def analyze(program: Program) -> None:
                 )
             continue
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
+
+
+def _analyze_assignment(statement: AssignmentStatement, names: dict[str, str]) -> None:
+    if statement.name not in names:
+        location = statement.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: unknown variable {statement.name!r}"
+        )
+    expression_type = _analyze_expression(
+        statement.expression, names, statement.location
+    )
+    variable_type = names[statement.name]
+    if expression_type != variable_type:
+        location = statement.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"cannot assign {expression_type!r} "
+            f"to variable {statement.name!r} "
+            f"of type {variable_type!r}"
+        )
+
+
+def _analyze_assignment_block(block: Block, names: dict[str, str]) -> None:
+    for statement in block.statements:
+        if not isinstance(statement, AssignmentStatement):
+            raise TypeError(f"unsupported branch statement: {type(statement).__name__}")
+        _analyze_assignment(statement, names)
 
 
 def _analyze_expression(

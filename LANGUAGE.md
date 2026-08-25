@@ -155,6 +155,48 @@ Boolean and comparison semantics:
   then `==`/`!=`.
 - The hosted `main` function still returns `i64`.
 
+## Version 4: conditional control flow
+
+Version 4 adds `if` statements with an optional `else` branch:
+
+```text
+i64 main() {
+    i64 result = 0;
+    if (20 < 22) {
+        result = 42;
+    } else {
+        result = 1;
+    }
+    return result;
+}
+```
+
+These productions replace Version 3's `block` production and add conditional
+statements:
+
+```text
+block            = "{",
+                   { variable_declaration | assignment_statement
+                   | if_statement },
+                   return_statement, "}";
+if_statement     = "if", "(", expression, ")", assignment_block,
+                   [ "else", assignment_block ];
+assignment_block = "{", { assignment_statement }, "}";
+```
+
+Conditional semantics:
+
+- The condition must have type `bool`; integers are not accepted as
+  conditions.
+- Parentheses around the condition and braces around each branch are required.
+- Exactly one branch executes when `else` is present.
+- With no `else`, a false condition skips the body.
+- Execution continues after the selected branch.
+- Branches can initially contain only assignments to variables declared
+  earlier in the function. Declarations, returns, and nested control flow come
+  later.
+- The function's one final `return` remains required.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:
