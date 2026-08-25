@@ -11,14 +11,18 @@ cycle. A freestanding target, custom bootloader, and kernel will come later.
 
 The compiler supports initialized and mutable `i64` and `bool` local
 variables, strict type checking, comparisons, and `if`/`else` control flow.
-It also supports `while` loops and translates programs into textual x86-64
-assembly:
+It also supports `while` loops, nested control flow, and translation into
+textual x86-64 assembly:
 
 ```text
 i64 main() {
+    i64 counter = 0;
     i64 result = 0;
-    while (result < 42) {
-        result = result + 1;
+    while (counter < 2) {
+        if (counter == 1) {
+            result = 42;
+        }
+        counter = counter + 1;
     }
     return result;
 }
@@ -33,14 +37,14 @@ MyLang source -> MyLang compiler -> x86-64 assembly -> assembler/linker -> execu
 Compile the example to assembly with:
 
 ```powershell
-python -m compiler examples/loop.my -o loop.s
+python -m compiler examples/nested_control_flow.my -o nested_control_flow.s
 ```
 
 Then use Clang and LLD to create and run a freestanding Windows executable:
 
 ```powershell
-clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" loop.s -o loop.exe
-.\loop.exe
+clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" nested_control_flow.s -o nested_control_flow.exe
+.\nested_control_flow.exe
 $LASTEXITCODE
 ```
 

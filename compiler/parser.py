@@ -114,11 +114,11 @@ class _Parser:
         self._consume(TokenKind.LEFT_PAREN)
         condition = self._parse_expression()
         self._consume(TokenKind.RIGHT_PAREN)
-        then_body = self._parse_assignment_block()
+        then_body = self._parse_control_flow_block()
         else_body = None
         if self._check(TokenKind.ELSE):
             self._advance()
-            else_body = self._parse_assignment_block()
+            else_body = self._parse_control_flow_block()
         return IfStatement(
             condition=condition,
             then_body=then_body,
@@ -126,11 +126,20 @@ class _Parser:
             location=SourceLocation(line=if_token.line, column=if_token.column),
         )
 
-    def _parse_assignment_block(self) -> Block:
+    def _parse_control_flow_block(self) -> Block:
         self._consume(TokenKind.LEFT_BRACE)
         statements = []
-        while self._check(TokenKind.IDENTIFIER):
-            statements.append(self._parse_assignment_statement())
+        while (
+            self._check(TokenKind.IDENTIFIER)
+            or self._check(TokenKind.IF)
+            or self._check(TokenKind.WHILE)
+        ):
+            if self._check(TokenKind.IF):
+                statements.append(self._parse_if_statement())
+            elif self._check(TokenKind.WHILE):
+                statements.append(self._parse_while_statement())
+            else:
+                statements.append(self._parse_assignment_statement())
         self._consume(TokenKind.RIGHT_BRACE)
         return Block(statements=tuple(statements))
 
@@ -139,7 +148,7 @@ class _Parser:
         self._consume(TokenKind.LEFT_PAREN)
         condition = self._parse_expression()
         self._consume(TokenKind.RIGHT_PAREN)
-        body = self._parse_assignment_block()
+        body = self._parse_control_flow_block()
         return WhileStatement(
             condition=condition,
             body=body,

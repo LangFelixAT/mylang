@@ -468,6 +468,35 @@ main:
     )
 
 
+def test_generates_nested_control_flow_with_unique_labels() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    while (result < 42) {
+        if (result == 20) {
+            result = result + 2;
+        }
+        result = result + 1;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    while_start = assembly.index(".Lwhile0:")
+    nested_if_exit = assembly.index(".Lend1:")
+    backward_jump = assembly.index("jmp .Lwhile0")
+    while_exit = assembly.index(".Lend0:")
+
+    assert while_start < nested_if_exit < backward_jump < while_exit
+    assert assembly.count(".Lend0:") == 1
+    assert assembly.count(".Lend1:") == 1
+
+
 def test_generated_control_flow_returns_the_expected_result(
     tmp_path: Path,
 ) -> None:
@@ -477,14 +506,13 @@ def test_generated_control_flow_returns_the_expected_result(
     program = parse(
         tokenize(
             """i64 main() {
+    i64 counter = 0;
     i64 result = 0;
-    if (true) {
-        result = 0;
-    } else {
-        result = 1;
-    }
-    while (result < 42) {
-        result = result + 1;
+    while (counter < 2) {
+        if (counter == 1) {
+            result = 42;
+        }
+        counter = counter + 1;
     }
     return result;
 }

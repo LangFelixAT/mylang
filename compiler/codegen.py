@@ -1,5 +1,8 @@
 """Generate textual x86-64 assembly from a MyLang syntax tree."""
 
+from collections.abc import Iterator
+from itertools import count
+
 from compiler.ast import (
     AssignmentStatement,
     BinaryExpression,
@@ -26,7 +29,7 @@ def generate(program: Program) -> str:
     )
     local_offsets: dict[str, int] = {}
     instructions: list[str] = []
-    next_label_id = 0
+    label_ids = count()
 
     if local_count:
         stack_size = ((local_count * 8 + 15) // 16) * 16
@@ -53,40 +56,15 @@ def generate(program: Program) -> str:
             continue
 
         if isinstance(statement, IfStatement):
-            label_id = next_label_id
-            next_label_id += 1
-            else_label = f".Lelse{label_id}"
-            end_label = f".Lend{label_id}"
             instructions.extend(
-                _generate_expression(statement.condition, local_offsets)
+                _generate_if_statement(statement, local_offsets, label_ids)
             )
-            false_label = else_label if statement.else_body is not None else end_label
-            instructions.extend(["cmp rax, 0", f"je {false_label}"])
-            instructions.extend(
-                _generate_assignment_block(statement.then_body, local_offsets)
-            )
-            if statement.else_body is not None:
-                instructions.extend([f"jmp {end_label}", f"{else_label}:"])
-                instructions.extend(
-                    _generate_assignment_block(statement.else_body, local_offsets)
-                )
-            instructions.append(f"{end_label}:")
             continue
 
         if isinstance(statement, WhileStatement):
-            label_id = next_label_id
-            next_label_id += 1
-            while_label = f".Lwhile{label_id}"
-            end_label = f".Lend{label_id}"
-            instructions.append(f"{while_label}:")
             instructions.extend(
-                _generate_expression(statement.condition, local_offsets)
+                _generate_while_statement(statement, local_offsets, label_ids)
             )
-            instructions.extend(["cmp rax, 0", f"je {end_label}"])
-            instructions.extend(
-                _generate_assignment_block(statement.body, local_offsets)
-            )
-            instructions.extend([f"jmp {while_label}", f"{end_label}:"])
             continue
 
         if isinstance(statement, ReturnStatement):
@@ -137,16 +115,73 @@ def _generate_assignment(
     ]
 
 
-def _generate_assignment_block(
+def _generate_control_flow_block(
     block: Block,
     local_offsets: dict[str, int],
+    label_ids: Iterator[int],
 ) -> list[str]:
     instructions: list[str] = []
     for statement in block.statements:
-        if not isinstance(statement, AssignmentStatement):
-            raise TypeError(f"unsupported branch statement: {type(statement).__name__}")
-        instructions.extend(_generate_assignment(statement, local_offsets))
+        if isinstance(statement, AssignmentStatement):
+            instructions.extend(_generate_assignment(statement, local_offsets))
+            continue
+        if isinstance(statement, IfStatement):
+            instructions.extend(
+                _generate_if_statement(statement, local_offsets, label_ids)
+            )
+            continue
+        if isinstance(statement, WhileStatement):
+            instructions.extend(
+                _generate_while_statement(statement, local_offsets, label_ids)
+            )
+            continue
+        raise TypeError(
+            f"unsupported control-flow statement: {type(statement).__name__}"
+        )
     return instructions
+
+
+def _generate_if_statement(
+    statement: IfStatement,
+    local_offsets: dict[str, int],
+    label_ids: Iterator[int],
+) -> list[str]:
+    label_id = next(label_ids)
+    else_label = f".Lelse{label_id}"
+    end_label = f".Lend{label_id}"
+    false_label = else_label if statement.else_body is not None else end_label
+    instructions = [
+        *_generate_expression(statement.condition, local_offsets),
+        "cmp rax, 0",
+        f"je {false_label}",
+        *_generate_control_flow_block(statement.then_body, local_offsets, label_ids),
+    ]
+    if statement.else_body is not None:
+        instructions.extend([f"jmp {end_label}", f"{else_label}:"])
+        instructions.extend(
+            _generate_control_flow_block(statement.else_body, local_offsets, label_ids)
+        )
+    instructions.append(f"{end_label}:")
+    return instructions
+
+
+def _generate_while_statement(
+    statement: WhileStatement,
+    local_offsets: dict[str, int],
+    label_ids: Iterator[int],
+) -> list[str]:
+    label_id = next(label_ids)
+    while_label = f".Lwhile{label_id}"
+    end_label = f".Lend{label_id}"
+    return [
+        f"{while_label}:",
+        *_generate_expression(statement.condition, local_offsets),
+        "cmp rax, 0",
+        f"je {end_label}",
+        *_generate_control_flow_block(statement.body, local_offsets, label_ids),
+        f"jmp {while_label}",
+        f"{end_label}:",
+    ]
 
 
 def _generate_expression(

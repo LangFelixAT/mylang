@@ -270,6 +270,26 @@ def test_parses_while_with_assignment_body() -> None:
     )
 
 
+def test_parses_nested_control_flow() -> None:
+    source = """i64 main() {
+    i64 result = 0;
+    while (result < 42) {
+        if (result == 20) {
+            result = result + 2;
+        }
+        result = result + 1;
+    }
+    return result;
+}
+"""
+
+    outer_statement = parse(tokenize(source)).function.body.statements[1]
+
+    assert isinstance(outer_statement, WhileStatement)
+    assert isinstance(outer_statement.body.statements[0], IfStatement)
+    assert isinstance(outer_statement.body.statements[1], AssignmentStatement)
+
+
 def test_multiplication_has_higher_precedence_than_addition() -> None:
     source = "i64 main() { return 1 + 2 * 3; }"
 

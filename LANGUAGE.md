@@ -234,6 +234,47 @@ Loop semantics:
   in the function.
 - Execution continues after the loop when its condition becomes false.
 
+## Version 6: nested control flow
+
+Version 6 allows `if` and `while` statements to appear inside each other's
+bodies:
+
+```text
+i64 main() {
+    i64 counter = 0;
+    i64 result = 0;
+    while (counter < 2) {
+        if (counter == 1) {
+            result = 42;
+        }
+        counter = counter + 1;
+    }
+    return result;
+}
+```
+
+These productions replace the corresponding Version 5 productions:
+
+```text
+if_statement     = "if", "(", expression, ")", control_flow_block,
+                   [ "else", control_flow_block ];
+while_statement  = "while", "(", expression, ")", control_flow_block;
+control_flow_block = "{",
+                     { assignment_statement | if_statement
+                     | while_statement },
+                     "}";
+```
+
+Nested-control-flow semantics:
+
+- Assignments, `if` statements, and `while` loops may be nested to any
+  syntactic depth.
+- All nested statements use variables declared earlier at function level.
+- Declarations and `return` statements are still not allowed inside
+  control-flow blocks.
+- The compiler assigns unique labels across the complete function, including
+  all nesting levels.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

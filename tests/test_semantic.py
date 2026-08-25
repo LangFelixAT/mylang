@@ -326,3 +326,27 @@ def test_while_body_is_analyzed() -> None:
     assert str(error.value) == (
         "4:9: cannot assign 'bool' to variable 'result' of type 'i64'"
     )
+
+
+def test_nested_control_flow_is_analyzed() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    while (true) {
+        if (true) {
+            result = false;
+        }
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "5:13: cannot assign 'bool' to variable 'result' of type 'i64'"
+    )

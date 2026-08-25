@@ -52,32 +52,10 @@ def analyze(program: Program) -> None:
             _analyze_assignment(statement, names)
             continue
         if isinstance(statement, IfStatement):
-            condition_type = _analyze_expression(
-                statement.condition, names, statement.location
-            )
-            if condition_type != "bool":
-                location = statement.location
-                raise SemanticError(
-                    f"{location.line}:{location.column}: "
-                    "if condition must have type 'bool', "
-                    f"found {condition_type!r}"
-                )
-            _analyze_assignment_block(statement.then_body, names)
-            if statement.else_body is not None:
-                _analyze_assignment_block(statement.else_body, names)
+            _analyze_if_statement(statement, names)
             continue
         if isinstance(statement, WhileStatement):
-            condition_type = _analyze_expression(
-                statement.condition, names, statement.location
-            )
-            if condition_type != "bool":
-                location = statement.location
-                raise SemanticError(
-                    f"{location.line}:{location.column}: "
-                    "while condition must have type 'bool', "
-                    f"found {condition_type!r}"
-                )
-            _analyze_assignment_block(statement.body, names)
+            _analyze_while_statement(statement, names)
             continue
         if isinstance(statement, ReturnStatement):
             expression_type = _analyze_expression(
@@ -114,11 +92,46 @@ def _analyze_assignment(statement: AssignmentStatement, names: dict[str, str]) -
         )
 
 
-def _analyze_assignment_block(block: Block, names: dict[str, str]) -> None:
+def _analyze_control_flow_block(block: Block, names: dict[str, str]) -> None:
     for statement in block.statements:
-        if not isinstance(statement, AssignmentStatement):
-            raise TypeError(f"unsupported branch statement: {type(statement).__name__}")
-        _analyze_assignment(statement, names)
+        if isinstance(statement, AssignmentStatement):
+            _analyze_assignment(statement, names)
+            continue
+        if isinstance(statement, IfStatement):
+            _analyze_if_statement(statement, names)
+            continue
+        if isinstance(statement, WhileStatement):
+            _analyze_while_statement(statement, names)
+            continue
+        raise TypeError(
+            f"unsupported control-flow statement: {type(statement).__name__}"
+        )
+
+
+def _analyze_if_statement(statement: IfStatement, names: dict[str, str]) -> None:
+    condition_type = _analyze_expression(statement.condition, names, statement.location)
+    if condition_type != "bool":
+        location = statement.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            "if condition must have type 'bool', "
+            f"found {condition_type!r}"
+        )
+    _analyze_control_flow_block(statement.then_body, names)
+    if statement.else_body is not None:
+        _analyze_control_flow_block(statement.else_body, names)
+
+
+def _analyze_while_statement(statement: WhileStatement, names: dict[str, str]) -> None:
+    condition_type = _analyze_expression(statement.condition, names, statement.location)
+    if condition_type != "bool":
+        location = statement.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            "while condition must have type 'bool', "
+            f"found {condition_type!r}"
+        )
+    _analyze_control_flow_block(statement.body, names)
 
 
 def _analyze_expression(
