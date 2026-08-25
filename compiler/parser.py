@@ -8,8 +8,11 @@ from compiler.ast import (
     BinaryOperator,
     Block,
     BooleanLiteral,
+    BreakStatement,
     CallExpression,
+    ContinueStatement,
     Expression,
+    ExpressionStatement,
     Function,
     IntegerLiteral,
     IfStatement,
@@ -18,6 +21,7 @@ from compiler.ast import (
     Program,
     ReturnStatement,
     SourceLocation,
+    Statement,
     VariableDeclaration,
     WhileStatement,
 )
@@ -41,19 +45,19 @@ class _Parser:
 
     def parse_program(self) -> Program:
         functions = [self._parse_function()]
-        while self._check(TokenKind.I64):
+        while self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
             functions.append(self._parse_function())
         self._consume(TokenKind.EOF)
         return Program(functions=tuple(functions))
 
     def _parse_function(self) -> Function:
-        return_type = self._consume(TokenKind.I64)
+        return_type = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
         self._consume(TokenKind.LEFT_PAREN)
         parameters = []
         if not self._check(TokenKind.RIGHT_PAREN):
             while True:
-                type_token = self._consume(TokenKind.I64)
+                type_token = self._parse_type()
                 parameter_name = self._consume(TokenKind.IDENTIFIER)
                 parameters.append(
                     Parameter(
@@ -69,38 +73,17 @@ class _Parser:
                     break
                 self._advance()
         self._consume(TokenKind.RIGHT_PAREN)
-        self._consume(TokenKind.LEFT_BRACE)
-        statements = []
-        while (
-            self._check(TokenKind.I64)
-            or self._check(TokenKind.BOOL)
-            or self._check(TokenKind.IDENTIFIER)
-            or self._check(TokenKind.IF)
-            or self._check(TokenKind.WHILE)
-        ):
-            if self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
-                statements.append(self._parse_variable_declaration())
-            elif self._check(TokenKind.IF):
-                statements.append(self._parse_if_statement())
-            elif self._check(TokenKind.WHILE):
-                statements.append(self._parse_while_statement())
-            else:
-                statements.append(self._parse_assignment_statement())
-        statements.append(self._parse_return_statement())
-        self._consume(TokenKind.RIGHT_BRACE)
+        body = self._parse_block()
         return Function(
             name=name.lexeme,
             return_type=return_type.lexeme,
             parameters=tuple(parameters),
-            body=Block(statements=tuple(statements)),
+            body=body,
             location=SourceLocation(line=name.line, column=name.column),
         )
 
     def _parse_variable_declaration(self) -> VariableDeclaration:
-        if self._check(TokenKind.BOOL):
-            type_token = self._advance()
-        else:
-            type_token = self._consume(TokenKind.I64)
+        type_token = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
         self._consume(TokenKind.EQUAL)
         initializer = self._parse_expression()
@@ -112,6 +95,34 @@ class _Parser:
             location=SourceLocation(line=name.line, column=name.column),
         )
 
+    def _parse_type(self) -> Token:
+        if self._check(TokenKind.BOOL):
+            return self._advance()
+        return self._consume(TokenKind.I64)
+
+    def _parse_block(self) -> Block:
+        self._consume(TokenKind.LEFT_BRACE)
+        statements = []
+        while not self._check(TokenKind.RIGHT_BRACE):
+            statements.append(self._parse_statement())
+        self._advance()
+        return Block(statements=tuple(statements))
+
+    def _parse_statement(self) -> Statement:
+        if self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
+            return self._parse_variable_declaration()
+        if self._check(TokenKind.IF):
+            return self._parse_if_statement()
+        if self._check(TokenKind.WHILE):
+            return self._parse_while_statement()
+        if self._check(TokenKind.RETURN):
+            return self._parse_return_statement()
+        if self._check(TokenKind.BREAK):
+            return self._parse_break_statement()
+        if self._check(TokenKind.CONTINUE):
+            return self._parse_continue_statement()
+        return self._parse_identifier_statement()
+
     def _parse_return_statement(self) -> ReturnStatement:
         return_token = self._consume(TokenKind.RETURN)
         expression = self._parse_expression()
@@ -119,6 +130,20 @@ class _Parser:
         return ReturnStatement(
             expression=expression,
             location=SourceLocation(line=return_token.line, column=return_token.column),
+        )
+
+    def _parse_break_statement(self) -> BreakStatement:
+        token = self._consume(TokenKind.BREAK)
+        self._consume(TokenKind.SEMICOLON)
+        return BreakStatement(
+            location=SourceLocation(line=token.line, column=token.column)
+        )
+
+    def _parse_continue_statement(self) -> ContinueStatement:
+        token = self._consume(TokenKind.CONTINUE)
+        self._consume(TokenKind.SEMICOLON)
+        return ContinueStatement(
+            location=SourceLocation(line=token.line, column=token.column)
         )
 
     def _parse_assignment_statement(self) -> AssignmentStatement:
@@ -132,16 +157,32 @@ class _Parser:
             location=SourceLocation(line=name.line, column=name.column),
         )
 
+    def _parse_identifier_statement(
+        self,
+    ) -> AssignmentStatement | ExpressionStatement:
+        if self._peek_next().kind is TokenKind.EQUAL:
+            return self._parse_assignment_statement()
+        token = self._peek()
+        expression = self._parse_expression()
+        self._consume(TokenKind.SEMICOLON)
+        return ExpressionStatement(
+            expression=expression,
+            location=SourceLocation(line=token.line, column=token.column),
+        )
+
     def _parse_if_statement(self) -> IfStatement:
         if_token = self._consume(TokenKind.IF)
         self._consume(TokenKind.LEFT_PAREN)
         condition = self._parse_expression()
         self._consume(TokenKind.RIGHT_PAREN)
-        then_body = self._parse_control_flow_block()
+        then_body = self._parse_block()
         else_body = None
         if self._check(TokenKind.ELSE):
             self._advance()
-            else_body = self._parse_control_flow_block()
+            if self._check(TokenKind.IF):
+                else_body = Block(statements=(self._parse_if_statement(),))
+            else:
+                else_body = self._parse_block()
         return IfStatement(
             condition=condition,
             then_body=then_body,
@@ -149,29 +190,12 @@ class _Parser:
             location=SourceLocation(line=if_token.line, column=if_token.column),
         )
 
-    def _parse_control_flow_block(self) -> Block:
-        self._consume(TokenKind.LEFT_BRACE)
-        statements = []
-        while (
-            self._check(TokenKind.IDENTIFIER)
-            or self._check(TokenKind.IF)
-            or self._check(TokenKind.WHILE)
-        ):
-            if self._check(TokenKind.IF):
-                statements.append(self._parse_if_statement())
-            elif self._check(TokenKind.WHILE):
-                statements.append(self._parse_while_statement())
-            else:
-                statements.append(self._parse_assignment_statement())
-        self._consume(TokenKind.RIGHT_BRACE)
-        return Block(statements=tuple(statements))
-
     def _parse_while_statement(self) -> WhileStatement:
         while_token = self._consume(TokenKind.WHILE)
         self._consume(TokenKind.LEFT_PAREN)
         condition = self._parse_expression()
         self._consume(TokenKind.RIGHT_PAREN)
-        body = self._parse_control_flow_block()
+        body = self._parse_block()
         return WhileStatement(
             condition=condition,
             body=body,
@@ -295,6 +319,9 @@ class _Parser:
 
     def _peek(self) -> Token:
         return self._tokens[self._current]
+
+    def _peek_next(self) -> Token:
+        return self._tokens[self._current + 1]
 
     @staticmethod
     def _error(token: Token, message: str) -> None:

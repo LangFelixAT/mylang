@@ -60,6 +60,22 @@ Expression: TypeAlias = (
 
 
 @dataclass(frozen=True, slots=True)
+class ExpressionStatement:
+    expression: Expression
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class BreakStatement:
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class ContinueStatement:
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class ReturnStatement:
     expression: Expression
     location: SourceLocation
@@ -97,6 +113,9 @@ class WhileStatement:
 
 Statement: TypeAlias = (
     AssignmentStatement
+    | BreakStatement
+    | ContinueStatement
+    | ExpressionStatement
     | IfStatement
     | WhileStatement
     | VariableDeclaration

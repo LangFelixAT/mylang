@@ -112,6 +112,33 @@ def test_tokenizes_parameter_separator() -> None:
     ]
 
 
+def test_ignores_line_comments() -> None:
+    tokens = tokenize(
+        """// whole line
+return // after a token
+42;
+"""
+    )
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.RETURN,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.EOF,
+    ]
+    assert tokens[1].line == 3
+
+
+def test_tokenizes_loop_control_keywords() -> None:
+    tokens = tokenize("break continue")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.BREAK,
+        TokenKind.CONTINUE,
+        TokenKind.EOF,
+    ]
+
+
 def test_empty_source_produces_eof() -> None:
     assert tokenize("") == [
         Token(TokenKind.EOF, "", line=1, column=1),

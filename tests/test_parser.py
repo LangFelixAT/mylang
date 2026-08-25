@@ -6,7 +6,10 @@ from compiler.ast import (
     BinaryOperator,
     Block,
     BooleanLiteral,
+    BreakStatement,
     CallExpression,
+    ContinueStatement,
+    ExpressionStatement,
     Function,
     IfStatement,
     IntegerLiteral,
@@ -445,3 +448,124 @@ i64 main() {
         arguments=(IntegerLiteral(value=20), IntegerLiteral(value=22)),
         location=SourceLocation(line=6, column=12),
     )
+
+
+def test_parses_declarations_inside_control_flow_blocks() -> None:
+    source = """i64 main() {
+    i64 result = 0;
+    if (true) {
+        i64 branch_value = 42;
+        result = branch_value;
+    }
+    return result;
+}
+"""
+
+    statement = parse(tokenize(source)).functions[0].body.statements[1]
+
+    assert isinstance(statement, IfStatement)
+    assert isinstance(statement.then_body.statements[0], VariableDeclaration)
+    assert statement.then_body.statements[0].name == "branch_value"
+
+
+def test_parses_return_inside_a_nested_block() -> None:
+    source = """i64 choose(i64 value) {
+    if (value == 0) {
+        return 20;
+    }
+    return 22;
+}
+
+i64 main() {
+    return choose(0);
+}
+"""
+
+    statement = parse(tokenize(source)).functions[0].body.statements[0]
+
+    assert isinstance(statement, IfStatement)
+    assert isinstance(statement.then_body.statements[0], ReturnStatement)
+
+
+def test_parses_a_function_call_as_a_statement() -> None:
+    source = """i64 helper() {
+    return 0;
+}
+
+i64 main() {
+    helper();
+    return 42;
+}
+"""
+
+    statement = parse(tokenize(source)).functions[1].body.statements[0]
+
+    assert statement == ExpressionStatement(
+        expression=CallExpression(
+            name="helper",
+            arguments=(),
+            location=SourceLocation(line=6, column=5),
+        ),
+        location=SourceLocation(line=6, column=5),
+    )
+
+
+def test_parses_direct_else_if() -> None:
+    source = """i64 main() {
+    i64 result = 0;
+    if (false) {
+        result = 1;
+    } else if (true) {
+        result = 42;
+    } else {
+        result = 2;
+    }
+    return result;
+}
+"""
+
+    statement = parse(tokenize(source)).functions[0].body.statements[1]
+
+    assert isinstance(statement, IfStatement)
+    assert statement.else_body is not None
+    assert isinstance(statement.else_body.statements[0], IfStatement)
+
+
+def test_parses_break_and_continue_inside_a_loop() -> None:
+    source = """i64 main() {
+    while (true) {
+        if (false) {
+            continue;
+        }
+        break;
+    }
+    return 42;
+}
+"""
+
+    loop = parse(tokenize(source)).functions[0].body.statements[0]
+
+    assert isinstance(loop, WhileStatement)
+    nested_if = loop.body.statements[0]
+    assert isinstance(nested_if, IfStatement)
+    assert isinstance(nested_if.then_body.statements[0], ContinueStatement)
+    assert isinstance(loop.body.statements[1], BreakStatement)
+
+
+def test_parses_bool_parameter_and_return_types() -> None:
+    source = """bool identity(bool value) {
+    return value;
+}
+
+i64 main() {
+    if (identity(true)) {
+        return 42;
+    }
+    return 0;
+}
+"""
+
+    program = parse(tokenize(source))
+
+    assert program.functions[0].return_type == "bool"
+    assert program.functions[0].parameters[0].type_name == "bool"

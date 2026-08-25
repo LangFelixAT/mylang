@@ -6,8 +6,11 @@ from compiler.ast import (
     BinaryOperator,
     Block,
     BooleanLiteral,
+    BreakStatement,
     CallExpression,
+    ContinueStatement,
     Expression,
+    ExpressionStatement,
     Function,
     IfStatement,
     IntegerLiteral,
@@ -41,6 +44,11 @@ def analyze(program: Program) -> None:
                 f"{location.line}:{location.column}: "
                 "main function cannot have parameters"
             )
+        if function.name == "main" and function.return_type != "i64":
+            location = function.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: main function must return 'i64'"
+            )
         if len(function.parameters) > 6:
             location = function.location
             raise SemanticError(
@@ -60,83 +68,177 @@ def _analyze_function(
     function: Function,
     functions: dict[str, Function],
 ) -> None:
-    names: dict[str, str] = {}
+    scopes: list[dict[str, str]] = [{}]
     for parameter in function.parameters:
-        if parameter.name in names:
+        if parameter.name in scopes[-1]:
             location = parameter.location
             raise SemanticError(
                 f"{location.line}:{location.column}: "
                 f"duplicate parameter {parameter.name!r}"
             )
-        names[parameter.name] = parameter.type_name
+        scopes[-1][parameter.name] = parameter.type_name
     for statement in function.body.statements:
         if isinstance(statement, VariableDeclaration):
-            if statement.name in names:
-                location = statement.location
-                raise SemanticError(
-                    f"{location.line}:{location.column}: "
-                    f"duplicate variable {statement.name!r}"
-                )
-            initializer_type = _analyze_expression(
-                statement.initializer,
-                names,
-                functions,
-                statement.location,
-            )
-            if initializer_type != statement.type_name:
-                location = statement.location
-                raise SemanticError(
-                    f"{location.line}:{location.column}: "
-                    f"cannot initialize variable {statement.name!r} "
-                    f"of type {statement.type_name!r} "
-                    f"with {initializer_type!r}"
-                )
-            names[statement.name] = statement.type_name
+            _analyze_variable_declaration(statement, scopes, functions)
             continue
         if isinstance(statement, AssignmentStatement):
-            _analyze_assignment(statement, names, functions)
+            _analyze_assignment(statement, scopes, functions)
+            continue
+        if isinstance(statement, ExpressionStatement):
+            _analyze_expression_statement(statement, scopes, functions)
+            continue
+        if isinstance(statement, BreakStatement | ContinueStatement):
+            _analyze_loop_control(statement, loop_depth=0)
             continue
         if isinstance(statement, IfStatement):
-            _analyze_if_statement(statement, names, functions)
+            _analyze_if_statement(
+                statement,
+                scopes,
+                functions,
+                function.return_type,
+                loop_depth=0,
+            )
             continue
         if isinstance(statement, WhileStatement):
-            _analyze_while_statement(statement, names, functions)
+            _analyze_while_statement(
+                statement,
+                scopes,
+                functions,
+                function.return_type,
+                loop_depth=0,
+            )
             continue
         if isinstance(statement, ReturnStatement):
-            expression_type = _analyze_expression(
-                statement.expression,
-                names,
+            _analyze_return_statement(
+                statement,
+                function.return_type,
+                scopes,
                 functions,
-                statement.location,
             )
-            if expression_type != function.return_type:
-                location = statement.location
-                raise SemanticError(
-                    f"{location.line}:{location.column}: "
-                    f"cannot return {expression_type!r} "
-                    f"from a function returning {function.return_type!r}"
-                )
             continue
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
+
+    if not _block_definitely_returns(function.body):
+        location = function.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"function {function.name!r} may exit without "
+            f"returning {function.return_type!r}"
+        )
+
+
+def _block_definitely_returns(block: Block) -> bool:
+    for statement in block.statements:
+        if isinstance(statement, ReturnStatement):
+            return True
+        if (
+            isinstance(statement, IfStatement)
+            and statement.else_body is not None
+            and _block_definitely_returns(statement.then_body)
+            and _block_definitely_returns(statement.else_body)
+        ):
+            return True
+    return False
+
+
+def _analyze_variable_declaration(
+    statement: VariableDeclaration,
+    scopes: list[dict[str, str]],
+    functions: dict[str, Function],
+) -> None:
+    current_scope = scopes[-1]
+    if statement.name in current_scope:
+        location = statement.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: duplicate variable {statement.name!r}"
+        )
+    initializer_type = _analyze_expression(
+        statement.initializer,
+        scopes,
+        functions,
+        statement.location,
+    )
+    if initializer_type != statement.type_name:
+        location = statement.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"cannot initialize variable {statement.name!r} "
+            f"of type {statement.type_name!r} "
+            f"with {initializer_type!r}"
+        )
+    current_scope[statement.name] = statement.type_name
+
+
+def _analyze_return_statement(
+    statement: ReturnStatement,
+    return_type: str,
+    scopes: list[dict[str, str]],
+    functions: dict[str, Function],
+) -> None:
+    expression_type = _analyze_expression(
+        statement.expression,
+        scopes,
+        functions,
+        statement.location,
+    )
+    if expression_type != return_type:
+        location = statement.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"cannot return {expression_type!r} "
+            f"from a function returning {return_type!r}"
+        )
+
+
+def _analyze_expression_statement(
+    statement: ExpressionStatement,
+    scopes: list[dict[str, str]],
+    functions: dict[str, Function],
+) -> None:
+    if not isinstance(statement.expression, CallExpression):
+        location = statement.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            "only function calls can be used as expression statements"
+        )
+    _analyze_expression(
+        statement.expression,
+        scopes,
+        functions,
+        statement.location,
+    )
+
+
+def _analyze_loop_control(
+    statement: BreakStatement | ContinueStatement,
+    loop_depth: int,
+) -> None:
+    if loop_depth == 0:
+        location = statement.location
+        keyword = "break" if isinstance(statement, BreakStatement) else "continue"
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"{keyword!r} is only valid inside a loop"
+        )
 
 
 def _analyze_assignment(
     statement: AssignmentStatement,
-    names: dict[str, str],
+    scopes: list[dict[str, str]],
     functions: dict[str, Function],
 ) -> None:
-    if statement.name not in names:
+    variable_type = _lookup_name(statement.name, scopes)
+    if variable_type is None:
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: unknown variable {statement.name!r}"
         )
     expression_type = _analyze_expression(
         statement.expression,
-        names,
+        scopes,
         functions,
         statement.location,
     )
-    variable_type = names[statement.name]
     if expression_type != variable_type:
         location = statement.location
         raise SemanticError(
@@ -149,32 +251,69 @@ def _analyze_assignment(
 
 def _analyze_control_flow_block(
     block: Block,
-    names: dict[str, str],
+    scopes: list[dict[str, str]],
     functions: dict[str, Function],
+    return_type: str,
+    loop_depth: int,
 ) -> None:
-    for statement in block.statements:
-        if isinstance(statement, AssignmentStatement):
-            _analyze_assignment(statement, names, functions)
-            continue
-        if isinstance(statement, IfStatement):
-            _analyze_if_statement(statement, names, functions)
-            continue
-        if isinstance(statement, WhileStatement):
-            _analyze_while_statement(statement, names, functions)
-            continue
-        raise TypeError(
-            f"unsupported control-flow statement: {type(statement).__name__}"
-        )
+    scopes.append({})
+    try:
+        for statement in block.statements:
+            if isinstance(statement, VariableDeclaration):
+                _analyze_variable_declaration(statement, scopes, functions)
+                continue
+            if isinstance(statement, AssignmentStatement):
+                _analyze_assignment(statement, scopes, functions)
+                continue
+            if isinstance(statement, ExpressionStatement):
+                _analyze_expression_statement(statement, scopes, functions)
+                continue
+            if isinstance(statement, BreakStatement | ContinueStatement):
+                _analyze_loop_control(statement, loop_depth)
+                continue
+            if isinstance(statement, IfStatement):
+                _analyze_if_statement(
+                    statement,
+                    scopes,
+                    functions,
+                    return_type,
+                    loop_depth,
+                )
+                continue
+            if isinstance(statement, WhileStatement):
+                _analyze_while_statement(
+                    statement,
+                    scopes,
+                    functions,
+                    return_type,
+                    loop_depth,
+                )
+                continue
+            if isinstance(statement, ReturnStatement):
+                _analyze_return_statement(
+                    statement,
+                    return_type,
+                    scopes,
+                    functions,
+                )
+                continue
+            raise TypeError(
+                f"unsupported control-flow statement: {type(statement).__name__}"
+            )
+    finally:
+        scopes.pop()
 
 
 def _analyze_if_statement(
     statement: IfStatement,
-    names: dict[str, str],
+    scopes: list[dict[str, str]],
     functions: dict[str, Function],
+    return_type: str,
+    loop_depth: int,
 ) -> None:
     condition_type = _analyze_expression(
         statement.condition,
-        names,
+        scopes,
         functions,
         statement.location,
     )
@@ -185,19 +324,33 @@ def _analyze_if_statement(
             "if condition must have type 'bool', "
             f"found {condition_type!r}"
         )
-    _analyze_control_flow_block(statement.then_body, names, functions)
+    _analyze_control_flow_block(
+        statement.then_body,
+        scopes,
+        functions,
+        return_type,
+        loop_depth,
+    )
     if statement.else_body is not None:
-        _analyze_control_flow_block(statement.else_body, names, functions)
+        _analyze_control_flow_block(
+            statement.else_body,
+            scopes,
+            functions,
+            return_type,
+            loop_depth,
+        )
 
 
 def _analyze_while_statement(
     statement: WhileStatement,
-    names: dict[str, str],
+    scopes: list[dict[str, str]],
     functions: dict[str, Function],
+    return_type: str,
+    loop_depth: int,
 ) -> None:
     condition_type = _analyze_expression(
         statement.condition,
-        names,
+        scopes,
         functions,
         statement.location,
     )
@@ -208,12 +361,18 @@ def _analyze_while_statement(
             "while condition must have type 'bool', "
             f"found {condition_type!r}"
         )
-    _analyze_control_flow_block(statement.body, names, functions)
+    _analyze_control_flow_block(
+        statement.body,
+        scopes,
+        functions,
+        return_type,
+        loop_depth + 1,
+    )
 
 
 def _analyze_expression(
     expression: Expression,
-    names: dict[str, str],
+    scopes: list[dict[str, str]],
     functions: dict[str, Function],
     error_location: SourceLocation,
 ) -> str:
@@ -224,13 +383,14 @@ def _analyze_expression(
         return "bool"
 
     if isinstance(expression, NameExpression):
-        if expression.name not in names:
+        variable_type = _lookup_name(expression.name, scopes)
+        if variable_type is None:
             location = expression.location
             raise SemanticError(
                 f"{location.line}:{location.column}: "
                 f"unknown variable {expression.name!r}"
             )
-        return names[expression.name]
+        return variable_type
 
     if isinstance(expression, CallExpression):
         if expression.name not in functions:
@@ -255,7 +415,7 @@ def _analyze_expression(
         ):
             argument_type = _analyze_expression(
                 argument,
-                names,
+                scopes,
                 functions,
                 expression.location,
             )
@@ -272,13 +432,13 @@ def _analyze_expression(
     if isinstance(expression, BinaryExpression):
         left_type = _analyze_expression(
             expression.left,
-            names,
+            scopes,
             functions,
             error_location,
         )
         right_type = _analyze_expression(
             expression.right,
-            names,
+            scopes,
             functions,
             error_location,
         )
@@ -320,3 +480,13 @@ def _analyze_expression(
             return "bool"
 
     raise TypeError(f"unsupported expression: {type(expression).__name__}")
+
+
+def _lookup_name(
+    name: str,
+    scopes: list[dict[str, str]],
+) -> str | None:
+    for scope in reversed(scopes):
+        if name in scope:
+            return scope[name]
+    return None

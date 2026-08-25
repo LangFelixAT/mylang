@@ -1,0 +1,35 @@
+// This example exercises the language's ordinary block and control-flow rules.
+bool identity(bool value) {
+    return value;
+}
+
+i64 observe(i64 value) {
+    return value;
+}
+
+i64 compute(i64 limit) {
+    i64 value = 0;
+    while (value < limit) {
+        value = value + 1;
+        if (value < 42) {
+            continue;
+        }
+        break;
+    }
+
+    // Declarations are allowed after control-flow statements too.
+    bool reached_answer = value == 42;
+    if (reached_answer) {
+        i64 answer = value;
+        observe(answer);
+        return answer;
+    } else if (identity(false)) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+
+i64 main() {
+    return compute(100);
+}

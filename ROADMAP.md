@@ -21,6 +21,8 @@ Each milestone should end with an executable example and automated tests.
 - Nested control flow. (complete)
 - Multiple functions and zero-argument calls. (complete)
 - Function parameters and argument passing. (complete)
+- Uniform lexical blocks and ordinary control flow. (complete)
+- Boolean function parameters and return values. (complete)
 
 ## 2. Systems-language core
 

@@ -9,8 +9,11 @@ from compiler.ast import (
     BinaryOperator,
     Block,
     BooleanLiteral,
+    BreakStatement,
     CallExpression,
+    ContinueStatement,
     Expression,
+    ExpressionStatement,
     Function,
     IfStatement,
     IntegerLiteral,
@@ -47,14 +50,13 @@ def _generate_function(
     label_ids: Iterator[int],
 ) -> str:
     statements = function.body.statements
-    local_count = sum(
-        isinstance(statement, VariableDeclaration) for statement in statements
-    )
+    local_count = _count_variable_declarations(function.body)
     stack_slot_count = len(function.parameters) + local_count
     local_offsets = {
         parameter.name: (index + 1) * 8
         for index, parameter in enumerate(function.parameters)
     }
+    slot_offsets = count(start=(len(function.parameters) + 1) * 8, step=8)
     instructions: list[str] = []
     needs_frame = bool(stack_slot_count) or _block_contains_call(function.body)
 
@@ -78,7 +80,7 @@ def _generate_function(
             instructions.extend(
                 _generate_expression(statement.initializer, local_offsets)
             )
-            offset = (len(local_offsets) + 1) * 8
+            offset = next(slot_offsets)
             instructions.append(f"mov qword ptr [rbp - {offset}], rax")
             local_offsets[statement.name] = offset
             continue
@@ -87,34 +89,43 @@ def _generate_function(
             instructions.extend(_generate_assignment(statement, local_offsets))
             continue
 
-        if isinstance(statement, IfStatement):
-            instructions.extend(
-                _generate_if_statement(statement, local_offsets, label_ids)
-            )
-            continue
-
-        if isinstance(statement, WhileStatement):
-            instructions.extend(
-                _generate_while_statement(statement, local_offsets, label_ids)
-            )
-            continue
-
-        if isinstance(statement, ReturnStatement):
+        if isinstance(statement, ExpressionStatement):
             instructions.extend(
                 _generate_expression(statement.expression, local_offsets)
             )
             continue
 
-        raise TypeError(f"unsupported statement: {type(statement).__name__}")
+        if isinstance(statement, IfStatement):
+            instructions.extend(
+                _generate_if_statement(
+                    statement,
+                    local_offsets,
+                    label_ids,
+                    slot_offsets,
+                    needs_frame,
+                    break_label=None,
+                    continue_label=None,
+                )
+            )
+            continue
 
-    if needs_frame:
-        instructions.extend(
-            [
-                "mov rsp, rbp",
-                "pop rbp",
-            ]
-        )
-    instructions.append("ret")
+        if isinstance(statement, WhileStatement):
+            instructions.extend(
+                _generate_while_statement(
+                    statement,
+                    local_offsets,
+                    label_ids,
+                    slot_offsets,
+                    needs_frame,
+                )
+            )
+            continue
+
+        if isinstance(statement, ReturnStatement):
+            instructions.extend(_generate_return(statement, local_offsets, needs_frame))
+            continue
+
+        raise TypeError(f"unsupported statement: {type(statement).__name__}")
 
     body = "\n".join(
         instruction if instruction.endswith(":") else f"    {instruction}"
@@ -131,6 +142,10 @@ def _block_contains_call(block: Block) -> bool:
         ):
             return True
         if isinstance(statement, AssignmentStatement) and _expression_contains_call(
+            statement.expression
+        ):
+            return True
+        if isinstance(statement, ExpressionStatement) and _expression_contains_call(
             statement.expression
         ):
             return True
@@ -153,6 +168,20 @@ def _block_contains_call(block: Block) -> bool:
             if _block_contains_call(statement.body):
                 return True
     return False
+
+
+def _count_variable_declarations(block: Block) -> int:
+    count_in_block = 0
+    for statement in block.statements:
+        if isinstance(statement, VariableDeclaration):
+            count_in_block += 1
+        elif isinstance(statement, IfStatement):
+            count_in_block += _count_variable_declarations(statement.then_body)
+            if statement.else_body is not None:
+                count_in_block += _count_variable_declarations(statement.else_body)
+        elif isinstance(statement, WhileStatement):
+            count_in_block += _count_variable_declarations(statement.body)
+    return count_in_block
 
 
 def _expression_contains_call(expression: Expression) -> bool:
@@ -179,25 +208,87 @@ def _generate_assignment(
     ]
 
 
+def _generate_return(
+    statement: ReturnStatement,
+    local_offsets: dict[str, int],
+    needs_frame: bool,
+) -> list[str]:
+    instructions = _generate_expression(statement.expression, local_offsets)
+    if needs_frame:
+        instructions.extend(
+            [
+                "mov rsp, rbp",
+                "pop rbp",
+            ]
+        )
+    instructions.append("ret")
+    return instructions
+
+
 def _generate_control_flow_block(
     block: Block,
     local_offsets: dict[str, int],
     label_ids: Iterator[int],
+    slot_offsets: Iterator[int],
+    needs_frame: bool,
+    break_label: str | None,
+    continue_label: str | None,
 ) -> list[str]:
+    block_offsets = local_offsets.copy()
     instructions: list[str] = []
     for statement in block.statements:
+        if isinstance(statement, VariableDeclaration):
+            instructions.extend(
+                _generate_expression(statement.initializer, block_offsets)
+            )
+            offset = next(slot_offsets)
+            instructions.append(f"mov qword ptr [rbp - {offset}], rax")
+            block_offsets[statement.name] = offset
+            continue
         if isinstance(statement, AssignmentStatement):
-            instructions.extend(_generate_assignment(statement, local_offsets))
+            instructions.extend(_generate_assignment(statement, block_offsets))
+            continue
+        if isinstance(statement, ExpressionStatement):
+            instructions.extend(
+                _generate_expression(statement.expression, block_offsets)
+            )
             continue
         if isinstance(statement, IfStatement):
             instructions.extend(
-                _generate_if_statement(statement, local_offsets, label_ids)
+                _generate_if_statement(
+                    statement,
+                    block_offsets,
+                    label_ids,
+                    slot_offsets,
+                    needs_frame,
+                    break_label,
+                    continue_label,
+                )
             )
+            continue
+        if isinstance(statement, BreakStatement):
+            if break_label is None:
+                raise TypeError("break statement outside loop")
+            instructions.append(f"jmp {break_label}")
+            continue
+        if isinstance(statement, ContinueStatement):
+            if continue_label is None:
+                raise TypeError("continue statement outside loop")
+            instructions.append(f"jmp {continue_label}")
             continue
         if isinstance(statement, WhileStatement):
             instructions.extend(
-                _generate_while_statement(statement, local_offsets, label_ids)
+                _generate_while_statement(
+                    statement,
+                    block_offsets,
+                    label_ids,
+                    slot_offsets,
+                    needs_frame,
+                )
             )
+            continue
+        if isinstance(statement, ReturnStatement):
+            instructions.extend(_generate_return(statement, block_offsets, needs_frame))
             continue
         raise TypeError(
             f"unsupported control-flow statement: {type(statement).__name__}"
@@ -209,6 +300,10 @@ def _generate_if_statement(
     statement: IfStatement,
     local_offsets: dict[str, int],
     label_ids: Iterator[int],
+    slot_offsets: Iterator[int],
+    needs_frame: bool,
+    break_label: str | None,
+    continue_label: str | None,
 ) -> list[str]:
     label_id = next(label_ids)
     else_label = f".Lelse{label_id}"
@@ -218,12 +313,28 @@ def _generate_if_statement(
         *_generate_expression(statement.condition, local_offsets),
         "cmp rax, 0",
         f"je {false_label}",
-        *_generate_control_flow_block(statement.then_body, local_offsets, label_ids),
+        *_generate_control_flow_block(
+            statement.then_body,
+            local_offsets,
+            label_ids,
+            slot_offsets,
+            needs_frame,
+            break_label,
+            continue_label,
+        ),
     ]
     if statement.else_body is not None:
         instructions.extend([f"jmp {end_label}", f"{else_label}:"])
         instructions.extend(
-            _generate_control_flow_block(statement.else_body, local_offsets, label_ids)
+            _generate_control_flow_block(
+                statement.else_body,
+                local_offsets,
+                label_ids,
+                slot_offsets,
+                needs_frame,
+                break_label,
+                continue_label,
+            )
         )
     instructions.append(f"{end_label}:")
     return instructions
@@ -233,6 +344,8 @@ def _generate_while_statement(
     statement: WhileStatement,
     local_offsets: dict[str, int],
     label_ids: Iterator[int],
+    slot_offsets: Iterator[int],
+    needs_frame: bool,
 ) -> list[str]:
     label_id = next(label_ids)
     while_label = f".Lwhile{label_id}"
@@ -242,7 +355,15 @@ def _generate_while_statement(
         *_generate_expression(statement.condition, local_offsets),
         "cmp rax, 0",
         f"je {end_label}",
-        *_generate_control_flow_block(statement.body, local_offsets, label_ids),
+        *_generate_control_flow_block(
+            statement.body,
+            local_offsets,
+            label_ids,
+            slot_offsets,
+            needs_frame,
+            break_label=end_label,
+            continue_label=while_label,
+        ),
         f"jmp {while_label}",
         f"{end_label}:",
     ]

@@ -9,10 +9,11 @@ cycle. A freestanding target, custom bootloader, and kernel will come later.
 
 ## Current status
 
-The compiler supports initialized and mutable `i64` and `bool` local
-variables, strict type checking, comparisons, loops, and nested control flow.
-Programs can define functions with up to six `i64` parameters and use calls
-in expressions before being translated into textual x86-64 assembly:
+The compiler supports initialized and mutable `i64` and `bool` local variables,
+lexical block scopes, strict type checking, comparisons, ordinary `if`/`else if`
+and `while` control flow, early returns, `break`, `continue`, and line comments.
+Programs can define functions with up to six typed parameters and use calls as
+expressions or statements before being translated into textual x86-64 assembly:
 
 ```text
 i64 add(i64 left, i64 right) {
@@ -31,17 +32,17 @@ The implemented pipeline is:
 MyLang source -> MyLang compiler -> x86-64 assembly -> assembler/linker -> executable
 ```
 
-Compile the example to assembly with:
+Compile the comprehensive example to assembly with:
 
 ```powershell
-python -m compiler examples/parameters.my -o parameters.s
+python -m compiler examples/ordinary_control_flow.my -o ordinary_control_flow.s
 ```
 
 Then use Clang and LLD to create and run a freestanding Windows executable:
 
 ```powershell
-clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" parameters.s -o parameters.exe
-.\parameters.exe
+clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" ordinary_control_flow.s -o ordinary_control_flow.exe
+.\ordinary_control_flow.exe
 $LASTEXITCODE
 ```
 
@@ -78,5 +79,5 @@ examples/   MyLang example programs
 tests/      Compiler and language tests
 ```
 
-See [LANGUAGE.md](LANGUAGE.md) for the version-zero language and
+See [LANGUAGE.md](LANGUAGE.md) for the implemented language and
 [ROADMAP.md](ROADMAP.md) for the planned milestones.

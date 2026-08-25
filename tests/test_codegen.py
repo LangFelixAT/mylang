@@ -108,6 +108,41 @@ main:
     )
 
 
+def test_generates_a_function_call_statement() -> None:
+    program = parse(
+        tokenize(
+            """i64 helper() {
+    return 0;
+}
+
+i64 main() {
+    helper();
+    return 42;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+helper:
+    mov rax, 0
+    ret
+main:
+    push rbp
+    mov rbp, rsp
+    call helper
+    mov rax, 42
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
 def test_generates_addition() -> None:
     program = parse(tokenize("i64 main() { return 20 + 22; }"))
 
@@ -691,6 +726,242 @@ def test_generated_six_argument_call_returns_the_expected_result(
 
 i64 main() {
     return sum(1, 2, 3, 4, 5, 27);
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_nested_scope_preserves_the_outer_variable(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 20;
+    if (true) {
+        i64 value = value + 22;
+        value = value + 1;
+    }
+    return value + 22;
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_early_returns_choose_the_expected_branch(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 choose(i64 value) {
+    if (value == 0) {
+        return 42;
+    } else {
+        return 1;
+    }
+}
+
+i64 main() {
+    return choose(0);
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_break_and_continue_control_the_nearest_loop(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 0;
+    while (value < 100) {
+        value = value + 1;
+        if (value < 42) {
+            continue;
+        }
+        break;
+    }
+    return value;
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_bool_function_controls_a_branch(tmp_path: Path) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """bool identity(bool value) {
+    return value;
+}
+
+i64 main() {
+    if (identity(true)) {
+        return 42;
+    }
+    return 0;
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_declaration_after_a_loop_uses_a_new_local(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 0;
+    while (value < 20) {
+        value = value + 1;
+    }
+    i64 increment = 22;
+    return value + increment;
 }
 """
         )

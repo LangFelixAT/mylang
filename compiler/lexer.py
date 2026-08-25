@@ -14,6 +14,8 @@ _KEYWORDS = {
     "if": TokenKind.IF,
     "else": TokenKind.ELSE,
     "while": TokenKind.WHILE,
+    "break": TokenKind.BREAK,
+    "continue": TokenKind.CONTINUE,
 }
 
 _DOUBLE_CHARACTER_TOKENS = {
@@ -63,6 +65,11 @@ def tokenize(source: str) -> list[Token]:
 
         if character.isspace():
             advance()
+            continue
+
+        if source[index : index + 2] == "//":
+            while index < len(source) and source[index] != "\n":
+                advance()
             continue
 
         start_index = index

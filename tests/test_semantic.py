@@ -539,3 +539,170 @@ def test_main_cannot_have_parameters() -> None:
         analyze(program)
 
     assert str(error.value) == "1:5: main function cannot have parameters"
+
+
+def test_main_must_return_i64() -> None:
+    program = parse(
+        tokenize(
+            """bool main() {
+    return true;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "1:6: main function must return 'i64'"
+
+
+def test_bool_function_accepts_and_returns_bool() -> None:
+    program = parse(
+        tokenize(
+            """bool identity(bool value) {
+    return value;
+}
+
+i64 main() {
+    if (identity(true)) {
+        return 42;
+    }
+    return 0;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_nested_declaration_is_visible_inside_its_block() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    if (true) {
+        i64 branch_value = 42;
+        result = branch_value;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_nested_declaration_is_not_visible_after_its_block() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    if (true) {
+        i64 branch_value = 42;
+    }
+    return branch_value;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "5:12: unknown variable 'branch_value'"
+
+
+def test_return_inside_a_nested_block_is_analyzed() -> None:
+    program = parse(
+        tokenize(
+            """i64 choose(i64 value) {
+    if (value == 0) {
+        return 20;
+    }
+    return 22;
+}
+
+i64 main() {
+    return choose(0);
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_reports_a_function_that_may_exit_without_returning() -> None:
+    program = parse(
+        tokenize(
+            """i64 missing() {
+    i64 value = 42;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "1:5: function 'missing' may exit without returning 'i64'"
+    )
+
+
+def test_function_call_can_be_used_as_a_statement() -> None:
+    program = parse(
+        tokenize(
+            """i64 helper() {
+    return 0;
+}
+
+i64 main() {
+    helper();
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_break_is_rejected_outside_a_loop() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    break;
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "2:5: 'break' is only valid inside a loop"
+
+
+def test_continue_is_rejected_outside_a_loop() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    continue;
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "2:5: 'continue' is only valid inside a loop"

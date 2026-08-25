@@ -355,6 +355,86 @@ Parameter and argument semantics:
   `rdi`, `rsi`, `rdx`, `rcx`, `r8`, and `r9`.
 - Passing further arguments on the stack is not implemented yet.
 
+## Version 9: ordinary blocks and control flow
+
+Version 9 removes the special ordering and nesting restrictions from earlier
+versions. Every braced block now contains the same kinds of statements:
+
+```text
+bool identity(bool value) {
+    return value;
+}
+
+i64 main() {
+    i64 value = 0;
+    while (value < 100) {
+        value = value + 1;
+        if (value < 42) {
+            continue;
+        }
+        break;
+    }
+
+    if (value == 42) {
+        i64 answer = value;
+        return answer;
+    } else if (identity(false)) {
+        return 1;
+    } else {
+        return 0;
+    }
+}
+```
+
+The complete statement-level grammar is now:
+
+```text
+program              = function, { function }, EOF;
+function             = type, IDENTIFIER, "(",
+                       [ parameter_list ], ")", block;
+type                 = "i64" | "bool";
+parameter_list       = parameter, { ",", parameter };
+parameter            = type, IDENTIFIER;
+block                = "{", { statement }, "}";
+statement            = variable_declaration | assignment_statement
+                     | call_statement | if_statement | while_statement
+                     | return_statement | break_statement
+                     | continue_statement;
+variable_declaration = type, IDENTIFIER, "=", expression, ";";
+assignment_statement = IDENTIFIER, "=", expression, ";";
+call_statement       = call_expression, ";";
+if_statement         = "if", "(", expression, ")", block,
+                       [ "else", (if_statement | block) ];
+while_statement      = "while", "(", expression, ")", block;
+return_statement     = "return", expression, ";";
+break_statement      = "break", ";";
+continue_statement   = "continue", ";";
+```
+
+Block and control-flow semantics:
+
+- A declaration may appear anywhere a statement may appear. Statements still
+  execute from top to bottom.
+- Each `if`, `else`, and `while` body introduces a lexical scope. A name declared
+  there is not visible after that block ends.
+- An inner block may shadow an outer name. The inner declaration's initializer
+  is evaluated before the new name becomes visible, so it can read the outer
+  name.
+- Duplicate names remain errors within the same scope.
+- `return` may appear anywhere in a function and immediately exits that function.
+- Every function must definitely return on all paths. An `if` guarantees a return
+  only when both its `if` and `else` branches do; loops are conservatively assumed
+  not to guarantee a return.
+- A function call may be used as a statement when its result is intentionally
+  ignored. Other expressions cannot be used as statements.
+- `else if` can be written directly without an extra pair of braces.
+- `break` exits the nearest enclosing loop. `continue` begins its next iteration
+  by rechecking that loop's condition. Both are errors outside a loop.
+- Functions and parameters may use either `i64` or `bool`. Arguments and returned
+  values must match exactly; there are no implicit conversions.
+- The hosted entry point remains exactly one parameterless `i64 main()` function.
+- `//` starts a comment that continues through the end of the current line.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:
