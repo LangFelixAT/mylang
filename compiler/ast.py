@@ -81,8 +81,19 @@ class IfStatement:
     location: SourceLocation
 
 
+@dataclass(frozen=True, slots=True)
+class WhileStatement:
+    condition: Expression
+    body: Block
+    location: SourceLocation
+
+
 Statement: TypeAlias = (
-    AssignmentStatement | IfStatement | VariableDeclaration | ReturnStatement
+    AssignmentStatement
+    | IfStatement
+    | WhileStatement
+    | VariableDeclaration
+    | ReturnStatement
 )
 
 

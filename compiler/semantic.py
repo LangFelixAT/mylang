@@ -14,6 +14,7 @@ from compiler.ast import (
     ReturnStatement,
     SourceLocation,
     VariableDeclaration,
+    WhileStatement,
 )
 
 
@@ -64,6 +65,19 @@ def analyze(program: Program) -> None:
             _analyze_assignment_block(statement.then_body, names)
             if statement.else_body is not None:
                 _analyze_assignment_block(statement.else_body, names)
+            continue
+        if isinstance(statement, WhileStatement):
+            condition_type = _analyze_expression(
+                statement.condition, names, statement.location
+            )
+            if condition_type != "bool":
+                location = statement.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    "while condition must have type 'bool', "
+                    f"found {condition_type!r}"
+                )
+            _analyze_assignment_block(statement.body, names)
             continue
         if isinstance(statement, ReturnStatement):
             expression_type = _analyze_expression(

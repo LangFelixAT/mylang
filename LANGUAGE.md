@@ -197,6 +197,43 @@ Conditional semantics:
   later.
 - The function's one final `return` remains required.
 
+## Version 5: while loops
+
+Version 5 adds condition-controlled repetition:
+
+```text
+i64 main() {
+    i64 result = 0;
+    while (result < 42) {
+        result = result + 1;
+    }
+    return result;
+}
+```
+
+These productions replace Version 4's `block` production and add loop
+statements:
+
+```text
+block           = "{",
+                  { variable_declaration | assignment_statement
+                  | if_statement | while_statement },
+                  return_statement, "}";
+while_statement = "while", "(", expression, ")", assignment_block;
+```
+
+Loop semantics:
+
+- The condition must have type `bool`.
+- The condition is evaluated before every iteration.
+- A false initial condition executes the body zero times.
+- A true condition executes the body once and then returns control to the
+  condition.
+- Parentheses around the condition and braces around the body are required.
+- Loop bodies initially contain only assignments to variables declared earlier
+  in the function.
+- Execution continues after the loop when its condition becomes false.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

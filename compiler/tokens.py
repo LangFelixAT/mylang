@@ -16,6 +16,7 @@ class TokenKind(Enum):
     FALSE = auto()
     IF = auto()
     ELSE = auto()
+    WHILE = auto()
 
     IDENTIFIER = auto()
     INTEGER = auto()

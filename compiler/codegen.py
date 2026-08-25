@@ -13,6 +13,7 @@ from compiler.ast import (
     Program,
     ReturnStatement,
     VariableDeclaration,
+    WhileStatement,
 )
 
 
@@ -70,6 +71,22 @@ def generate(program: Program) -> str:
                     _generate_assignment_block(statement.else_body, local_offsets)
                 )
             instructions.append(f"{end_label}:")
+            continue
+
+        if isinstance(statement, WhileStatement):
+            label_id = next_label_id
+            next_label_id += 1
+            while_label = f".Lwhile{label_id}"
+            end_label = f".Lend{label_id}"
+            instructions.append(f"{while_label}:")
+            instructions.extend(
+                _generate_expression(statement.condition, local_offsets)
+            )
+            instructions.extend(["cmp rax, 0", f"je {end_label}"])
+            instructions.extend(
+                _generate_assignment_block(statement.body, local_offsets)
+            )
+            instructions.extend([f"jmp {while_label}", f"{end_label}:"])
             continue
 
         if isinstance(statement, ReturnStatement):

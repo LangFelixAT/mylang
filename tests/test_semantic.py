@@ -282,3 +282,47 @@ def test_if_else_branch_is_analyzed() -> None:
     assert str(error.value) == (
         "6:9: cannot assign 'bool' to variable 'result' of type 'i64'"
     )
+
+
+def test_while_condition_must_be_boolean() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    while (1) {
+        result = result + 1;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "3:5: while condition must have type 'bool', found 'i64'"
+    )
+
+
+def test_while_body_is_analyzed() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    while (false) {
+        result = true;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "4:9: cannot assign 'bool' to variable 'result' of type 'i64'"
+    )

@@ -93,11 +93,12 @@ def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
 
 
 def test_tokenizes_control_flow_keywords() -> None:
-    tokens = tokenize("if else")
+    tokens = tokenize("if else while")
 
     assert [token.kind for token in tokens] == [
         TokenKind.IF,
         TokenKind.ELSE,
+        TokenKind.WHILE,
         TokenKind.EOF,
     ]
 

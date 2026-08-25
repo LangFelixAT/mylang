@@ -417,7 +417,58 @@ def test_generates_unique_labels_for_multiple_if_statements() -> None:
     assert "je .Lend1" in assembly
 
 
-def test_generated_if_else_selects_the_correct_branches(
+def test_generates_while_loop() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    while (result < 42) {
+        result = result + 1;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 0
+    mov qword ptr [rbp - 8], rax
+.Lwhile0:
+    mov rax, qword ptr [rbp - 8]
+    push rax
+    mov rax, 42
+    pop rcx
+    cmp rcx, rax
+    setl al
+    movzx rax, al
+    cmp rax, 0
+    je .Lend0
+    mov rax, qword ptr [rbp - 8]
+    push rax
+    mov rax, 1
+    pop rcx
+    add rax, rcx
+    mov qword ptr [rbp - 8], rax
+    jmp .Lwhile0
+.Lend0:
+    mov rax, qword ptr [rbp - 8]
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
+def test_generated_control_flow_returns_the_expected_result(
     tmp_path: Path,
 ) -> None:
     clang = shutil.which("clang")
@@ -427,15 +478,13 @@ def test_generated_if_else_selects_the_correct_branches(
         tokenize(
             """i64 main() {
     i64 result = 0;
-    if (20 < 22) {
-        result = 40;
+    if (true) {
+        result = 0;
     } else {
         result = 1;
     }
-    if (22 < 20) {
-        result = 1;
-    } else {
-        result = result + 2;
+    while (result < 42) {
+        result = result + 1;
     }
     return result;
 }

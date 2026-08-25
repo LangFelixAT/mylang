@@ -17,7 +17,7 @@ Each milestone should end with an executable example and automated tests.
 - Assignment. (complete)
 - Comparisons and `bool`. (complete)
 - `if`/`else`. (complete)
-- `while`.
+- `while`. (complete)
 - Function parameters and calls.
 
 ## 2. Systems-language core

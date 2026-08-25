@@ -17,6 +17,7 @@ from compiler.ast import (
     ReturnStatement,
     SourceLocation,
     VariableDeclaration,
+    WhileStatement,
 )
 from compiler.tokens import Token, TokenKind
 
@@ -50,11 +51,14 @@ class _Parser:
             or self._check(TokenKind.BOOL)
             or self._check(TokenKind.IDENTIFIER)
             or self._check(TokenKind.IF)
+            or self._check(TokenKind.WHILE)
         ):
             if self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
                 statements.append(self._parse_variable_declaration())
             elif self._check(TokenKind.IF):
                 statements.append(self._parse_if_statement())
+            elif self._check(TokenKind.WHILE):
+                statements.append(self._parse_while_statement())
             else:
                 statements.append(self._parse_assignment_statement())
         statements.append(self._parse_return_statement())
@@ -129,6 +133,18 @@ class _Parser:
             statements.append(self._parse_assignment_statement())
         self._consume(TokenKind.RIGHT_BRACE)
         return Block(statements=tuple(statements))
+
+    def _parse_while_statement(self) -> WhileStatement:
+        while_token = self._consume(TokenKind.WHILE)
+        self._consume(TokenKind.LEFT_PAREN)
+        condition = self._parse_expression()
+        self._consume(TokenKind.RIGHT_PAREN)
+        body = self._parse_assignment_block()
+        return WhileStatement(
+            condition=condition,
+            body=body,
+            location=SourceLocation(line=while_token.line, column=while_token.column),
+        )
 
     def _parse_expression(self) -> Expression:
         expression = self._parse_comparison()

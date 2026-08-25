@@ -13,6 +13,7 @@ _KEYWORDS = {
     "false": TokenKind.FALSE,
     "if": TokenKind.IF,
     "else": TokenKind.ELSE,
+    "while": TokenKind.WHILE,
 }
 
 _DOUBLE_CHARACTER_TOKENS = {

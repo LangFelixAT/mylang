@@ -14,6 +14,7 @@ from compiler.ast import (
     ReturnStatement,
     SourceLocation,
     VariableDeclaration,
+    WhileStatement,
 )
 from compiler.lexer import tokenize
 from compiler.parser import ParserError, parse
@@ -226,6 +227,47 @@ def test_parses_if_without_else() -> None:
 
     assert isinstance(statement, IfStatement)
     assert statement.else_body is None
+
+
+def test_parses_while_with_assignment_body() -> None:
+    source = """i64 main() {
+    i64 result = 0;
+    while (result < 42) {
+        result = result + 1;
+    }
+    return result;
+}
+"""
+
+    statement = parse(tokenize(source)).function.body.statements[1]
+
+    assert statement == WhileStatement(
+        condition=BinaryExpression(
+            left=NameExpression(
+                name="result",
+                location=SourceLocation(line=3, column=12),
+            ),
+            operator=BinaryOperator.LESS,
+            right=IntegerLiteral(value=42),
+        ),
+        body=Block(
+            statements=(
+                AssignmentStatement(
+                    name="result",
+                    expression=BinaryExpression(
+                        left=NameExpression(
+                            name="result",
+                            location=SourceLocation(line=4, column=18),
+                        ),
+                        operator=BinaryOperator.ADD,
+                        right=IntegerLiteral(value=1),
+                    ),
+                    location=SourceLocation(line=4, column=9),
+                ),
+            )
+        ),
+        location=SourceLocation(line=3, column=5),
+    )
 
 
 def test_multiplication_has_higher_precedence_than_addition() -> None:
