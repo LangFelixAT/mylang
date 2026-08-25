@@ -423,3 +423,119 @@ def test_requires_a_main_function() -> None:
         analyze(program)
 
     assert str(error.value) == "program must define a 'main' function"
+
+
+def test_parameters_are_mutable_function_local_variables() -> None:
+    program = parse(
+        tokenize(
+            """i64 add(i64 left, i64 right) {
+    left = left + right;
+    return left;
+}
+
+i64 main() {
+    return add(20, 22);
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_reports_a_duplicate_parameter() -> None:
+    program = parse(
+        tokenize(
+            """i64 add(i64 x, i64 x) {
+    return x;
+}
+
+i64 main() {
+    return add(20, 22);
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "1:20: duplicate parameter 'x'"
+
+
+def test_reports_the_wrong_number_of_arguments() -> None:
+    program = parse(
+        tokenize(
+            """i64 add(i64 left, i64 right) {
+    return left + right;
+}
+
+i64 main() {
+    return add(42);
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == ("6:12: function 'add' expects 2 arguments, found 1")
+
+
+def test_reports_an_argument_with_the_wrong_type() -> None:
+    program = parse(
+        tokenize(
+            """i64 identity(i64 value) {
+    return value;
+}
+
+i64 main() {
+    return identity(true);
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "6:12: argument 1 to function 'identity' must have type 'i64', found 'bool'"
+    )
+
+
+def test_rejects_more_than_six_parameters() -> None:
+    program = parse(
+        tokenize(
+            """i64 f(i64 a, i64 b, i64 c, i64 d, i64 e, i64 f, i64 g) {
+    return a;
+}
+
+i64 main() {
+    return 0;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == ("1:5: function 'f' may have at most 6 parameters")
+
+
+def test_main_cannot_have_parameters() -> None:
+    program = parse(
+        tokenize(
+            """i64 main(i64 value) {
+    return value;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "1:5: main function cannot have parameters"

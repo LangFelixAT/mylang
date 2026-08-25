@@ -11,6 +11,7 @@ from compiler.ast import (
     IfStatement,
     IntegerLiteral,
     NameExpression,
+    Parameter,
     Program,
     ReturnStatement,
     SourceLocation,
@@ -29,6 +30,7 @@ def test_parses_complete_program() -> None:
             Function(
                 name="main",
                 return_type="i64",
+                parameters=(),
                 body=Block(
                     statements=(
                         ReturnStatement(
@@ -59,6 +61,7 @@ def test_parses_a_variable_declaration_and_name_use() -> None:
             Function(
                 name="main",
                 return_type="i64",
+                parameters=(),
                 body=Block(
                     statements=(
                         VariableDeclaration(
@@ -406,5 +409,39 @@ i64 main() {
     assert isinstance(return_statement, ReturnStatement)
     assert return_statement.expression == CallExpression(
         name="answer",
+        arguments=(),
+        location=SourceLocation(line=6, column=12),
+    )
+
+
+def test_parses_parameters_and_call_arguments() -> None:
+    source = """i64 add(i64 left, i64 right) {
+    return left + right;
+}
+
+i64 main() {
+    return add(20, 22);
+}
+"""
+
+    program = parse(tokenize(source))
+
+    assert program.functions[0].parameters == (
+        Parameter(
+            name="left",
+            type_name="i64",
+            location=SourceLocation(line=1, column=13),
+        ),
+        Parameter(
+            name="right",
+            type_name="i64",
+            location=SourceLocation(line=1, column=23),
+        ),
+    )
+    return_statement = program.functions[1].body.statements[-1]
+    assert isinstance(return_statement, ReturnStatement)
+    assert return_statement.expression == CallExpression(
+        name="add",
+        arguments=(IntegerLiteral(value=20), IntegerLiteral(value=22)),
         location=SourceLocation(line=6, column=12),
     )

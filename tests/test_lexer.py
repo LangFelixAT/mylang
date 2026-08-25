@@ -103,6 +103,15 @@ def test_tokenizes_control_flow_keywords() -> None:
     ]
 
 
+def test_tokenizes_parameter_separator() -> None:
+    tokens = tokenize(",")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.COMMA,
+        TokenKind.EOF,
+    ]
+
+
 def test_empty_source_produces_eof() -> None:
     assert tokenize("") == [
         Token(TokenKind.EOF, "", line=1, column=1),

@@ -31,6 +31,7 @@ _SINGLE_CHARACTER_TOKENS = {
     "*": TokenKind.STAR,
     "=": TokenKind.EQUAL,
     "<": TokenKind.LESS,
+    ",": TokenKind.COMMA,
     ";": TokenKind.SEMICOLON,
 }
 

@@ -21,6 +21,8 @@ from compiler.ast import (
     WhileStatement,
 )
 
+_ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
+
 
 def generate(program: Program) -> str:
     """Generate Intel-syntax x86-64 assembly for a complete program."""
@@ -48,9 +50,13 @@ def _generate_function(
     local_count = sum(
         isinstance(statement, VariableDeclaration) for statement in statements
     )
-    local_offsets: dict[str, int] = {}
+    stack_slot_count = len(function.parameters) + local_count
+    local_offsets = {
+        parameter.name: (index + 1) * 8
+        for index, parameter in enumerate(function.parameters)
+    }
     instructions: list[str] = []
-    needs_frame = bool(local_count) or _block_contains_call(function.body)
+    needs_frame = bool(stack_slot_count) or _block_contains_call(function.body)
 
     if needs_frame:
         instructions.extend(
@@ -59,9 +65,13 @@ def _generate_function(
                 "mov rbp, rsp",
             ]
         )
-        if local_count:
-            stack_size = ((local_count * 8 + 15) // 16) * 16
+        if stack_slot_count:
+            stack_size = ((stack_slot_count * 8 + 15) // 16) * 16
             instructions.append(f"sub rsp, {stack_size}")
+        for index, parameter in enumerate(function.parameters):
+            offset = local_offsets[parameter.name]
+            register = _ARGUMENT_REGISTERS[index]
+            instructions.append(f"mov qword ptr [rbp - {offset}], {register}")
 
     for statement in statements:
         if isinstance(statement, VariableDeclaration):
@@ -257,13 +267,24 @@ def _generate_expression(
         return [f"mov rax, qword ptr [rbp - {offset}]"]
 
     if isinstance(expression, CallExpression):
+        instructions = []
+        for index, argument in enumerate(expression.arguments):
+            instructions.extend(
+                _generate_expression(
+                    argument,
+                    local_offsets,
+                    stack_depth + index,
+                )
+            )
+            instructions.append("push rax")
+        for register in reversed(_ARGUMENT_REGISTERS[: len(expression.arguments)]):
+            instructions.append(f"pop {register}")
         if stack_depth % 2:
-            return [
-                "sub rsp, 8",
-                f"call {expression.name}",
-                "add rsp, 8",
-            ]
-        return [f"call {expression.name}"]
+            instructions.append("sub rsp, 8")
+        instructions.append(f"call {expression.name}")
+        if stack_depth % 2:
+            instructions.append("add rsp, 8")
+        return instructions
 
     if (
         isinstance(expression, BinaryExpression)

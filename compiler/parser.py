@@ -14,6 +14,7 @@ from compiler.ast import (
     IntegerLiteral,
     IfStatement,
     NameExpression,
+    Parameter,
     Program,
     ReturnStatement,
     SourceLocation,
@@ -49,6 +50,24 @@ class _Parser:
         return_type = self._consume(TokenKind.I64)
         name = self._consume(TokenKind.IDENTIFIER)
         self._consume(TokenKind.LEFT_PAREN)
+        parameters = []
+        if not self._check(TokenKind.RIGHT_PAREN):
+            while True:
+                type_token = self._consume(TokenKind.I64)
+                parameter_name = self._consume(TokenKind.IDENTIFIER)
+                parameters.append(
+                    Parameter(
+                        name=parameter_name.lexeme,
+                        type_name=type_token.lexeme,
+                        location=SourceLocation(
+                            line=parameter_name.line,
+                            column=parameter_name.column,
+                        ),
+                    )
+                )
+                if not self._check(TokenKind.COMMA):
+                    break
+                self._advance()
         self._consume(TokenKind.RIGHT_PAREN)
         self._consume(TokenKind.LEFT_BRACE)
         statements = []
@@ -72,6 +91,7 @@ class _Parser:
         return Function(
             name=name.lexeme,
             return_type=return_type.lexeme,
+            parameters=tuple(parameters),
             body=Block(statements=tuple(statements)),
             location=SourceLocation(line=name.line, column=name.column),
         )
@@ -231,8 +251,19 @@ class _Parser:
             location = SourceLocation(line=token.line, column=token.column)
             if self._check(TokenKind.LEFT_PAREN):
                 self._advance()
+                arguments = []
+                if not self._check(TokenKind.RIGHT_PAREN):
+                    while True:
+                        arguments.append(self._parse_expression())
+                        if not self._check(TokenKind.COMMA):
+                            break
+                        self._advance()
                 self._consume(TokenKind.RIGHT_PAREN)
-                return CallExpression(name=token.lexeme, location=location)
+                return CallExpression(
+                    name=token.lexeme,
+                    arguments=tuple(arguments),
+                    location=location,
+                )
             return NameExpression(
                 name=token.lexeme,
                 location=location,

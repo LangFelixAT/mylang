@@ -1,0 +1,8 @@
+i64 add(i64 left, i64 right) {
+    left = left + right;
+    return left;
+}
+
+i64 main() {
+    return add(20, 22);
+}

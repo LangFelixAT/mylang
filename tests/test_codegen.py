@@ -58,6 +58,56 @@ main:
     )
 
 
+def test_generates_parameter_storage_and_register_arguments() -> None:
+    program = parse(
+        tokenize(
+            """i64 add(i64 left, i64 right) {
+    return left + right;
+}
+
+i64 main() {
+    return add(20, 22);
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+add:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov qword ptr [rbp - 8], rdi
+    mov qword ptr [rbp - 16], rsi
+    mov rax, qword ptr [rbp - 8]
+    push rax
+    mov rax, qword ptr [rbp - 16]
+    pop rcx
+    add rax, rcx
+    mov rsp, rbp
+    pop rbp
+    ret
+main:
+    push rbp
+    mov rbp, rsp
+    mov rax, 20
+    push rax
+    mov rax, 22
+    push rax
+    pop rsi
+    pop rdi
+    call add
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
 def test_generates_addition() -> None:
     program = parse(tokenize("i64 main() { return 20 + 22; }"))
 
@@ -595,6 +645,52 @@ def test_generated_function_call_returns_the_expected_result(
 i64 main() {
     i64 value = 20;
     return value + twenty_two();
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_six_argument_call_returns_the_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 sum(i64 a, i64 b, i64 c, i64 d, i64 e, i64 f) {
+    a = a + b;
+    return a + c + d + e + f;
+}
+
+i64 main() {
+    return sum(1, 2, 3, 4, 5, 27);
 }
 """
         )

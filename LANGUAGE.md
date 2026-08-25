@@ -314,6 +314,47 @@ Function-call semantics:
 - Each invocation receives its own local-variable stack frame.
 - The returned `i64` value is passed in the x86-64 `rax` register.
 
+## Version 8: function parameters and arguments
+
+Version 8 adds typed parameters and argument expressions:
+
+```text
+i64 add(i64 left, i64 right) {
+    left = left + right;
+    return left;
+}
+
+i64 main() {
+    return add(20, 22);
+}
+```
+
+These productions replace the corresponding Version 7 productions:
+
+```text
+function        = "i64", IDENTIFIER, "(",
+                  [ parameter_list ], ")", block;
+parameter_list  = parameter, { ",", parameter };
+parameter       = "i64", IDENTIFIER;
+call_expression = IDENTIFIER, "(", [ argument_list ], ")";
+argument_list   = expression, { ",", expression };
+```
+
+Parameter and argument semantics:
+
+- Parameters and arguments currently have type `i64` only.
+- A function may have at most six parameters.
+- The `main` function remains parameterless because it is the hosted program
+  entry point.
+- A call must supply exactly one argument for each parameter.
+- Arguments are evaluated from left to right and must match their corresponding
+  parameter types.
+- Parameters are mutable function-local variables. Each invocation copies its
+  incoming argument values into its own stack frame.
+- The first six arguments use the System V x86-64 integer registers, in order:
+  `rdi`, `rsi`, `rdx`, `rcx`, `r8`, and `r9`.
+- Passing further arguments on the stack is not implemented yet.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

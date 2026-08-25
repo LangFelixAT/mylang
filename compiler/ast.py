@@ -43,6 +43,7 @@ class NameExpression:
 @dataclass(frozen=True, slots=True)
 class CallExpression:
     name: str
+    arguments: tuple[Expression, ...]
     location: SourceLocation
 
 
@@ -109,9 +110,17 @@ class Block:
 
 
 @dataclass(frozen=True, slots=True)
+class Parameter:
+    name: str
+    type_name: str
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class Function:
     name: str
     return_type: str
+    parameters: tuple[Parameter, ...]
     body: Block
     location: SourceLocation
 
