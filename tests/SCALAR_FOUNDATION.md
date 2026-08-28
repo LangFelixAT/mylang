@@ -15,8 +15,9 @@ Clang/LLD, and the Windows process loader, then requires exit code `42`.
   `café` in the acceptance source plus `test_lexer.py` lexer tests.
 - [x] `//` whole-line and trailing comments: acceptance source and
   `test_ignores_line_comments`.
-- [x] Contextual decimal `i64` and `u64` literals through `2^64 - 1`, with
-  destination-specific range rejection: lexer and semantic literal tests.
+- [x] Contextual decimal, hexadecimal, and binary `i64` and `u64` literals
+  through `2^64 - 1`, including digit separators and destination-specific
+  range rejection: lexer, semantic, and native tests.
 - [x] `i64`, `u64`, and `bool` values with exact type separation: parser,
   semantic, and native code-generation tests.
 - [x] `+`, `-`, `*`, parentheses, precedence, associativity, and left-to-right

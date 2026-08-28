@@ -373,6 +373,7 @@ class _Parser:
         return IntegerLiteral(
             value=token.value,
             location=SourceLocation(line=token.line, column=token.column),
+            spelling=token.lexeme,
         )
 
     def _consume(self, kind: TokenKind) -> Token:

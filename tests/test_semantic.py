@@ -334,6 +334,25 @@ def test_rejects_a_literal_that_does_not_fit_its_contextual_type() -> None:
     )
 
 
+def test_preserves_a_nondecimal_literal_spelling_in_a_range_error() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 0x8000_0000_0000_0000;
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:17: integer literal 0x8000_0000_0000_0000 does not fit in type 'i64'"
+    )
+
+
 def test_uses_the_concrete_operand_to_type_a_leading_literal() -> None:
     program = parse(
         tokenize(

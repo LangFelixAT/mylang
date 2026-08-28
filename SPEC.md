@@ -14,9 +14,13 @@ may also be Unicode alphanumeric characters. The reserved words are `i64`,
 `u64`, `bool`, `true`, `false`, `if`, `else`, `while`, `break`, `continue`,
 and `return`.
 
-An integer literal is a nonempty sequence of ASCII decimal digits representing a
-value from `0` through `18446744073709551615` (`2^64 - 1`). Its concrete type
-is determined during semantic analysis.
+An integer literal represents a value from `0` through `18446744073709551615`
+(`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
+with `0x` or `0X`, and binary literals begin with `0b` or `0B`. Hexadecimal
+digits are case-insensitive. `_` may appear as a separator between two digits;
+separators cannot follow a prefix, repeat, or end a literal. Leading zeroes do
+not select an octal base. A literal's original spelling is retained for
+diagnostics, while its concrete type is determined during semantic analysis.
 
 ## Grammar
 

@@ -170,9 +170,111 @@ def test_tokenizes_an_integer_literal_through_the_u64_maximum() -> None:
     )
 
 
+def test_tokenizes_hexadecimal_integer_literals() -> None:
+    tokens = tokenize("0x2a 0XFF")
+
+    assert tokens[:2] == [
+        Token(TokenKind.INTEGER, "0x2a", line=1, column=1, value=42),
+        Token(TokenKind.INTEGER, "0XFF", line=1, column=6, value=255),
+    ]
+
+
+def test_tokenizes_binary_integer_literals() -> None:
+    tokens = tokenize("0b101010 0B11111111")
+
+    assert tokens[:2] == [
+        Token(TokenKind.INTEGER, "0b101010", line=1, column=1, value=42),
+        Token(TokenKind.INTEGER, "0B11111111", line=1, column=10, value=255),
+    ]
+
+
+def test_allows_digit_separators_between_digits_in_every_base() -> None:
+    tokens = tokenize("1_000 0xff_ff 0b1010_1010")
+
+    assert [(token.lexeme, token.value) for token in tokens[:-1]] == [
+        ("1_000", 1000),
+        ("0xff_ff", 65535),
+        ("0b1010_1010", 170),
+    ]
+
+
+def test_leading_zeroes_do_not_create_octal_literals() -> None:
+    token = tokenize("010")[0]
+
+    assert token.value == 10
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("1_", "1:2: digit separator must appear between digits"),
+        ("1__0", "1:2: digit separator must appear between digits"),
+        ("0x_ff", "1:3: digit separator must appear between digits"),
+        ("0xff_", "1:5: digit separator must appear between digits"),
+        ("0b_1", "1:3: digit separator must appear between digits"),
+        ("0b1__0", "1:4: digit separator must appear between digits"),
+    ],
+)
+def test_rejects_misplaced_digit_separators(source: str, expected: str) -> None:
+    with pytest.raises(LexerError) as error:
+        tokenize(source)
+
+    assert str(error.value) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            "0x",
+            "1:1: hexadecimal integer literal requires at least one digit",
+        ),
+        (
+            "0b",
+            "1:1: binary integer literal requires at least one digit",
+        ),
+        (
+            "0x1g",
+            "1:4: invalid digit 'g' in hexadecimal integer literal",
+        ),
+        (
+            "0b102",
+            "1:5: invalid digit '2' in binary integer literal",
+        ),
+    ],
+)
+def test_rejects_missing_or_invalid_prefixed_digits(
+    source: str,
+    expected: str,
+) -> None:
+    with pytest.raises(LexerError) as error:
+        tokenize(source)
+
+    assert str(error.value) == expected
+
+
 def test_rejects_an_integer_literal_above_the_u64_maximum() -> None:
     with pytest.raises(LexerError) as error:
         tokenize("18446744073709551616")
+
+    assert str(error.value) == (
+        "1:1: integer literal exceeds maximum supported value 18446744073709551615"
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "0x1_0000_0000_0000_0000",
+        (
+            "0b1_0000_0000_0000_0000_0000_0000_0000_0000"
+            "_0000_0000_0000_0000_0000_0000_0000_0000"
+        ),
+    ],
+)
+def test_rejects_nondecimal_literals_above_the_u64_maximum(source: str) -> None:
+    with pytest.raises(LexerError) as error:
+        tokenize(source)
 
     assert str(error.value) == (
         "1:1: integer literal exceeds maximum supported value 18446744073709551615"

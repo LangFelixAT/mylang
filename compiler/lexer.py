@@ -5,6 +5,9 @@ from __future__ import annotations
 from compiler.tokens import Token, TokenKind
 
 _U64_MAX = 2**64 - 1
+_BINARY_DIGITS = frozenset("01")
+_DECIMAL_DIGITS = frozenset("0123456789")
+_HEXADECIMAL_DIGITS = frozenset("0123456789abcdefABCDEF")
 
 
 _KEYWORDS = {
@@ -42,7 +45,7 @@ _SINGLE_CHARACTER_TOKENS = {
 
 
 class LexerError(ValueError):
-    """Raised when source text contains an unsupported character."""
+    """Raised when source text cannot be tokenized."""
 
 
 def tokenize(source: str) -> list[Token]:
@@ -63,6 +66,59 @@ def tokenize(source: str) -> list[Token]:
             column += 1
         return character
 
+    def consume_digits(valid_digits: frozenset[str]) -> int:
+        digit_count = 0
+        while index < len(source) and (
+            source[index] in valid_digits or source[index] == "_"
+        ):
+            if source[index] == "_":
+                next_index = index + 1
+                if (
+                    digit_count == 0
+                    or next_index == len(source)
+                    or source[next_index] not in valid_digits
+                ):
+                    raise LexerError(
+                        f"{line}:{column}: digit separator must appear between digits"
+                    )
+            else:
+                digit_count += 1
+            advance()
+        return digit_count
+
+    def reject_invalid_prefixed_digit(literal_kind: str) -> None:
+        if index < len(source) and source[index].isalnum():
+            raise LexerError(
+                f"{line}:{column}: invalid digit {source[index]!r} "
+                f"in {literal_kind} integer literal"
+            )
+
+    def append_integer_token(
+        start_index: int,
+        start_line: int,
+        start_column: int,
+        *,
+        base: int,
+        prefix_length: int = 0,
+    ) -> None:
+        lexeme = source[start_index:index]
+        digits = lexeme[prefix_length:].replace("_", "")
+        value = int(digits, base=base)
+        if value > _U64_MAX:
+            raise LexerError(
+                f"{start_line}:{start_column}: "
+                f"integer literal exceeds maximum supported value {_U64_MAX}"
+            )
+        tokens.append(
+            Token(
+                TokenKind.INTEGER,
+                lexeme,
+                start_line,
+                start_column,
+                value,
+            )
+        )
+
     while index < len(source):
         character = source[index]
 
@@ -79,24 +135,51 @@ def tokenize(source: str) -> list[Token]:
         start_line = line
         start_column = column
 
-        if "0" <= character <= "9":
-            while index < len(source) and "0" <= source[index] <= "9":
-                advance()
-            lexeme = source[start_index:index]
-            value = int(lexeme)
-            if value > _U64_MAX:
+        if source[index : index + 2].lower() == "0x":
+            advance()
+            advance()
+            digit_count = consume_digits(_HEXADECIMAL_DIGITS)
+            reject_invalid_prefixed_digit("hexadecimal")
+            if digit_count == 0:
                 raise LexerError(
                     f"{start_line}:{start_column}: "
-                    f"integer literal exceeds maximum supported value {_U64_MAX}"
+                    "hexadecimal integer literal requires at least one digit"
                 )
-            tokens.append(
-                Token(
-                    TokenKind.INTEGER,
-                    lexeme,
-                    start_line,
-                    start_column,
-                    value,
+            append_integer_token(
+                start_index,
+                start_line,
+                start_column,
+                base=16,
+                prefix_length=2,
+            )
+            continue
+
+        if source[index : index + 2].lower() == "0b":
+            advance()
+            advance()
+            digit_count = consume_digits(_BINARY_DIGITS)
+            reject_invalid_prefixed_digit("binary")
+            if digit_count == 0:
+                raise LexerError(
+                    f"{start_line}:{start_column}: "
+                    "binary integer literal requires at least one digit"
                 )
+            append_integer_token(
+                start_index,
+                start_line,
+                start_column,
+                base=2,
+                prefix_length=2,
+            )
+            continue
+
+        if "0" <= character <= "9":
+            consume_digits(_DECIMAL_DIGITS)
+            append_integer_token(
+                start_index,
+                start_line,
+                start_column,
+                base=10,
             )
             continue
 

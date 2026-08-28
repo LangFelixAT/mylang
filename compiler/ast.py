@@ -28,6 +28,7 @@ class SourceLocation:
 class IntegerLiteral:
     value: int
     location: SourceLocation | None = field(default=None, compare=False)
+    spelling: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

@@ -624,9 +624,10 @@ def _resolve_contextual_integer(
     expression = contextual.expression
     if expression.value > _INTEGER_MAXIMUMS[resolved_type]:
         location = expression.location or contextual.error_location
+        spelling = expression.spelling or str(expression.value)
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            f"integer literal {expression.value} "
+            f"integer literal {spelling} "
             f"does not fit in type {resolved_type!r}"
         )
     return _record_expression_type(

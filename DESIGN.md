@@ -59,8 +59,9 @@ cannot be represented by its required type is an error.
 
 Operations on concrete integer values require compatible types. MyLang will not
 adopt C's integer promotions or usual arithmetic conversions; mixing signedness
-or widths requires an explicit conversion. Hexadecimal and binary literals will
-support the notation needed for masks, addresses, and hardware fields.
+or widths requires an explicit conversion. Decimal, hexadecimal, and binary
+literals provide readable notation for masks, addresses, and hardware fields,
+including separators between digits.
 
 ### Integer behavior is predictable
 

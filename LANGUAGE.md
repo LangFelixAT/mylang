@@ -522,8 +522,30 @@ Semantic analysis now retains resolved expression types for code generation.
 The backend uses those types to select signed or unsigned machine comparisons
 without repeating the type checker's inference.
 
-Hexadecimal and binary literals, smaller integer widths, bitwise operations,
-shifts, and explicit conversions remain later systems-language milestones.
+Smaller integer widths, bitwise operations, shifts, and explicit conversions
+remain later systems-language milestones.
+
+## Version 12: machine-oriented integer literal notation
+
+Version 12 adds hexadecimal and binary spelling plus separators between digits:
+
+```text
+u64 page_mask = 0xffff_ffff_ffff_f000;
+u64 flags = 0b1010_0001;
+i64 answer = 0x2a;
+```
+
+Both lowercase and uppercase prefixes are accepted: `0x`/`0X` and `0b`/`0B`.
+Hexadecimal digits are case-insensitive. A separator must have a valid digit on
+both sides, so spellings such as `1_`, `0x_ff`, and `0b1__0` are errors.
+Leading zeroes remain decimal; MyLang does not inherit C's implicit octal
+notation.
+
+All bases produce the same contextual integer literals introduced in Version
+11. Range checking therefore happens against the resolved `i64` or `u64` type,
+and diagnostics preserve the literal's source spelling. Malformed prefixes and
+invalid base-specific digits are lexer errors rather than multiple misleading
+tokens.
 
 ## Long-term constraints
 
