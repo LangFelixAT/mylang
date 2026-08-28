@@ -23,6 +23,10 @@ Each milestone should end with an executable example and automated tests.
 - Function parameters and argument passing. (complete)
 - Uniform lexical blocks and ordinary control flow. (complete)
 - Boolean function parameters and return values. (complete)
+- Hardened source diagnostics and bounded integer literals. (complete)
+- Control-flow completion analysis and non-returning functions. (complete)
+- Standalone lexical blocks. (complete)
+- Stack-passed function arguments. (complete)
 
 ## 2. Systems-language core
 

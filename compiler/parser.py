@@ -7,6 +7,7 @@ from compiler.ast import (
     BinaryExpression,
     BinaryOperator,
     Block,
+    BlockStatement,
     BooleanLiteral,
     BreakStatement,
     CallExpression,
@@ -30,6 +31,7 @@ from compiler.tokens import Token, TokenKind
 _TOKEN_NAMES = {
     TokenKind.EOF: "end of file",
     TokenKind.EQUAL: "'='",
+    TokenKind.RIGHT_BRACE: "'}'",
     TokenKind.SEMICOLON: "';'",
 }
 
@@ -104,11 +106,15 @@ class _Parser:
         self._consume(TokenKind.LEFT_BRACE)
         statements = []
         while not self._check(TokenKind.RIGHT_BRACE):
+            if self._check(TokenKind.EOF):
+                self._consume(TokenKind.RIGHT_BRACE)
             statements.append(self._parse_statement())
-        self._advance()
+        self._consume(TokenKind.RIGHT_BRACE)
         return Block(statements=tuple(statements))
 
     def _parse_statement(self) -> Statement:
+        if self._check(TokenKind.LEFT_BRACE):
+            return self._parse_block_statement()
         if self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
             return self._parse_variable_declaration()
         if self._check(TokenKind.IF):
@@ -122,6 +128,13 @@ class _Parser:
         if self._check(TokenKind.CONTINUE):
             return self._parse_continue_statement()
         return self._parse_identifier_statement()
+
+    def _parse_block_statement(self) -> BlockStatement:
+        token = self._peek()
+        return BlockStatement(
+            body=self._parse_block(),
+            location=SourceLocation(line=token.line, column=token.column),
+        )
 
     def _parse_return_statement(self) -> ReturnStatement:
         return_token = self._consume(TokenKind.RETURN)

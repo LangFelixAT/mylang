@@ -1,0 +1,19 @@
+// A non-returning function is valid because execution cannot reach its end.
+i64 spin() {
+    while (true) {
+    }
+}
+
+// Arguments after the sixth are passed on the stack.
+i64 calculate(i64 a, i64 b, i64 c, i64 d,
+              i64 e, i64 f, i64 g, i64 h) {
+    // A standalone block introduces a lexical scope.
+    {
+        i64 adjusted = g + 1;
+        return a + f + adjusted * 4 + h - 5;
+    }
+}
+
+i64 main() {
+    return calculate(1, 2, 3, 4, 5, 6, 7, 8);
+}

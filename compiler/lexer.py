@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from compiler.tokens import Token, TokenKind
 
+_I64_MAX = 2**63 - 1
+
 
 _KEYWORDS = {
     "return": TokenKind.RETURN,
@@ -80,13 +82,19 @@ def tokenize(source: str) -> list[Token]:
             while index < len(source) and "0" <= source[index] <= "9":
                 advance()
             lexeme = source[start_index:index]
+            value = int(lexeme)
+            if value > _I64_MAX:
+                raise LexerError(
+                    f"{start_line}:{start_column}: "
+                    f"integer literal exceeds maximum i64 value {_I64_MAX}"
+                )
             tokens.append(
                 Token(
                     TokenKind.INTEGER,
                     lexeme,
                     start_line,
                     start_column,
-                    int(lexeme),
+                    value,
                 )
             )
             continue

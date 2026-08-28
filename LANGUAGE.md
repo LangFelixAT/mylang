@@ -435,6 +435,53 @@ Block and control-flow semantics:
 - The hosted entry point remains exactly one parameterless `i64 main()` function.
 - `//` starts a comment that continues through the end of the current line.
 
+## Version 10: hardened foundations
+
+Version 10 removes the remaining artificial block and parameter restrictions,
+and makes numeric and function-completion behavior precise.
+
+Standalone blocks are statements:
+
+```text
+statement = variable_declaration | assignment_statement | call_statement
+          | block | if_statement | while_statement | return_statement
+          | break_statement | continue_statement;
+```
+
+A standalone block creates a lexical scope just like an `if`, `else`, or
+`while` body. It may contain every statement kind, including another standalone
+block, and its local names cease to exist at the closing brace.
+
+Function completion is based on control-flow outcomes rather than merely finding
+a final `return`:
+
+- Reaching the closing brace of a function returning a value remains an error.
+- A function whose execution cannot reach its closing brace is valid even if it
+  does not return, allowing intentional `while (true)` loops.
+- A reachable `break` can make an otherwise infinite loop fall through.
+- `return`, `break`, and `continue` in unreachable constant-boolean branches do
+  not affect the completion result.
+- Conditions other than the literals `true` and `false` are analyzed
+  conservatively because their runtime value is not known to the compiler.
+
+Decimal `i64` literals range from `0` through `9223372036854775807` (`2^63 - 1`).
+Larger literals are rejected by the compiler. Arithmetic continues to wrap
+modulo `2^64`.
+
+Functions no longer have a six-parameter language limit. For internal MyLang
+calls on x86-64:
+
+- The first six arguments use `rdi`, `rsi`, `rdx`, `rcx`, `r8`, and `r9`.
+- Additional arguments are placed on the stack, with the seventh argument
+  nearest the return address.
+- Arguments are still evaluated from left to right.
+- The caller restores the outgoing argument space after the call.
+- The callee copies every incoming parameter into its own mutable stack slot.
+- The stack is aligned to 16 bytes at each call boundary.
+
+Malformed or truncated source is reported as a lexer, parser, or semantic error;
+it must not escape as a Python implementation exception or invalid assembly.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

@@ -143,3 +143,12 @@ def test_empty_source_produces_eof() -> None:
     assert tokenize("") == [
         Token(TokenKind.EOF, "", line=1, column=1),
     ]
+
+
+def test_rejects_an_integer_literal_above_the_i64_maximum() -> None:
+    with pytest.raises(LexerError) as error:
+        tokenize("9223372036854775808")
+
+    assert str(error.value) == (
+        "1:1: integer literal exceeds maximum i64 value 9223372036854775807"
+    )

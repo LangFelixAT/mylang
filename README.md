@@ -12,8 +12,9 @@ cycle. A freestanding target, custom bootloader, and kernel will come later.
 The compiler supports initialized and mutable `i64` and `bool` local variables,
 lexical block scopes, strict type checking, comparisons, ordinary `if`/`else if`
 and `while` control flow, early returns, `break`, `continue`, and line comments.
-Programs can define functions with up to six typed parameters and use calls as
-expressions or statements before being translated into textual x86-64 assembly:
+Programs can define functions with typed register and stack parameters, use
+standalone lexical blocks, and use calls as expressions or statements before
+being translated into textual x86-64 assembly:
 
 ```text
 i64 add(i64 left, i64 right) {

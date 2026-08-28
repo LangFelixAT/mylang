@@ -5,6 +5,7 @@ from compiler.ast import (
     BinaryExpression,
     BinaryOperator,
     Block,
+    BlockStatement,
     BooleanLiteral,
     BreakStatement,
     CallExpression,
@@ -569,3 +570,32 @@ i64 main() {
 
     assert program.functions[0].return_type == "bool"
     assert program.functions[0].parameters[0].type_name == "bool"
+
+
+def test_reports_a_missing_closing_brace_at_end_of_file() -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize("i64 main() { return 42;"))
+
+    assert str(error.value) == "1:24: expected '}', found end of file"
+
+
+def test_parses_a_standalone_block_statement() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    {
+        i64 temporary = 42;
+        result = temporary;
+    }
+    return result;
+}
+"""
+        )
+    )
+
+    statement = program.functions[0].body.statements[1]
+
+    assert isinstance(statement, BlockStatement)
+    assert statement.location == SourceLocation(line=3, column=5)
+    assert len(statement.body.statements) == 2

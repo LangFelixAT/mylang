@@ -991,3 +991,94 @@ def test_generated_declaration_after_a_loop_uses_a_new_local(
     result = subprocess.run([executable_path], check=False)
 
     assert result.returncode == 42
+
+
+def test_generated_standalone_block_uses_lexical_scope(tmp_path: Path) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 result = 0;
+    {
+        i64 temporary = 42;
+        result = temporary;
+    }
+    return result;
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_stack_arguments_preserve_order_and_are_mutable(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 combine(i64 a, i64 b, i64 c, i64 d,
+            i64 e, i64 f, i64 g, i64 h) {
+    g = g + 1;
+    return a + f + g * 4 + h - 6;
+}
+
+i64 main() {
+    return 1 + combine(1, 2, 3, 4, 5, 6, 7, 8);
+}
+"""
+        )
+    )
+    analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42

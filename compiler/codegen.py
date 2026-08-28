@@ -8,6 +8,7 @@ from compiler.ast import (
     BinaryExpression,
     BinaryOperator,
     Block,
+    BlockStatement,
     BooleanLiteral,
     BreakStatement,
     CallExpression,
@@ -72,8 +73,17 @@ def _generate_function(
             instructions.append(f"sub rsp, {stack_size}")
         for index, parameter in enumerate(function.parameters):
             offset = local_offsets[parameter.name]
-            register = _ARGUMENT_REGISTERS[index]
-            instructions.append(f"mov qword ptr [rbp - {offset}], {register}")
+            if index < len(_ARGUMENT_REGISTERS):
+                register = _ARGUMENT_REGISTERS[index]
+                instructions.append(f"mov qword ptr [rbp - {offset}], {register}")
+            else:
+                incoming_offset = 16 + (index - len(_ARGUMENT_REGISTERS)) * 8
+                instructions.extend(
+                    [
+                        f"mov rax, qword ptr [rbp + {incoming_offset}]",
+                        f"mov qword ptr [rbp - {offset}], rax",
+                    ]
+                )
 
     for statement in statements:
         if isinstance(statement, VariableDeclaration):
@@ -92,6 +102,20 @@ def _generate_function(
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
                 _generate_expression(statement.expression, local_offsets)
+            )
+            continue
+
+        if isinstance(statement, BlockStatement):
+            instructions.extend(
+                _generate_control_flow_block(
+                    statement.body,
+                    local_offsets,
+                    label_ids,
+                    slot_offsets,
+                    needs_frame,
+                    break_label=None,
+                    continue_label=None,
+                )
             )
             continue
 
@@ -153,6 +177,10 @@ def _block_contains_call(block: Block) -> bool:
             statement.expression
         ):
             return True
+        if isinstance(statement, BlockStatement) and _block_contains_call(
+            statement.body
+        ):
+            return True
         if isinstance(statement, IfStatement):
             if _expression_contains_call(statement.condition):
                 return True
@@ -175,6 +203,8 @@ def _count_variable_declarations(block: Block) -> int:
     for statement in block.statements:
         if isinstance(statement, VariableDeclaration):
             count_in_block += 1
+        elif isinstance(statement, BlockStatement):
+            count_in_block += _count_variable_declarations(statement.body)
         elif isinstance(statement, IfStatement):
             count_in_block += _count_variable_declarations(statement.then_body)
             if statement.else_body is not None:
@@ -251,6 +281,19 @@ def _generate_control_flow_block(
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
                 _generate_expression(statement.expression, block_offsets)
+            )
+            continue
+        if isinstance(statement, BlockStatement):
+            instructions.extend(
+                _generate_control_flow_block(
+                    statement.body,
+                    block_offsets,
+                    label_ids,
+                    slot_offsets,
+                    needs_frame,
+                    break_label,
+                    continue_label,
+                )
             )
             continue
         if isinstance(statement, IfStatement):
@@ -398,13 +441,39 @@ def _generate_expression(
                 )
             )
             instructions.append("push rax")
-        for register in reversed(_ARGUMENT_REGISTERS[: len(expression.arguments)]):
-            instructions.append(f"pop {register}")
-        if stack_depth % 2:
+        argument_count = len(expression.arguments)
+        register_count = min(argument_count, len(_ARGUMENT_REGISTERS))
+        if argument_count <= len(_ARGUMENT_REGISTERS):
+            for register in reversed(_ARGUMENT_REGISTERS[:register_count]):
+                instructions.append(f"pop {register}")
+            if stack_depth % 2:
+                instructions.append("sub rsp, 8")
+            instructions.append(f"call {expression.name}")
+            if stack_depth % 2:
+                instructions.append("add rsp, 8")
+            return instructions
+
+        instructions.append("mov r10, rsp")
+        for index, register in enumerate(_ARGUMENT_REGISTERS):
+            source_offset = (argument_count - 1 - index) * 8
+            instructions.append(f"mov {register}, qword ptr [r10 + {source_offset}]")
+
+        stack_argument_count = argument_count - len(_ARGUMENT_REGISTERS)
+        temporary_slot_count = argument_count + stack_argument_count
+        needs_padding = (stack_depth + temporary_slot_count) % 2
+        if needs_padding:
             instructions.append("sub rsp, 8")
+        for index in reversed(range(len(_ARGUMENT_REGISTERS), argument_count)):
+            source_offset = (argument_count - 1 - index) * 8
+            source = (
+                "qword ptr [r10]"
+                if source_offset == 0
+                else f"qword ptr [r10 + {source_offset}]"
+            )
+            instructions.extend([f"mov rax, {source}", "push rax"])
         instructions.append(f"call {expression.name}")
-        if stack_depth % 2:
-            instructions.append("add rsp, 8")
+        cleanup_size = (temporary_slot_count + needs_padding) * 8
+        instructions.append(f"add rsp, {cleanup_size}")
         return instructions
 
     if (

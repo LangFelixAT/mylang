@@ -505,7 +505,7 @@ i64 main() {
     )
 
 
-def test_rejects_more_than_six_parameters() -> None:
+def test_accepts_more_than_six_parameters() -> None:
     program = parse(
         tokenize(
             """i64 f(i64 a, i64 b, i64 c, i64 d, i64 e, i64 f, i64 g) {
@@ -519,10 +519,7 @@ i64 main() {
         )
     )
 
-    with pytest.raises(SemanticError) as error:
-        analyze(program)
-
-    assert str(error.value) == ("1:5: function 'f' may have at most 6 parameters")
+    analyze(program)
 
 
 def test_main_cannot_have_parameters() -> None:
@@ -614,6 +611,25 @@ def test_nested_declaration_is_not_visible_after_its_block() -> None:
     assert str(error.value) == "5:12: unknown variable 'branch_value'"
 
 
+def test_standalone_block_declaration_is_not_visible_after_the_block() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    {
+        i64 hidden = 42;
+    }
+    return hidden;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "5:12: unknown variable 'hidden'"
+
+
 def test_return_inside_a_nested_block_is_analyzed() -> None:
     program = parse(
         tokenize(
@@ -654,6 +670,45 @@ i64 main() {
     assert str(error.value) == (
         "1:5: function 'missing' may exit without returning 'i64'"
     )
+
+
+def test_accepts_a_function_that_never_reaches_its_end() -> None:
+    program = parse(
+        tokenize(
+            """i64 forever() {
+    while (true) {
+    }
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_ignores_an_unreachable_break_when_checking_an_infinite_loop() -> None:
+    program = parse(
+        tokenize(
+            """i64 forever() {
+    while (true) {
+        if (false) {
+            break;
+        }
+    }
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
 
 
 def test_function_call_can_be_used_as_a_statement() -> None:

@@ -97,6 +97,12 @@ class VariableDeclaration:
 
 
 @dataclass(frozen=True, slots=True)
+class BlockStatement:
+    body: Block
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class IfStatement:
     condition: Expression
     then_body: Block
@@ -113,6 +119,7 @@ class WhileStatement:
 
 Statement: TypeAlias = (
     AssignmentStatement
+    | BlockStatement
     | BreakStatement
     | ContinueStatement
     | ExpressionStatement

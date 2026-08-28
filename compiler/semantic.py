@@ -1,10 +1,13 @@
 """Validate meaning that cannot be checked by the parser alone."""
 
+from enum import Enum, auto
+
 from compiler.ast import (
     AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
     Block,
+    BlockStatement,
     BooleanLiteral,
     BreakStatement,
     CallExpression,
@@ -25,6 +28,13 @@ from compiler.ast import (
 
 class SemanticError(ValueError):
     """Raised when a syntactically valid program has invalid meaning."""
+
+
+class _FlowOutcome(Enum):
+    FALLTHROUGH = auto()
+    RETURN = auto()
+    BREAK = auto()
+    CONTINUE = auto()
 
 
 def analyze(program: Program) -> None:
@@ -48,12 +58,6 @@ def analyze(program: Program) -> None:
             location = function.location
             raise SemanticError(
                 f"{location.line}:{location.column}: main function must return 'i64'"
-            )
-        if len(function.parameters) > 6:
-            location = function.location
-            raise SemanticError(
-                f"{location.line}:{location.column}: "
-                f"function {function.name!r} may have at most 6 parameters"
             )
         functions[function.name] = function
 
@@ -87,6 +91,15 @@ def _analyze_function(
         if isinstance(statement, ExpressionStatement):
             _analyze_expression_statement(statement, scopes, functions)
             continue
+        if isinstance(statement, BlockStatement):
+            _analyze_control_flow_block(
+                statement.body,
+                scopes,
+                functions,
+                function.return_type,
+                loop_depth=0,
+            )
+            continue
         if isinstance(statement, BreakStatement | ContinueStatement):
             _analyze_loop_control(statement, loop_depth=0)
             continue
@@ -118,7 +131,7 @@ def _analyze_function(
             continue
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
 
-    if not _block_definitely_returns(function.body):
+    if _FlowOutcome.FALLTHROUGH in _block_outcomes(function.body):
         location = function.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
@@ -127,18 +140,52 @@ def _analyze_function(
         )
 
 
-def _block_definitely_returns(block: Block) -> bool:
+def _block_outcomes(block: Block) -> set[_FlowOutcome]:
+    outcomes = {_FlowOutcome.FALLTHROUGH}
     for statement in block.statements:
-        if isinstance(statement, ReturnStatement):
-            return True
-        if (
-            isinstance(statement, IfStatement)
-            and statement.else_body is not None
-            and _block_definitely_returns(statement.then_body)
-            and _block_definitely_returns(statement.else_body)
+        if _FlowOutcome.FALLTHROUGH not in outcomes:
+            break
+        outcomes.remove(_FlowOutcome.FALLTHROUGH)
+        outcomes.update(_statement_outcomes(statement))
+    return outcomes
+
+
+def _statement_outcomes(statement: object) -> set[_FlowOutcome]:
+    if isinstance(statement, BlockStatement):
+        return _block_outcomes(statement.body)
+    if isinstance(statement, ReturnStatement):
+        return {_FlowOutcome.RETURN}
+    if isinstance(statement, BreakStatement):
+        return {_FlowOutcome.BREAK}
+    if isinstance(statement, ContinueStatement):
+        return {_FlowOutcome.CONTINUE}
+    if isinstance(statement, IfStatement):
+        if isinstance(statement.condition, BooleanLiteral):
+            if statement.condition.value:
+                return _block_outcomes(statement.then_body)
+            if statement.else_body is None:
+                return {_FlowOutcome.FALLTHROUGH}
+            return _block_outcomes(statement.else_body)
+        outcomes = _block_outcomes(statement.then_body)
+        if statement.else_body is None:
+            outcomes.add(_FlowOutcome.FALLTHROUGH)
+        else:
+            outcomes.update(_block_outcomes(statement.else_body))
+        return outcomes
+    if isinstance(statement, WhileStatement):
+        body_outcomes = _block_outcomes(statement.body)
+        outcomes = set()
+        if not (
+            isinstance(statement.condition, BooleanLiteral)
+            and statement.condition.value
         ):
-            return True
-    return False
+            outcomes.add(_FlowOutcome.FALLTHROUGH)
+        if _FlowOutcome.BREAK in body_outcomes:
+            outcomes.add(_FlowOutcome.FALLTHROUGH)
+        if _FlowOutcome.RETURN in body_outcomes:
+            outcomes.add(_FlowOutcome.RETURN)
+        return outcomes
+    return {_FlowOutcome.FALLTHROUGH}
 
 
 def _analyze_variable_declaration(
@@ -267,6 +314,15 @@ def _analyze_control_flow_block(
                 continue
             if isinstance(statement, ExpressionStatement):
                 _analyze_expression_statement(statement, scopes, functions)
+                continue
+            if isinstance(statement, BlockStatement):
+                _analyze_control_flow_block(
+                    statement.body,
+                    scopes,
+                    functions,
+                    return_type,
+                    loop_depth,
+                )
                 continue
             if isinstance(statement, BreakStatement | ContinueStatement):
                 _analyze_loop_control(statement, loop_depth)
