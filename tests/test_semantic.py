@@ -220,6 +220,23 @@ def test_return_expression_must_match_the_function_type() -> None:
     )
 
 
+def test_unreachable_code_is_still_analyzed() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    return 42;
+    return missing;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "3:12: unknown variable 'missing'"
+
+
 def test_if_condition_must_be_boolean() -> None:
     program = parse(
         tokenize(

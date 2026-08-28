@@ -64,6 +64,9 @@ Run the test suite with:
 python -m pytest
 ```
 
+The completed scalar-language feature coverage is mapped in
+[tests/SCALAR_FOUNDATION.md](tests/SCALAR_FOUNDATION.md).
+
 ## Project principles
 
 - Learn each layer instead of hiding it behind a large compiler framework.

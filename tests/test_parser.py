@@ -579,6 +579,50 @@ def test_reports_a_missing_closing_brace_at_end_of_file() -> None:
     assert str(error.value) == "1:24: expected '}', found end of file"
 
 
+def test_reports_a_truncated_call_argument_as_a_missing_expression() -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize("i64 main() { return helper(1,"))
+
+    assert str(error.value) == "1:30: expected expression, found end of file"
+
+
+def test_reports_a_truncated_parameter_list_as_a_missing_type() -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize("i64 helper(i64 value,"))
+
+    assert str(error.value) == "1:22: expected type, found end of file"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            """i64 main() {
+    i64 value =
+}
+""",
+            "3:1: expected expression, found '}'",
+        ),
+        ("i64 main() { return", "1:20: expected expression, found end of file"),
+        (
+            """i64 main() {
+    return helper(1 2);
+}
+""",
+            "2:21: expected ')', found '2'",
+        ),
+    ],
+)
+def test_reports_other_hostile_syntax_without_internal_errors(
+    source: str,
+    expected: str,
+) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert str(error.value) == expected
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [

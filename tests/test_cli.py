@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_module_entry_point_displays_help() -> None:
@@ -149,3 +153,48 @@ def test_reports_a_missing_source_file_without_a_traceback(tmp_path: Path) -> No
     assert result.returncode == 1
     assert result.stderr == f"{source_path}: file not found\n"
     assert not output_path.exists()
+
+
+def test_scalar_foundation_program_compiles_and_exits_with_42(tmp_path: Path) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+    source_path = PROJECT_ROOT / "tests" / "programs" / "scalar_foundation.my"
+    assembly_path = tmp_path / "scalar_foundation.s"
+    executable_path = tmp_path / "scalar_foundation.exe"
+
+    compile_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "compiler",
+            str(source_path),
+            "-o",
+            str(assembly_path),
+        ],
+        cwd=PROJECT_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert compile_result.returncode == 0, compile_result.stderr
+
+    link_result = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert link_result.returncode == 0, link_result.stderr
+
+    run_result = subprocess.run([executable_path], check=False)
+
+    assert run_result.returncode == 42

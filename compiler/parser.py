@@ -122,7 +122,11 @@ class _Parser:
     def _parse_type(self) -> Token:
         if self._check(TokenKind.BOOL):
             return self._advance()
-        return self._consume(TokenKind.I64)
+        if self._check(TokenKind.I64):
+            return self._advance()
+        token = self._peek()
+        found = repr(token.lexeme) if token.lexeme else "end of file"
+        self._error(token, f"expected type, found {found}")
 
     def _parse_block(self) -> Block:
         self._consume(TokenKind.LEFT_BRACE)
@@ -349,6 +353,10 @@ class _Parser:
             token = self._advance()
             return BooleanLiteral(value=token.kind is TokenKind.TRUE)
 
+        if not self._check(TokenKind.INTEGER):
+            token = self._peek()
+            found = repr(token.lexeme) if token.lexeme else "end of file"
+            self._error(token, f"expected expression, found {found}")
         token = self._consume(TokenKind.INTEGER)
         assert token.value is not None
         return IntegerLiteral(value=token.value)

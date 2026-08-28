@@ -1,0 +1,85 @@
+// This acceptance program exercises every completing scalar-language feature.
+i64 main() {
+    // This is a forward call because exercise is defined later.
+    return exercise();
+}
+
+i64 zero() {
+    return 0;
+}
+
+bool bool_identity(bool value) {
+    return value;
+}
+
+i64 observe(i64 value) {
+    return value;
+}
+
+i64 return_through_block(i64 value) {
+    {
+        return value;
+    }
+}
+
+i64 sum_to(i64 value) {
+    if (value == 0) {
+        return 0;
+    }
+    return value + sum_to(value - 1);
+}
+
+i64 stack_mix(i64 a, i64 b, i64 c, i64 d,
+              i64 e, i64 f, i64 g, i64 h) {
+    // The seventh parameter arrived on the stack but remains mutable.
+    g = g + 1;
+    return a + f + g * 4 + h - 5;
+}
+
+i64 exercise() {
+    i64 café = zero();
+    i64 result = café;
+    i64 counter = 0;
+
+    while (counter < 100) {
+        counter = counter + 1;
+        if (counter < 20) {
+            continue;
+        }
+        if (counter == 21) {
+            break;
+        } else if (counter != 20) {
+            result = 1;
+        } else {
+            result = counter;
+        }
+    }
+
+    // Declarations may follow control-flow statements.
+    i64 after = 1;
+    {
+        // The initializer sees the outer result before this shadow becomes visible.
+        i64 result = result + after;
+        observe(result); // A call may intentionally discard its result.
+    }
+
+    i64 maximum = 9223372036854775807;
+    i64 wrapped = maximum + 1;
+    bool wrapped_is_negative = wrapped < zero();
+    bool maximum_is_stable = maximum == maximum;
+    bool ready = maximum_is_stable == wrapped_is_negative;
+    ready = ready == bool_identity(true);
+    bool distinct_from_false = ready != false;
+
+    if (distinct_from_false) {
+        result = result + (sum_to(6) + after);
+    } else {
+        return 0;
+    }
+
+    if (stack_mix(1, 2, 3, 4, 5, 6, 7, 8) == 42) {
+        return return_through_block(result);
+    } else {
+        return 0;
+    }
+}

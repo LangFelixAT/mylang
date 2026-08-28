@@ -11,7 +11,7 @@ Each milestone should end with an executable example and automated tests.
 - Assemble and link a native Windows executable.
 - Verify that the process exits with code 42.
 
-## 1. Small programs
+## 1. Small programs (complete)
 
 - Local variables. (complete)
 - Assignment. (complete)
@@ -29,6 +29,9 @@ Each milestone should end with an executable example and automated tests.
 - Stack-passed function arguments. (complete)
 - Consistent diagnostics and operator source locations. (complete)
 - Consolidated language, ABI, and design documentation. (complete)
+- Permanent hostile-input regression coverage. (complete)
+- File-backed native scalar acceptance program. (complete)
+- Scalar feature-to-test acceptance checklist. (complete)
 
 ## 2. Systems-language core
 
