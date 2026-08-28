@@ -38,6 +38,108 @@ changing this rule.
 changes visible and avoids condition rules that treat arbitrary integers as
 booleans.
 
+## Systems-language direction
+
+The following decisions guide features that are not implemented yet. They are
+design constraints for the systems-language core, not claims about the current
+compiler. Exact syntax remains open where noted below.
+
+### Machine integers have exact widths
+
+Integer types will state both width and signedness: `i8`, `u8`, `i16`, `u16`,
+`i32`, `u32`, `i64`, and `u64`. The pointer-sized `isize` and `usize` types will
+describe signed offsets and object sizes whose width follows the target. Plain
+platform-dependent integer types such as C's `int` will not be added.
+
+Integer literals will be compile-time values whose concrete type is supplied by
+their context when possible. This allows `u64 flags = 42;` without treating an
+already typed `i64` value as implicitly convertible to `u64`. A literal that
+cannot be represented by its required type is an error.
+
+Operations on concrete integer values require compatible types. MyLang will not
+adopt C's integer promotions or usual arithmetic conversions; mixing signedness
+or widths requires an explicit conversion. Hexadecimal and binary literals will
+support the notation needed for masks, addresses, and hardware fields.
+
+### Integer behavior is predictable
+
+Ordinary integer arithmetic wraps modulo the width of its result. Signed
+overflow is therefore defined rather than undefined. Constant folding and
+runtime execution must produce the same result. Checked and saturating
+operations may be added as explicitly named alternatives.
+
+Bitwise operations and shifts will operate on fixed-width integer values without
+implicit signed/unsigned conversion. Signedness determines right-shift and
+comparison behavior. The behavior of an out-of-range shift count must be chosen
+and documented before shifts are implemented; it will not be inherited
+accidentally from either C or the current CPU.
+
+### Conversions state their intent
+
+MyLang will distinguish numeric conversion, narrowing or truncation, bit
+reinterpretation, and integer-pointer conversion. One C-style cast will not
+silently cover all of these operations. Their exact spelling is deliberately
+undecided, but conversions that can discard information or change memory
+interpretation will remain visible in source.
+
+### Values, arrays, and pointers remain distinct
+
+A fixed-size array is a value with a known element count. It will not silently
+decay to a pointer when passed to a function. Raw pointers carry an address and
+element type but no implied length; a future slice will pair a pointer with a
+length. Moving among these representations requires an explicit operation.
+
+Raw memory access will be available for kernels and device code. Invalid,
+misaligned, or otherwise unsupported accesses may fault, but the compiler will
+initially make conservative aliasing assumptions instead of adopting C's strict
+aliasing rules. Whether raw pointer operations must appear in an `unsafe` region
+is still open.
+
+### Layout and machine-facing access are explicit
+
+Struct size, alignment, padding, and field offsets will have documented rules.
+Special layout modes such as C-compatible or packed layout will be requested
+explicitly rather than silently becoming the default for every struct.
+
+Ordinary, volatile, and atomic memory access are separate concepts. Volatile
+operations preserve observable hardware reads and writes; atomic operations
+provide concurrency guarantees. Neither property will be an accidental side
+effect of using an ordinary pointer.
+
+### External boundaries declare their ABI
+
+MyLang code may use its own documented internal calling convention. Calls into
+platform code, C libraries, or assembly will name the required external ABI, and
+foreign data structures will request a compatible layout explicitly. External
+compatibility will not force every internal language rule to imitate C.
+
+### Low-level execution has no hidden runtime work
+
+Core language operations will not require garbage collection, implicit heap
+allocation, exceptions, or a mandatory standard library. Freestanding programs
+must remain possible. Features may provide safety checks only with documented
+behavior and a freestanding failure contract; raw lower-level operations will
+remain available when a kernel needs direct control.
+
+These rules govern semantic cost, but they do not promise optimized assembly by
+themselves. Code-generation quality, register allocation, and optimization are
+separate compiler milestones.
+
+## Open design questions
+
+The direction above intentionally leaves these details unresolved until their
+implementation milestone:
+
+- the exact syntax and failure behavior of numeric, truncating, bitwise, and
+  pointer conversions;
+- the result of a runtime shift whose count is at least the operand width;
+- raw-pointer syntax, null representation, pointer arithmetic, and alignment
+  requirements;
+- the syntax and default layout policy for structs, packed data, and foreign
+  representations;
+- the boundary between checked array or slice access and unchecked raw memory;
+- the spelling of external ABI declarations and any future `unsafe` regions.
+
 ## Temporary implementation boundaries
 
 - The compiler accepts one source file containing the complete program.

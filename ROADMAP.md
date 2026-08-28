@@ -35,12 +35,19 @@ Each milestone should end with an executable example and automated tests.
 
 ## 2. Systems-language core
 
-- Fixed-width signed and unsigned integer types.
-- Bitwise operations.
-- Arrays and structs.
-- Pointers and explicit loads and stores.
-- Volatile memory operations.
-- External functions and assembly interoperability.
+The agreed semantic direction is recorded in [DESIGN.md](DESIGN.md); syntax and
+edge cases listed there as open remain to be decided at the relevant milestone.
+
+- Machine integers: fixed-width signed and unsigned types, contextual literals,
+  and explicit conversions.
+- Bit manipulation: hexadecimal and binary literals, bitwise operations, and
+  shifts with documented edge-case behavior.
+- Memory values: fixed-size arrays and structs with predictable layout.
+- Raw memory: pointers and explicit loads and stores without array-to-pointer
+  decay.
+- Machine-facing access: separate volatile and atomic operations.
+- External boundaries: explicit calling conventions, foreign layouts, external
+  functions, and assembly interoperability.
 
 ## 3. Freestanding target
 
