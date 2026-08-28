@@ -31,6 +31,7 @@ from compiler.tokens import Token, TokenKind
 _TOKEN_NAMES = {
     TokenKind.RETURN: "'return'",
     TokenKind.I64: "'i64'",
+    TokenKind.U64: "'u64'",
     TokenKind.BOOL: "'bool'",
     TokenKind.TRUE: "'true'",
     TokenKind.FALSE: "'false'",
@@ -69,7 +70,11 @@ class _Parser:
 
     def parse_program(self) -> Program:
         functions = [self._parse_function()]
-        while self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
+        while (
+            self._check(TokenKind.I64)
+            or self._check(TokenKind.U64)
+            or self._check(TokenKind.BOOL)
+        ):
             functions.append(self._parse_function())
         self._consume(TokenKind.EOF)
         return Program(functions=tuple(functions))
@@ -124,6 +129,8 @@ class _Parser:
             return self._advance()
         if self._check(TokenKind.I64):
             return self._advance()
+        if self._check(TokenKind.U64):
+            return self._advance()
         token = self._peek()
         found = repr(token.lexeme) if token.lexeme else "end of file"
         self._error(token, f"expected type, found {found}")
@@ -141,7 +148,11 @@ class _Parser:
     def _parse_statement(self) -> Statement:
         if self._check(TokenKind.LEFT_BRACE):
             return self._parse_block_statement()
-        if self._check(TokenKind.I64) or self._check(TokenKind.BOOL):
+        if (
+            self._check(TokenKind.I64)
+            or self._check(TokenKind.U64)
+            or self._check(TokenKind.BOOL)
+        ):
             return self._parse_variable_declaration()
         if self._check(TokenKind.IF):
             return self._parse_if_statement()
@@ -359,7 +370,10 @@ class _Parser:
             self._error(token, f"expected expression, found {found}")
         token = self._consume(TokenKind.INTEGER)
         assert token.value is not None
-        return IntegerLiteral(value=token.value)
+        return IntegerLiteral(
+            value=token.value,
+            location=SourceLocation(line=token.line, column=token.column),
+        )
 
     def _consume(self, kind: TokenKind) -> Token:
         token = self._peek()

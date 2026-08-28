@@ -119,6 +119,26 @@ def test_parses_boolean_type_and_literals() -> None:
     )
 
 
+def test_parses_u64_function_parameter_and_variable_types() -> None:
+    source = """u64 identity(u64 value) {
+    u64 copy = value;
+    return copy;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+
+    program = parse(tokenize(source))
+
+    assert program.functions[0].return_type == "u64"
+    assert program.functions[0].parameters[0].type_name == "u64"
+    declaration = program.functions[0].body.statements[0]
+    assert isinstance(declaration, VariableDeclaration)
+    assert declaration.type_name == "u64"
+
+
 def test_comparisons_have_lower_precedence_than_arithmetic() -> None:
     source = """i64 main() {
     bool answer = 1 + 2 < 4 == true;

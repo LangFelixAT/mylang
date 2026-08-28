@@ -10,6 +10,9 @@ from compiler.parser import parse
 from compiler.semantic import analyze
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
 def test_generates_a_function_that_returns_an_integer() -> None:
     program = parse(tokenize("i64 main() { return 42; }"))
 
@@ -637,10 +640,10 @@ def test_generated_control_flow_returns_the_expected_result(
 """
         )
     )
-    analyze(program)
+    analysis = analyze(program)
     assembly_path = tmp_path / "program.s"
     executable_path = tmp_path / "program.exe"
-    assembly_path.write_text(generate(program), encoding="utf-8")
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
 
     build = subprocess.run(
         [
@@ -1061,6 +1064,43 @@ i64 main() {
     assembly_path = tmp_path / "program.s"
     executable_path = tmp_path / "program.exe"
     assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_u64_comparison_and_wrapping_return_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "unsigned_integers.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
 
     build = subprocess.run(
         [

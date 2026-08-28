@@ -121,7 +121,8 @@ def test_arithmetic_requires_integer_operands() -> None:
         analyze(program)
 
     assert str(error.value) == (
-        "2:23: operator '+' requires 'i64' operands, found 'bool' and 'i64'"
+        "2:23: operator '+' requires operands of the same integer type, "
+        "found 'bool' and 'i64'"
     )
 
 
@@ -140,7 +141,8 @@ def test_less_than_requires_integer_operands() -> None:
         analyze(program)
 
     assert str(error.value) == (
-        "2:24: operator '<' requires 'i64' operands, found 'bool' and 'bool'"
+        "2:24: operator '<' requires operands of the same integer type, "
+        "found 'bool' and 'bool'"
     )
 
 
@@ -235,6 +237,156 @@ def test_unreachable_code_is_still_analyzed() -> None:
         analyze(program)
 
     assert str(error.value) == "3:12: unknown variable 'missing'"
+
+
+def test_contextually_types_an_integer_literal_as_u64_in_a_declaration() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u64 value = 42;
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_contextually_types_u64_literals_in_returns_and_arguments() -> None:
+    program = parse(
+        tokenize(
+            """u64 identity(u64 value) {
+    return value;
+}
+
+u64 maximum() {
+    return 18446744073709551615;
+}
+
+i64 main() {
+    u64 value = identity(42);
+    bool correct = value == maximum();
+    if (correct) {
+        return 42;
+    }
+    return 0;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_contextually_types_a_u64_literal_in_an_assignment() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u64 value = 0;
+    value = 18446744073709551615;
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_contextually_types_literals_in_u64_arithmetic() -> None:
+    program = parse(
+        tokenize(
+            """u64 add_twenty_two(u64 value) {
+    return value + 22;
+}
+
+i64 main() {
+    u64 answer = add_twenty_two(20);
+    if (answer == 42) {
+        return 42;
+    }
+    return 0;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_rejects_a_literal_that_does_not_fit_its_contextual_type() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 9223372036854775808;
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:17: integer literal 9223372036854775808 does not fit in type 'i64'"
+    )
+
+
+def test_uses_the_concrete_operand_to_type_a_leading_literal() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u64 value = 42;
+    bool correct = 42 == value;
+    if (correct) {
+        return 42;
+    }
+    return 0;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_accepts_ordered_comparisons_between_u64_values() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u64 maximum = 18446744073709551615;
+    bool wraps_before_zero = maximum < 1;
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_rejects_implicit_mixing_of_i64_and_u64_values() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u64 unsigned = 1;
+    i64 signed = 1;
+    unsigned = unsigned + signed;
+    return 0;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "4:25: operator '+' requires operands of the same integer type, "
+        "found 'u64' and 'i64'"
+    )
 
 
 def test_if_condition_must_be_boolean() -> None:

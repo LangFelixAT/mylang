@@ -40,16 +40,17 @@ booleans.
 
 ## Systems-language direction
 
-The following decisions guide features that are not implemented yet. They are
-design constraints for the systems-language core, not claims about the current
-compiler. Exact syntax remains open where noted below.
+The following decisions guide the systems-language core. Some are now partially
+implemented, while others remain design constraints for future compiler work.
+Exact syntax remains open where noted below.
 
 ### Machine integers have exact widths
 
-Integer types will state both width and signedness: `i8`, `u8`, `i16`, `u16`,
-`i32`, `u32`, `i64`, and `u64`. The pointer-sized `isize` and `usize` types will
-describe signed offsets and object sizes whose width follows the target. Plain
-platform-dependent integer types such as C's `int` will not be added.
+Integer types state both width and signedness. `i64` and `u64` are currently
+implemented; `i8`, `u8`, `i16`, `u16`, `i32`, and `u32` will follow. The
+pointer-sized `isize` and `usize` types will describe signed offsets and object
+sizes whose width follows the target. Plain platform-dependent integer types
+such as C's `int` will not be added.
 
 Integer literals will be compile-time values whose concrete type is supplied by
 their context when possible. This allows `u64 flags = 42;` without treating an

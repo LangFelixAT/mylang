@@ -92,6 +92,19 @@ def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     ]
 
 
+def test_tokenizes_u64_as_a_type_keyword() -> None:
+    tokens = tokenize("u64 value = 42;")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.U64,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_control_flow_keywords() -> None:
     tokens = tokenize("if else while")
 
@@ -145,10 +158,22 @@ def test_empty_source_produces_eof() -> None:
     ]
 
 
-def test_rejects_an_integer_literal_above_the_i64_maximum() -> None:
+def test_tokenizes_an_integer_literal_through_the_u64_maximum() -> None:
+    tokens = tokenize("18446744073709551615")
+
+    assert tokens[0] == Token(
+        TokenKind.INTEGER,
+        "18446744073709551615",
+        line=1,
+        column=1,
+        value=18446744073709551615,
+    )
+
+
+def test_rejects_an_integer_literal_above_the_u64_maximum() -> None:
     with pytest.raises(LexerError) as error:
-        tokenize("9223372036854775808")
+        tokenize("18446744073709551616")
 
     assert str(error.value) == (
-        "1:1: integer literal exceeds maximum i64 value 9223372036854775807"
+        "1:1: integer literal exceeds maximum supported value 18446744073709551615"
     )

@@ -27,6 +27,7 @@ class SourceLocation:
 @dataclass(frozen=True, slots=True)
 class IntegerLiteral:
     value: int
+    location: SourceLocation | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

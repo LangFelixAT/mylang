@@ -1,5 +1,6 @@
 """Validate meaning that cannot be checked by the parser alone."""
 
+from dataclasses import dataclass
 from enum import Enum, auto
 
 from compiler.ast import (
@@ -30,6 +31,30 @@ class SemanticError(ValueError):
     """Raised when a syntactically valid program has invalid meaning."""
 
 
+_INTEGER_MAXIMUMS = {
+    "i64": 2**63 - 1,
+    "u64": 2**64 - 1,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Analysis:
+    """Resolved type information produced by semantic analysis."""
+
+    _functions: dict[str, Function]
+    _expression_types: dict[int, str]
+
+    def type_of(self, expression: Expression) -> str:
+        """Return the concrete type resolved for an expression."""
+        return self._expression_types[id(expression)]
+
+
+@dataclass(frozen=True, slots=True)
+class _ContextualInteger:
+    expression: IntegerLiteral
+    error_location: SourceLocation
+
+
 class _FlowOutcome(Enum):
     FALLTHROUGH = auto()
     RETURN = auto()
@@ -37,7 +62,7 @@ class _FlowOutcome(Enum):
     CONTINUE = auto()
 
 
-def analyze(program: Program) -> None:
+def analyze(program: Program) -> Analysis:
     """Validate names and types in a complete program."""
 
     functions: dict[str, Function] = {}
@@ -64,13 +89,15 @@ def analyze(program: Program) -> None:
     if "main" not in functions:
         raise SemanticError("program must define a 'main' function")
 
+    analysis = Analysis(_functions=functions, _expression_types={})
     for function in program.functions:
-        _analyze_function(function, functions)
+        _analyze_function(function, analysis)
+    return analysis
 
 
 def _analyze_function(
     function: Function,
-    functions: dict[str, Function],
+    analysis: Analysis,
 ) -> None:
     scopes: list[dict[str, str]] = [{}]
     for parameter in function.parameters:
@@ -83,19 +110,19 @@ def _analyze_function(
         scopes[-1][parameter.name] = parameter.type_name
     for statement in function.body.statements:
         if isinstance(statement, VariableDeclaration):
-            _analyze_variable_declaration(statement, scopes, functions)
+            _analyze_variable_declaration(statement, scopes, analysis)
             continue
         if isinstance(statement, AssignmentStatement):
-            _analyze_assignment(statement, scopes, functions)
+            _analyze_assignment(statement, scopes, analysis)
             continue
         if isinstance(statement, ExpressionStatement):
-            _analyze_expression_statement(statement, scopes, functions)
+            _analyze_expression_statement(statement, scopes, analysis)
             continue
         if isinstance(statement, BlockStatement):
             _analyze_control_flow_block(
                 statement.body,
                 scopes,
-                functions,
+                analysis,
                 function.return_type,
                 loop_depth=0,
             )
@@ -107,7 +134,7 @@ def _analyze_function(
             _analyze_if_statement(
                 statement,
                 scopes,
-                functions,
+                analysis,
                 function.return_type,
                 loop_depth=0,
             )
@@ -116,7 +143,7 @@ def _analyze_function(
             _analyze_while_statement(
                 statement,
                 scopes,
-                functions,
+                analysis,
                 function.return_type,
                 loop_depth=0,
             )
@@ -126,7 +153,7 @@ def _analyze_function(
                 statement,
                 function.return_type,
                 scopes,
-                functions,
+                analysis,
             )
             continue
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
@@ -191,7 +218,7 @@ def _statement_outcomes(statement: object) -> set[_FlowOutcome]:
 def _analyze_variable_declaration(
     statement: VariableDeclaration,
     scopes: list[dict[str, str]],
-    functions: dict[str, Function],
+    analysis: Analysis,
 ) -> None:
     current_scope = scopes[-1]
     if statement.name in current_scope:
@@ -202,8 +229,9 @@ def _analyze_variable_declaration(
     initializer_type = _analyze_expression(
         statement.initializer,
         scopes,
-        functions,
+        analysis,
         statement.location,
+        expected_type=statement.type_name,
     )
     if initializer_type != statement.type_name:
         location = statement.location
@@ -220,13 +248,14 @@ def _analyze_return_statement(
     statement: ReturnStatement,
     return_type: str,
     scopes: list[dict[str, str]],
-    functions: dict[str, Function],
+    analysis: Analysis,
 ) -> None:
     expression_type = _analyze_expression(
         statement.expression,
         scopes,
-        functions,
+        analysis,
         statement.location,
+        expected_type=return_type,
     )
     if expression_type != return_type:
         location = statement.location
@@ -240,7 +269,7 @@ def _analyze_return_statement(
 def _analyze_expression_statement(
     statement: ExpressionStatement,
     scopes: list[dict[str, str]],
-    functions: dict[str, Function],
+    analysis: Analysis,
 ) -> None:
     if not isinstance(statement.expression, CallExpression):
         location = statement.location
@@ -251,7 +280,7 @@ def _analyze_expression_statement(
     _analyze_expression(
         statement.expression,
         scopes,
-        functions,
+        analysis,
         statement.location,
     )
 
@@ -272,7 +301,7 @@ def _analyze_loop_control(
 def _analyze_assignment(
     statement: AssignmentStatement,
     scopes: list[dict[str, str]],
-    functions: dict[str, Function],
+    analysis: Analysis,
 ) -> None:
     variable_type = _lookup_name(statement.name, scopes)
     if variable_type is None:
@@ -283,8 +312,9 @@ def _analyze_assignment(
     expression_type = _analyze_expression(
         statement.expression,
         scopes,
-        functions,
+        analysis,
         statement.location,
+        expected_type=variable_type,
     )
     if expression_type != variable_type:
         location = statement.location
@@ -299,7 +329,7 @@ def _analyze_assignment(
 def _analyze_control_flow_block(
     block: Block,
     scopes: list[dict[str, str]],
-    functions: dict[str, Function],
+    analysis: Analysis,
     return_type: str,
     loop_depth: int,
 ) -> None:
@@ -307,19 +337,19 @@ def _analyze_control_flow_block(
     try:
         for statement in block.statements:
             if isinstance(statement, VariableDeclaration):
-                _analyze_variable_declaration(statement, scopes, functions)
+                _analyze_variable_declaration(statement, scopes, analysis)
                 continue
             if isinstance(statement, AssignmentStatement):
-                _analyze_assignment(statement, scopes, functions)
+                _analyze_assignment(statement, scopes, analysis)
                 continue
             if isinstance(statement, ExpressionStatement):
-                _analyze_expression_statement(statement, scopes, functions)
+                _analyze_expression_statement(statement, scopes, analysis)
                 continue
             if isinstance(statement, BlockStatement):
                 _analyze_control_flow_block(
                     statement.body,
                     scopes,
-                    functions,
+                    analysis,
                     return_type,
                     loop_depth,
                 )
@@ -331,7 +361,7 @@ def _analyze_control_flow_block(
                 _analyze_if_statement(
                     statement,
                     scopes,
-                    functions,
+                    analysis,
                     return_type,
                     loop_depth,
                 )
@@ -340,7 +370,7 @@ def _analyze_control_flow_block(
                 _analyze_while_statement(
                     statement,
                     scopes,
-                    functions,
+                    analysis,
                     return_type,
                     loop_depth,
                 )
@@ -350,7 +380,7 @@ def _analyze_control_flow_block(
                     statement,
                     return_type,
                     scopes,
-                    functions,
+                    analysis,
                 )
                 continue
             raise TypeError(
@@ -363,15 +393,16 @@ def _analyze_control_flow_block(
 def _analyze_if_statement(
     statement: IfStatement,
     scopes: list[dict[str, str]],
-    functions: dict[str, Function],
+    analysis: Analysis,
     return_type: str,
     loop_depth: int,
 ) -> None:
     condition_type = _analyze_expression(
         statement.condition,
         scopes,
-        functions,
+        analysis,
         statement.location,
+        expected_type="bool",
     )
     if condition_type != "bool":
         location = statement.location
@@ -383,7 +414,7 @@ def _analyze_if_statement(
     _analyze_control_flow_block(
         statement.then_body,
         scopes,
-        functions,
+        analysis,
         return_type,
         loop_depth,
     )
@@ -391,7 +422,7 @@ def _analyze_if_statement(
         _analyze_control_flow_block(
             statement.else_body,
             scopes,
-            functions,
+            analysis,
             return_type,
             loop_depth,
         )
@@ -400,15 +431,16 @@ def _analyze_if_statement(
 def _analyze_while_statement(
     statement: WhileStatement,
     scopes: list[dict[str, str]],
-    functions: dict[str, Function],
+    analysis: Analysis,
     return_type: str,
     loop_depth: int,
 ) -> None:
     condition_type = _analyze_expression(
         statement.condition,
         scopes,
-        functions,
+        analysis,
         statement.location,
+        expected_type="bool",
     )
     if condition_type != "bool":
         location = statement.location
@@ -420,7 +452,7 @@ def _analyze_while_statement(
     _analyze_control_flow_block(
         statement.body,
         scopes,
-        functions,
+        analysis,
         return_type,
         loop_depth + 1,
     )
@@ -429,14 +461,27 @@ def _analyze_while_statement(
 def _analyze_expression(
     expression: Expression,
     scopes: list[dict[str, str]],
-    functions: dict[str, Function],
+    analysis: Analysis,
     error_location: SourceLocation,
-) -> str:
+    expected_type: str | None = None,
+) -> str | _ContextualInteger:
     if isinstance(expression, IntegerLiteral):
-        return "i64"
+        if expected_type is None:
+            return _ContextualInteger(
+                expression=expression,
+                error_location=error_location,
+            )
+        return _resolve_contextual_integer(
+            _ContextualInteger(
+                expression=expression,
+                error_location=error_location,
+            ),
+            expected_type if expected_type in _INTEGER_MAXIMUMS else "i64",
+            analysis,
+        )
 
     if isinstance(expression, BooleanLiteral):
-        return "bool"
+        return _record_expression_type(analysis, expression, "bool")
 
     if isinstance(expression, NameExpression):
         variable_type = _lookup_name(expression.name, scopes)
@@ -446,16 +491,16 @@ def _analyze_expression(
                 f"{location.line}:{location.column}: "
                 f"unknown variable {expression.name!r}"
             )
-        return variable_type
+        return _record_expression_type(analysis, expression, variable_type)
 
     if isinstance(expression, CallExpression):
-        if expression.name not in functions:
+        if expression.name not in analysis._functions:
             location = expression.location
             raise SemanticError(
                 f"{location.line}:{location.column}: "
                 f"unknown function {expression.name!r}"
             )
-        function = functions[expression.name]
+        function = analysis._functions[expression.name]
         expected_count = len(function.parameters)
         actual_count = len(expression.arguments)
         if actual_count != expected_count:
@@ -472,8 +517,9 @@ def _analyze_expression(
             argument_type = _analyze_expression(
                 argument,
                 scopes,
-                functions,
+                analysis,
                 expression.location,
+                expected_type=parameter.type_name,
             )
             if argument_type != parameter.type_name:
                 location = expression.location
@@ -483,44 +529,75 @@ def _analyze_expression(
                     f"must have type {parameter.type_name!r}, "
                     f"found {argument_type!r}"
                 )
-        return function.return_type
+        return _record_expression_type(
+            analysis,
+            expression,
+            function.return_type,
+        )
 
     if isinstance(expression, BinaryExpression):
         operator_location = expression.location or error_location
+        integer_types = {"i64", "u64"}
+        operand_expected_type = (
+            expected_type if expected_type in integer_types else None
+        )
         left_type = _analyze_expression(
             expression.left,
             scopes,
-            functions,
+            analysis,
             error_location,
+            expected_type=operand_expected_type,
         )
+        if operand_expected_type is None and left_type in integer_types:
+            operand_expected_type = left_type
         right_type = _analyze_expression(
             expression.right,
             scopes,
-            functions,
+            analysis,
             error_location,
+            expected_type=operand_expected_type,
         )
+        if isinstance(left_type, _ContextualInteger):
+            target_type = (
+                right_type
+                if isinstance(right_type, str) and right_type in integer_types
+                else "i64"
+            )
+            left_type = _resolve_contextual_integer(
+                left_type,
+                target_type,
+                analysis,
+            )
+        if isinstance(right_type, _ContextualInteger):
+            target_type = left_type if left_type in integer_types else "i64"
+            right_type = _resolve_contextual_integer(
+                right_type,
+                target_type,
+                analysis,
+            )
         arithmetic_operators = {
             BinaryOperator.ADD: "+",
             BinaryOperator.SUBTRACT: "-",
             BinaryOperator.MULTIPLY: "*",
         }
         if expression.operator in arithmetic_operators:
-            if left_type != "i64" or right_type != "i64":
+            if left_type not in integer_types or right_type != left_type:
                 operator = arithmetic_operators[expression.operator]
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
-                    f"operator {operator!r} requires 'i64' operands, "
+                    f"operator {operator!r} requires operands "
+                    "of the same integer type, "
                     f"found {left_type!r} and {right_type!r}"
                 )
-            return "i64"
+            return _record_expression_type(analysis, expression, left_type)
         if expression.operator is BinaryOperator.LESS:
-            if left_type != "i64" or right_type != "i64":
+            if left_type not in integer_types or right_type != left_type:
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
-                    "operator '<' requires 'i64' operands, "
+                    "operator '<' requires operands of the same integer type, "
                     f"found {left_type!r} and {right_type!r}"
                 )
-            return "bool"
+            return _record_expression_type(analysis, expression, "bool")
         equality_operators = {
             BinaryOperator.EQUAL: "==",
             BinaryOperator.NOT_EQUAL: "!=",
@@ -534,9 +611,38 @@ def _analyze_expression(
                     "of the same type, "
                     f"found {left_type!r} and {right_type!r}"
                 )
-            return "bool"
+            return _record_expression_type(analysis, expression, "bool")
 
     raise TypeError(f"unsupported expression: {type(expression).__name__}")
+
+
+def _resolve_contextual_integer(
+    contextual: _ContextualInteger,
+    resolved_type: str,
+    analysis: Analysis,
+) -> str:
+    expression = contextual.expression
+    if expression.value > _INTEGER_MAXIMUMS[resolved_type]:
+        location = expression.location or contextual.error_location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"integer literal {expression.value} "
+            f"does not fit in type {resolved_type!r}"
+        )
+    return _record_expression_type(
+        analysis,
+        expression,
+        resolved_type,
+    )
+
+
+def _record_expression_type(
+    analysis: Analysis,
+    expression: Expression,
+    resolved_type: str,
+) -> str:
+    analysis._expression_types[id(expression)] = resolved_type
+    return resolved_type
 
 
 def _lookup_name(

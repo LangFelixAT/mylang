@@ -11,11 +11,12 @@ insignificant. `//` begins a comment that continues through the end of the line.
 
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i64`,
-`bool`, `true`, `false`, `if`, `else`, `while`, `break`, `continue`, and
-`return`.
+`u64`, `bool`, `true`, `false`, `if`, `else`, `while`, `break`, `continue`,
+and `return`.
 
 An integer literal is a nonempty sequence of ASCII decimal digits representing a
-value from `0` through `9223372036854775807`.
+value from `0` through `18446744073709551615` (`2^64 - 1`). Its concrete type
+is determined during semantic analysis.
 
 ## Grammar
 
@@ -23,7 +24,7 @@ value from `0` through `9223372036854775807`.
 program              = function, { function }, EOF;
 function             = type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
-type                 = "i64" | "bool";
+type                 = "i64" | "u64" | "bool";
 parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
 
@@ -59,9 +60,21 @@ are evaluated from left to right.
 
 ## Types and values
 
-`i64` is a 64-bit two's-complement integer type. Arithmetic wraps modulo `2^64`.
-The `<` operator performs a signed comparison. `+`, `-`, and `*` require `i64`
-operands and produce `i64`.
+`i64` is a signed 64-bit two's-complement integer type containing values from
+`-2^63` through `2^63 - 1`. `u64` is an unsigned 64-bit integer type
+containing values from `0` through `2^64 - 1`. Arithmetic on either type wraps
+modulo `2^64`.
+
+An integer literal receives a concrete integer type from its destination or
+integer-expression context. This includes variable declarations, assignments,
+returns, arguments, and an adjacent concrete integer operand. A literal without
+a concrete integer context defaults to `i64`. A literal that does not fit its
+resolved type is an error.
+
+`+`, `-`, and `*` require operands of the same integer type and produce that
+type. The `<` operator also requires operands of the same integer type; it
+performs a signed comparison for `i64` and an unsigned comparison for `u64`.
+Concrete integer values of different types never convert or mix implicitly.
 
 `bool` has the values `true` and `false`, represented as `1` and `0`. There is no
 implicit conversion between `bool` and `i64`.

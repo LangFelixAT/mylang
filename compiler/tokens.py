@@ -11,6 +11,7 @@ class TokenKind(Enum):
 
     RETURN = auto()
     I64 = auto()
+    U64 = auto()
     BOOL = auto()
     TRUE = auto()
     FALSE = auto()

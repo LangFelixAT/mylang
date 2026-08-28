@@ -9,9 +9,10 @@ cycle. A freestanding target, custom bootloader, and kernel will come later.
 
 ## Current status
 
-The compiler supports initialized and mutable `i64` and `bool` local variables,
-lexical block scopes, strict type checking, comparisons, ordinary `if`/`else if`
-and `while` control flow, early returns, `break`, `continue`, and line comments.
+The compiler supports initialized and mutable `i64`, `u64`, and `bool` local
+variables, contextual decimal integer literals, lexical block scopes, strict
+type checking, signed and unsigned comparisons, ordinary `if`/`else if` and
+`while` control flow, early returns, `break`, `continue`, and line comments.
 Programs can define functions with typed register and stack parameters, use
 standalone lexical blocks, and use calls as expressions or statements before
 being translated into textual x86-64 assembly:

@@ -1,0 +1,13 @@
+// u64 arithmetic wraps modulo 2^64 and comparisons are unsigned.
+i64 main() {
+    u64 maximum = 18446744073709551615;
+    u64 wrapped = maximum + 1;
+
+    if (maximum < 1) {
+        return 1;
+    }
+    if (wrapped == 0) {
+        return 42;
+    }
+    return 2;
+}

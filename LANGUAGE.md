@@ -484,6 +484,47 @@ calls on x86-64:
 Malformed or truncated source is reported as a lexer, parser, or semantic error;
 it must not escape as a Python implementation exception or invalid assembly.
 
+## Version 11: unsigned 64-bit integers and contextual literals
+
+Version 11 adds `u64` as the first unsigned machine-integer type:
+
+```text
+u64 increment(u64 value) {
+    return value + 1;
+}
+
+i64 main() {
+    u64 maximum = 18446744073709551615;
+    u64 wrapped = increment(maximum);
+    if (wrapped == 0) {
+        return 42;
+    }
+    return 0;
+}
+```
+
+The `type` production becomes:
+
+```text
+type = "i64" | "u64" | "bool";
+```
+
+Decimal integer literals may contain values through `2^64 - 1`. A literal is a
+compile-time integer until context resolves it to `i64` or `u64`. Destination
+types and adjacent concrete integer operands provide context; otherwise the
+literal defaults to `i64`. Values outside the resolved type's range are errors.
+
+`i64` and `u64` do not implicitly convert. Arithmetic and ordered comparisons
+require operands of the same integer type. Both types wrap modulo `2^64`, while
+`<` uses signed ordering for `i64` and unsigned ordering for `u64`.
+
+Semantic analysis now retains resolved expression types for code generation.
+The backend uses those types to select signed or unsigned machine comparisons
+without repeating the type checker's inference.
+
+Hexadecimal and binary literals, smaller integer widths, bitwise operations,
+shifts, and explicit conversions remain later systems-language milestones.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

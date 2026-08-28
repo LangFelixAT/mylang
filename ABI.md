@@ -6,9 +6,9 @@ foreign-function interface.
 
 ## Values and return results
 
-`i64` and `bool` each occupy one eight-byte machine word. Boolean-producing
-operations normalize their results to `0` or `1`. A function returns its result
-in `rax`.
+`i64`, `u64`, and `bool` each occupy one eight-byte machine word.
+Boolean-producing operations normalize their results to `0` or `1`. A
+function returns its result in `rax`.
 
 ## Arguments
 

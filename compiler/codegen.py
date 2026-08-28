@@ -24,16 +24,20 @@ from compiler.ast import (
     VariableDeclaration,
     WhileStatement,
 )
+from compiler.semantic import Analysis, analyze
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
 
 
-def generate(program: Program) -> str:
+def generate(program: Program, analysis: Analysis | None = None) -> str:
     """Generate Intel-syntax x86-64 assembly for a complete program."""
 
+    if analysis is None:
+        analysis = analyze(program)
     label_ids = count()
     functions = [
-        _generate_function(function, label_ids) for function in program.functions
+        _generate_function(function, label_ids, analysis)
+        for function in program.functions
     ]
     return "\n".join(
         [
@@ -49,6 +53,7 @@ def generate(program: Program) -> str:
 def _generate_function(
     function: Function,
     label_ids: Iterator[int],
+    analysis: Analysis,
 ) -> str:
     statements = function.body.statements
     local_count = _count_variable_declarations(function.body)
@@ -88,7 +93,7 @@ def _generate_function(
     for statement in statements:
         if isinstance(statement, VariableDeclaration):
             instructions.extend(
-                _generate_expression(statement.initializer, local_offsets)
+                _generate_expression(statement.initializer, local_offsets, analysis)
             )
             offset = next(slot_offsets)
             instructions.append(f"mov qword ptr [rbp - {offset}], rax")
@@ -96,12 +101,14 @@ def _generate_function(
             continue
 
         if isinstance(statement, AssignmentStatement):
-            instructions.extend(_generate_assignment(statement, local_offsets))
+            instructions.extend(
+                _generate_assignment(statement, local_offsets, analysis)
+            )
             continue
 
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
-                _generate_expression(statement.expression, local_offsets)
+                _generate_expression(statement.expression, local_offsets, analysis)
             )
             continue
 
@@ -115,6 +122,7 @@ def _generate_function(
                     needs_frame,
                     break_label=None,
                     continue_label=None,
+                    analysis=analysis,
                 )
             )
             continue
@@ -129,6 +137,7 @@ def _generate_function(
                     needs_frame,
                     break_label=None,
                     continue_label=None,
+                    analysis=analysis,
                 )
             )
             continue
@@ -141,12 +150,20 @@ def _generate_function(
                     label_ids,
                     slot_offsets,
                     needs_frame,
+                    analysis,
                 )
             )
             continue
 
         if isinstance(statement, ReturnStatement):
-            instructions.extend(_generate_return(statement, local_offsets, needs_frame))
+            instructions.extend(
+                _generate_return(
+                    statement,
+                    local_offsets,
+                    needs_frame,
+                    analysis,
+                )
+            )
             continue
 
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
@@ -227,13 +244,14 @@ def _expression_contains_call(expression: Expression) -> bool:
 def _generate_assignment(
     statement: AssignmentStatement,
     local_offsets: dict[str, int],
+    analysis: Analysis,
 ) -> list[str]:
     try:
         offset = local_offsets[statement.name]
     except KeyError as error:
         raise TypeError(f"unknown variable: {statement.name}") from error
     return [
-        *_generate_expression(statement.expression, local_offsets),
+        *_generate_expression(statement.expression, local_offsets, analysis),
         f"mov qword ptr [rbp - {offset}], rax",
     ]
 
@@ -242,8 +260,13 @@ def _generate_return(
     statement: ReturnStatement,
     local_offsets: dict[str, int],
     needs_frame: bool,
+    analysis: Analysis,
 ) -> list[str]:
-    instructions = _generate_expression(statement.expression, local_offsets)
+    instructions = _generate_expression(
+        statement.expression,
+        local_offsets,
+        analysis,
+    )
     if needs_frame:
         instructions.extend(
             [
@@ -263,24 +286,27 @@ def _generate_control_flow_block(
     needs_frame: bool,
     break_label: str | None,
     continue_label: str | None,
+    analysis: Analysis,
 ) -> list[str]:
     block_offsets = local_offsets.copy()
     instructions: list[str] = []
     for statement in block.statements:
         if isinstance(statement, VariableDeclaration):
             instructions.extend(
-                _generate_expression(statement.initializer, block_offsets)
+                _generate_expression(statement.initializer, block_offsets, analysis)
             )
             offset = next(slot_offsets)
             instructions.append(f"mov qword ptr [rbp - {offset}], rax")
             block_offsets[statement.name] = offset
             continue
         if isinstance(statement, AssignmentStatement):
-            instructions.extend(_generate_assignment(statement, block_offsets))
+            instructions.extend(
+                _generate_assignment(statement, block_offsets, analysis)
+            )
             continue
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
-                _generate_expression(statement.expression, block_offsets)
+                _generate_expression(statement.expression, block_offsets, analysis)
             )
             continue
         if isinstance(statement, BlockStatement):
@@ -293,6 +319,7 @@ def _generate_control_flow_block(
                     needs_frame,
                     break_label,
                     continue_label,
+                    analysis,
                 )
             )
             continue
@@ -306,6 +333,7 @@ def _generate_control_flow_block(
                     needs_frame,
                     break_label,
                     continue_label,
+                    analysis,
                 )
             )
             continue
@@ -327,11 +355,19 @@ def _generate_control_flow_block(
                     label_ids,
                     slot_offsets,
                     needs_frame,
+                    analysis,
                 )
             )
             continue
         if isinstance(statement, ReturnStatement):
-            instructions.extend(_generate_return(statement, block_offsets, needs_frame))
+            instructions.extend(
+                _generate_return(
+                    statement,
+                    block_offsets,
+                    needs_frame,
+                    analysis,
+                )
+            )
             continue
         raise TypeError(
             f"unsupported control-flow statement: {type(statement).__name__}"
@@ -347,13 +383,14 @@ def _generate_if_statement(
     needs_frame: bool,
     break_label: str | None,
     continue_label: str | None,
+    analysis: Analysis,
 ) -> list[str]:
     label_id = next(label_ids)
     else_label = f".Lelse{label_id}"
     end_label = f".Lend{label_id}"
     false_label = else_label if statement.else_body is not None else end_label
     instructions = [
-        *_generate_expression(statement.condition, local_offsets),
+        *_generate_expression(statement.condition, local_offsets, analysis),
         "cmp rax, 0",
         f"je {false_label}",
         *_generate_control_flow_block(
@@ -364,6 +401,7 @@ def _generate_if_statement(
             needs_frame,
             break_label,
             continue_label,
+            analysis,
         ),
     ]
     if statement.else_body is not None:
@@ -377,6 +415,7 @@ def _generate_if_statement(
                 needs_frame,
                 break_label,
                 continue_label,
+                analysis,
             )
         )
     instructions.append(f"{end_label}:")
@@ -389,13 +428,14 @@ def _generate_while_statement(
     label_ids: Iterator[int],
     slot_offsets: Iterator[int],
     needs_frame: bool,
+    analysis: Analysis,
 ) -> list[str]:
     label_id = next(label_ids)
     while_label = f".Lwhile{label_id}"
     end_label = f".Lend{label_id}"
     return [
         f"{while_label}:",
-        *_generate_expression(statement.condition, local_offsets),
+        *_generate_expression(statement.condition, local_offsets, analysis),
         "cmp rax, 0",
         f"je {end_label}",
         *_generate_control_flow_block(
@@ -406,6 +446,7 @@ def _generate_while_statement(
             needs_frame,
             break_label=end_label,
             continue_label=while_label,
+            analysis=analysis,
         ),
         f"jmp {while_label}",
         f"{end_label}:",
@@ -415,6 +456,7 @@ def _generate_while_statement(
 def _generate_expression(
     expression: Expression,
     local_offsets: dict[str, int],
+    analysis: Analysis,
     stack_depth: int = 0,
 ) -> list[str]:
     if isinstance(expression, IntegerLiteral):
@@ -437,6 +479,7 @@ def _generate_expression(
                 _generate_expression(
                     argument,
                     local_offsets,
+                    analysis,
                     stack_depth + index,
                 )
             )
@@ -481,9 +524,19 @@ def _generate_expression(
         and expression.operator is BinaryOperator.ADD
     ):
         return [
-            *_generate_expression(expression.left, local_offsets, stack_depth),
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
             "push rax",
-            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                stack_depth + 1,
+            ),
             "pop rcx",
             "add rax, rcx",
         ]
@@ -493,9 +546,19 @@ def _generate_expression(
         and expression.operator is BinaryOperator.SUBTRACT
     ):
         return [
-            *_generate_expression(expression.left, local_offsets, stack_depth),
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
             "push rax",
-            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                stack_depth + 1,
+            ),
             "pop rcx",
             "sub rcx, rax",
             "mov rax, rcx",
@@ -506,9 +569,19 @@ def _generate_expression(
         and expression.operator is BinaryOperator.MULTIPLY
     ):
         return [
-            *_generate_expression(expression.left, local_offsets, stack_depth),
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
             "push rax",
-            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                stack_depth + 1,
+            ),
             "pop rcx",
             "imul rax, rcx",
         ]
@@ -518,12 +591,22 @@ def _generate_expression(
         and expression.operator is BinaryOperator.LESS
     ):
         return [
-            *_generate_expression(expression.left, local_offsets, stack_depth),
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
             "push rax",
-            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                stack_depth + 1,
+            ),
             "pop rcx",
             "cmp rcx, rax",
-            "setl al",
+            "setb al" if analysis.type_of(expression.left) == "u64" else "setl al",
             "movzx rax, al",
         ]
 
@@ -532,9 +615,19 @@ def _generate_expression(
         and expression.operator is BinaryOperator.EQUAL
     ):
         return [
-            *_generate_expression(expression.left, local_offsets, stack_depth),
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
             "push rax",
-            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                stack_depth + 1,
+            ),
             "pop rcx",
             "cmp rcx, rax",
             "sete al",
@@ -546,9 +639,19 @@ def _generate_expression(
         and expression.operator is BinaryOperator.NOT_EQUAL
     ):
         return [
-            *_generate_expression(expression.left, local_offsets, stack_depth),
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
             "push rax",
-            *_generate_expression(expression.right, local_offsets, stack_depth + 1),
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                stack_depth + 1,
+            ),
             "pop rcx",
             "cmp rcx, rax",
             "setne al",

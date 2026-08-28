@@ -53,12 +53,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         program = parse(tokenize(source))
-        analyze(program)
+        analysis = analyze(program)
     except (LexerError, ParserError, SemanticError) as error:
         print(f"{arguments.source}:{error}", file=sys.stderr)
         return 1
 
-    assembly = generate(program)
+    assembly = generate(program, analysis)
     arguments.output.write_text(assembly, encoding="utf-8")
 
     return 0
