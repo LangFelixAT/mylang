@@ -80,5 +80,7 @@ examples/   MyLang example programs
 tests/      Compiler and language tests
 ```
 
-See [LANGUAGE.md](LANGUAGE.md) for the implemented language and
-[ROADMAP.md](ROADMAP.md) for the planned milestones.
+See [SPEC.md](SPEC.md) for the current language, [ABI.md](ABI.md) for x86-64
+calling details, [DESIGN.md](DESIGN.md) for deliberate constraints,
+[LANGUAGE.md](LANGUAGE.md) for the development history, and
+[ROADMAP.md](ROADMAP.md) for planned milestones.

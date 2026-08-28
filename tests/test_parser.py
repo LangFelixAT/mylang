@@ -579,6 +579,24 @@ def test_reports_a_missing_closing_brace_at_end_of_file() -> None:
     assert str(error.value) == "1:24: expected '}', found end of file"
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("i64 main()", "1:11: expected '{', found end of file"),
+        ("i64 main(i64 value", "1:19: expected ')', found end of file"),
+        ("i64 () { return 0; }", "1:5: expected identifier, found '('"),
+    ],
+)
+def test_uses_source_spellings_in_expected_token_errors(
+    source: str,
+    expected: str,
+) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert str(error.value) == expected
+
+
 def test_parses_a_standalone_block_statement() -> None:
     program = parse(
         tokenize(

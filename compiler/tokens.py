@@ -7,7 +7,7 @@ from enum import Enum, auto
 
 
 class TokenKind(Enum):
-    """Kinds of tokens recognized by the version-zero language."""
+    """Kinds of tokens recognized by MyLang."""
 
     RETURN = auto()
     I64 = auto()

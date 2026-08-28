@@ -486,6 +486,7 @@ def _analyze_expression(
         return function.return_type
 
     if isinstance(expression, BinaryExpression):
+        operator_location = expression.location or error_location
         left_type = _analyze_expression(
             expression.left,
             scopes,
@@ -507,7 +508,7 @@ def _analyze_expression(
             if left_type != "i64" or right_type != "i64":
                 operator = arithmetic_operators[expression.operator]
                 raise SemanticError(
-                    f"{error_location.line}:{error_location.column}: "
+                    f"{operator_location.line}:{operator_location.column}: "
                     f"operator {operator!r} requires 'i64' operands, "
                     f"found {left_type!r} and {right_type!r}"
                 )
@@ -515,7 +516,7 @@ def _analyze_expression(
         if expression.operator is BinaryOperator.LESS:
             if left_type != "i64" or right_type != "i64":
                 raise SemanticError(
-                    f"{error_location.line}:{error_location.column}: "
+                    f"{operator_location.line}:{operator_location.column}: "
                     "operator '<' requires 'i64' operands, "
                     f"found {left_type!r} and {right_type!r}"
                 )
@@ -528,7 +529,7 @@ def _analyze_expression(
             if left_type != right_type:
                 operator = equality_operators[expression.operator]
                 raise SemanticError(
-                    f"{error_location.line}:{error_location.column}: "
+                    f"{operator_location.line}:{operator_location.column}: "
                     f"operator {operator!r} requires operands "
                     "of the same type, "
                     f"found {left_type!r} and {right_type!r}"

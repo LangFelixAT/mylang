@@ -45,7 +45,7 @@ class LexerError(ValueError):
 
 
 def tokenize(source: str) -> list[Token]:
-    """Tokenize version-zero MyLang source code."""
+    """Tokenize MyLang source code."""
     tokens: list[Token] = []
     index = 0
     line = 1

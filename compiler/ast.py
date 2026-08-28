@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TypeAlias
 
@@ -52,6 +52,7 @@ class BinaryExpression:
     left: Expression
     operator: BinaryOperator
     right: Expression
+    location: SourceLocation | None = field(default=None, compare=False)
 
 
 Expression: TypeAlias = (

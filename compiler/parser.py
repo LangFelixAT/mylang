@@ -29,10 +29,32 @@ from compiler.ast import (
 from compiler.tokens import Token, TokenKind
 
 _TOKEN_NAMES = {
-    TokenKind.EOF: "end of file",
-    TokenKind.EQUAL: "'='",
+    TokenKind.RETURN: "'return'",
+    TokenKind.I64: "'i64'",
+    TokenKind.BOOL: "'bool'",
+    TokenKind.TRUE: "'true'",
+    TokenKind.FALSE: "'false'",
+    TokenKind.IF: "'if'",
+    TokenKind.ELSE: "'else'",
+    TokenKind.WHILE: "'while'",
+    TokenKind.BREAK: "'break'",
+    TokenKind.CONTINUE: "'continue'",
+    TokenKind.IDENTIFIER: "identifier",
+    TokenKind.INTEGER: "integer",
+    TokenKind.LEFT_PAREN: "'('",
+    TokenKind.RIGHT_PAREN: "')'",
+    TokenKind.LEFT_BRACE: "'{'",
     TokenKind.RIGHT_BRACE: "'}'",
+    TokenKind.PLUS: "'+'",
+    TokenKind.MINUS: "'-'",
+    TokenKind.STAR: "'*'",
+    TokenKind.EQUAL: "'='",
+    TokenKind.EQUAL_EQUAL: "'=='",
+    TokenKind.BANG_EQUAL: "'!='",
+    TokenKind.LESS: "'<'",
+    TokenKind.COMMA: "','",
     TokenKind.SEMICOLON: "';'",
+    TokenKind.EOF: "end of file",
 }
 
 
@@ -219,15 +241,20 @@ class _Parser:
         expression = self._parse_comparison()
 
         while self._check(TokenKind.EQUAL_EQUAL) or self._check(TokenKind.BANG_EQUAL):
+            operator_token = self._advance()
             operator = (
                 BinaryOperator.EQUAL
-                if self._advance().kind is TokenKind.EQUAL_EQUAL
+                if operator_token.kind is TokenKind.EQUAL_EQUAL
                 else BinaryOperator.NOT_EQUAL
             )
             expression = BinaryExpression(
                 left=expression,
                 operator=operator,
                 right=self._parse_comparison(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
             )
 
         return expression
@@ -236,11 +263,15 @@ class _Parser:
         expression = self._parse_additive()
 
         while self._check(TokenKind.LESS):
-            self._advance()
+            operator_token = self._advance()
             expression = BinaryExpression(
                 left=expression,
                 operator=BinaryOperator.LESS,
                 right=self._parse_additive(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
             )
 
         return expression
@@ -259,6 +290,10 @@ class _Parser:
                 left=expression,
                 operator=operator,
                 right=self._parse_term(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
             )
 
         return expression
@@ -267,11 +302,15 @@ class _Parser:
         expression = self._parse_primary()
 
         while self._check(TokenKind.STAR):
-            self._advance()
+            operator_token = self._advance()
             expression = BinaryExpression(
                 left=expression,
                 operator=BinaryOperator.MULTIPLY,
                 right=self._parse_primary(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
             )
 
         return expression
@@ -342,6 +381,6 @@ class _Parser:
 
 
 def parse(tokens: list[Token]) -> Program:
-    """Parse a complete version-zero MyLang program."""
+    """Parse a complete MyLang program."""
 
     return _Parser(tokens).parse_program()

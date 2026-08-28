@@ -1,7 +1,9 @@
 # MyLang language notes
 
-This document records decisions about the language. It should describe behavior
-that the compiler actually implements, not an imagined finished language.
+This document records how the language evolved. The consolidated current
+language is specified in [SPEC.md](SPEC.md); calling details are in
+[ABI.md](ABI.md), and deliberate restrictions are recorded in
+[DESIGN.md](DESIGN.md).
 
 ## Goals
 

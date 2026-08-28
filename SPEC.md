@@ -1,0 +1,129 @@
+# MyLang language specification
+
+This document describes the language implemented by the current compiler.
+Historical development notes live in [LANGUAGE.md](LANGUAGE.md), while machine-
+level calling details live in [ABI.md](ABI.md).
+
+## Source text and tokens
+
+Source files are UTF-8 text. Whitespace separates tokens but is otherwise
+insignificant. `//` begins a comment that continues through the end of the line.
+
+Identifiers begin with `_` or an alphabetic Unicode character. Later characters
+may also be Unicode alphanumeric characters. The reserved words are `i64`,
+`bool`, `true`, `false`, `if`, `else`, `while`, `break`, `continue`, and
+`return`.
+
+An integer literal is a nonempty sequence of ASCII decimal digits representing a
+value from `0` through `9223372036854775807`.
+
+## Grammar
+
+```text
+program              = function, { function }, EOF;
+function             = type, IDENTIFIER, "(",
+                       [ parameter_list ], ")", block;
+type                 = "i64" | "bool";
+parameter_list       = parameter, { ",", parameter };
+parameter            = type, IDENTIFIER;
+
+block                = "{", { statement }, "}";
+statement            = variable_declaration | assignment_statement
+                     | call_statement | block | if_statement
+                     | while_statement | return_statement
+                     | break_statement | continue_statement;
+variable_declaration = type, IDENTIFIER, "=", expression, ";";
+assignment_statement = IDENTIFIER, "=", expression, ";";
+call_statement       = call_expression, ";";
+if_statement         = "if", "(", expression, ")", block,
+                       [ "else", (if_statement | block) ];
+while_statement      = "while", "(", expression, ")", block;
+return_statement     = "return", expression, ";";
+break_statement      = "break", ";";
+continue_statement   = "continue", ";";
+
+expression           = equality;
+equality             = comparison, { ("==" | "!="), comparison };
+comparison           = additive, { "<", additive };
+additive             = term, { ("+" | "-"), term };
+term                 = primary, { "*", primary };
+primary              = INTEGER | "true" | "false" | IDENTIFIER
+                     | call_expression | "(", expression, ")";
+call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
+argument_list        = expression, { ",", expression };
+```
+
+Binary operators associate from left to right. Precedence from tightest to
+loosest is `*`, `+`/`-`, `<`, then `==`/`!=`. Operand and argument expressions
+are evaluated from left to right.
+
+## Types and values
+
+`i64` is a 64-bit two's-complement integer type. Arithmetic wraps modulo `2^64`.
+The `<` operator performs a signed comparison. `+`, `-`, and `*` require `i64`
+operands and produce `i64`.
+
+`bool` has the values `true` and `false`, represented as `1` and `0`. There is no
+implicit conversion between `bool` and `i64`.
+
+`==` and `!=` require operands of the same type and produce `bool`. Variable
+initializers, assignments, arguments, and returned values must match their
+destination type exactly.
+
+## Variables and scopes
+
+Every variable declaration has an initializer. The initializer is evaluated
+before the new name becomes visible. Parameters and variables are mutable.
+
+A function body owns the scope containing its parameters and outermost local
+variables. Every standalone block and every `if`, `else`, and `while` body creates
+a child lexical scope. A declaration may shadow a name from an outer scope, but
+duplicate names in the same scope are errors. Names cease to be visible when
+their scope ends.
+
+Statements execute from top to bottom until control flow transfers elsewhere.
+
+## Control flow
+
+`if` and `while` conditions must have type `bool`. `break` exits the nearest
+enclosing loop. `continue` begins the nearest enclosing loop's next condition
+check. Both are errors outside a loop.
+
+`return` immediately exits the current function. Its expression must have the
+function's declared return type.
+
+Execution must not be able to reach a function's closing brace. A function is
+therefore valid when every reachable path returns or when a reachable path runs
+forever. Literal `true` and `false` conditions are considered during this check;
+other conditions are treated conservatively as potentially true or false. A
+reachable `break` can make an otherwise infinite loop reach the following
+statement.
+
+Unreachable source is still parsed and checked for name and type errors.
+
+## Functions and programs
+
+Function names are unique and cannot be overloaded. Calls may refer to functions
+defined later in the same program, and recursion is permitted. A call supplies
+exactly one correctly typed argument per parameter. Calls are expressions; a call
+may also be used as a statement when its result is intentionally ignored. Other
+expressions cannot be statements.
+
+A hosted program defines exactly one parameterless function named `main` with
+return type `i64`:
+
+```text
+i64 main() {
+    return 42;
+}
+```
+
+Its result becomes the hosted process exit status. The current command-line
+compiler accepts one source file containing the complete program.
+
+## Diagnostics
+
+Invalid input is rejected by the lexer, parser, or semantic analyzer before
+assembly is emitted. Diagnostics use one-based `line:column` locations. Syntax
+errors name tokens using their source spelling, and operator type errors point to
+the responsible operator.

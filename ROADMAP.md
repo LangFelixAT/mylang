@@ -27,6 +27,8 @@ Each milestone should end with an executable example and automated tests.
 - Control-flow completion analysis and non-returning functions. (complete)
 - Standalone lexical blocks. (complete)
 - Stack-passed function arguments. (complete)
+- Consistent diagnostics and operator source locations. (complete)
+- Consolidated language, ABI, and design documentation. (complete)
 
 ## 2. Systems-language core
 

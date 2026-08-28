@@ -121,7 +121,7 @@ def test_arithmetic_requires_integer_operands() -> None:
         analyze(program)
 
     assert str(error.value) == (
-        "2:9: operator '+' requires 'i64' operands, found 'bool' and 'i64'"
+        "2:23: operator '+' requires 'i64' operands, found 'bool' and 'i64'"
     )
 
 
@@ -140,7 +140,7 @@ def test_less_than_requires_integer_operands() -> None:
         analyze(program)
 
     assert str(error.value) == (
-        "2:10: operator '<' requires 'i64' operands, found 'bool' and 'bool'"
+        "2:24: operator '<' requires 'i64' operands, found 'bool' and 'bool'"
     )
 
 
@@ -159,7 +159,7 @@ def test_equality_requires_operands_of_the_same_type() -> None:
         analyze(program)
 
     assert str(error.value) == (
-        "2:10: operator '==' requires operands of the same type, found 'i64' and 'bool'"
+        "2:21: operator '==' requires operands of the same type, found 'i64' and 'bool'"
     )
 
 
@@ -178,7 +178,7 @@ def test_inequality_requires_operands_of_the_same_type() -> None:
         analyze(program)
 
     assert str(error.value) == (
-        "2:10: operator '!=' requires operands of the same type, found 'bool' and 'i64'"
+        "2:25: operator '!=' requires operands of the same type, found 'bool' and 'i64'"
     )
 
 
