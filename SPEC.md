@@ -52,7 +52,8 @@ bitwise_or           = bitwise_xor, { "|", bitwise_xor };
 bitwise_xor          = bitwise_and, { "^", bitwise_and };
 bitwise_and          = equality, { "&", equality };
 equality             = comparison, { ("==" | "!="), comparison };
-comparison           = additive, { "<", additive };
+comparison           = shift, { "<", shift };
+shift                = additive, { ("<<" | ">>"), additive };
 additive             = term, { ("+" | "-"), term };
 term                 = unary, { "*", unary };
 unary                = "~", unary | primary;
@@ -62,10 +63,10 @@ call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
 argument_list        = expression, { ",", expression };
 ```
 
-Binary operators associate from left to right. Operator precedence from tightest to
-loosest is `~`, `*`, `+`/`-`, `<`, `==`/`!=`, `&`, `^`, then `|`. The unary
-`~` operator associates from right to left. Operand and argument expressions are
-evaluated from left to right.
+Binary operators associate from left to right. Operator precedence from
+tightest to loosest is `~`, `*`, `+`/`-`, `<<`/`>>`, `<`, `==`/`!=`, `&`,
+`^`, then `|`. The unary `~` operator associates from right to left. Operand
+and argument expressions are evaluated from left to right.
 
 ## Types and values
 
@@ -89,6 +90,16 @@ Concrete integer values of different types never convert or mix implicitly.
 type. They operate independently on each of the 64 representation bits. Unary
 `~` requires an integer operand, flips all 64 bits, and preserves its operand's
 type. These operators accept both `i64` and `u64` but not `bool`.
+
+`<<` and `>>` require an `i64` or `u64` left operand and a `u64` shift count.
+The result has the left operand's type. Left shift discards high bits and inserts
+zero low bits. Right shift inserts zero high bits for `u64` and copies the sign
+bit for `i64`.
+
+For a count of 64 or greater, left shift and unsigned right shift produce zero.
+Signed right shift produces zero for a nonnegative value and `-1` for a negative
+value. This behavior is part of the language and does not inherit x86-64's
+modulo-64 count masking.
 
 `bool` has the values `true` and `false`, represented as `1` and `0`. There is no
 implicit conversion between `bool` and an integer type.

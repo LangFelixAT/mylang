@@ -35,6 +35,8 @@ class TokenKind(Enum):
     EQUAL_EQUAL = auto()
     BANG_EQUAL = auto()
     LESS = auto()
+    LEFT_SHIFT = auto()
+    RIGHT_SHIFT = auto()
     AMPERSAND = auto()
     PIPE = auto()
     CARET = auto()

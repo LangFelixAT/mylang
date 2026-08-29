@@ -376,6 +376,31 @@ def test_parses_bitwise_precedence_and_complement() -> None:
     )
 
 
+def test_parses_shift_precedence_and_left_associativity() -> None:
+    source = "i64 main() { return 1 < 16 >> 1 << 2 + 3; }"
+
+    return_statement = parse(tokenize(source)).functions[0].body.statements[-1]
+    assert isinstance(return_statement, ReturnStatement)
+
+    assert return_statement.expression == BinaryExpression(
+        left=IntegerLiteral(value=1),
+        operator=BinaryOperator.LESS,
+        right=BinaryExpression(
+            left=BinaryExpression(
+                left=IntegerLiteral(value=16),
+                operator=BinaryOperator.SHIFT_RIGHT,
+                right=IntegerLiteral(value=1),
+            ),
+            operator=BinaryOperator.SHIFT_LEFT,
+            right=BinaryExpression(
+                left=IntegerLiteral(value=2),
+                operator=BinaryOperator.ADD,
+                right=IntegerLiteral(value=3),
+            ),
+        ),
+    )
+
+
 def test_parentheses_override_operator_precedence() -> None:
     source = "i64 main() { return (1 + 2) * 3; }"
 
@@ -665,6 +690,10 @@ def test_reports_a_truncated_parameter_list_as_a_missing_type() -> None:
         (
             "i64 main() { return ~",
             "1:22: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return 1 <<",
+            "1:25: expected expression, found end of file",
         ),
         (
             """i64 main() {

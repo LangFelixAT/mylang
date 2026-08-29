@@ -1,0 +1,62 @@
+u64 shift_left(u64 value, u64 count) {
+    return value << count;
+}
+
+u64 shift_right_unsigned(u64 value, u64 count) {
+    return value >> count;
+}
+
+i64 shift_right_signed(i64 value, u64 count) {
+    return value >> count;
+}
+
+u64 precedence() {
+    return 1 << 2 + 1;
+}
+
+u64 left_associative() {
+    return 64 >> 2 >> 1;
+}
+
+i64 main() {
+    if (shift_left(21, 1) != 42) {
+        return 1;
+    }
+    if (shift_right_unsigned(84, 1) != 42) {
+        return 2;
+    }
+    if (shift_right_signed(84, 1) != 42) {
+        return 3;
+    }
+    if (shift_right_signed(~7, 1) != ~3) {
+        return 4;
+    }
+    if (shift_left(1, 64) != 0) {
+        return 5;
+    }
+    if (shift_left(1, 65) != 0) {
+        return 6;
+    }
+    if (shift_right_unsigned(~0, 64) != 0) {
+        return 7;
+    }
+    if (shift_right_unsigned(~0, 65) != 0) {
+        return 8;
+    }
+    if (shift_right_signed(42, 64) != 0) {
+        return 9;
+    }
+    if (shift_right_signed(~7, 64) != ~0) {
+        return 10;
+    }
+    if (shift_right_signed(~7, 18446744073709551615) != ~0) {
+        return 11;
+    }
+    if (precedence() != 8) {
+        return 12;
+    }
+    if (left_associative() != 8) {
+        return 13;
+    }
+    return 42;
+}

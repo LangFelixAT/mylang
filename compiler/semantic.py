@@ -565,6 +565,51 @@ def _analyze_expression(
                 )
             return _record_expression_type(analysis, expression, operand_type)
 
+    if isinstance(expression, BinaryExpression) and expression.operator in {
+        BinaryOperator.SHIFT_LEFT,
+        BinaryOperator.SHIFT_RIGHT,
+    }:
+        operator_location = expression.location or error_location
+        integer_types = {"i64", "u64"}
+        left_expected_type = expected_type if expected_type in integer_types else None
+        left_type = _analyze_expression(
+            expression.left,
+            scopes,
+            analysis,
+            error_location,
+            expected_type=left_expected_type,
+        )
+        if isinstance(left_type, _ContextualInteger):
+            left_type = _resolve_contextual_integer(
+                left_type,
+                left_expected_type or "i64",
+                analysis,
+            )
+        right_type = _analyze_expression(
+            expression.right,
+            scopes,
+            analysis,
+            error_location,
+            expected_type="u64",
+        )
+        if isinstance(right_type, _ContextualInteger):
+            right_type = _resolve_contextual_integer(
+                right_type,
+                "u64",
+                analysis,
+            )
+        if left_type not in integer_types or right_type != "u64":
+            operator = (
+                "<<" if expression.operator is BinaryOperator.SHIFT_LEFT else ">>"
+            )
+            raise SemanticError(
+                f"{operator_location.line}:{operator_location.column}: "
+                f"operator {operator!r} requires an integer left operand "
+                "and a 'u64' shift count, "
+                f"found {left_type!r} and {right_type!r}"
+            )
+        return _record_expression_type(analysis, expression, left_type)
+
     if isinstance(expression, BinaryExpression):
         operator_location = expression.location or error_location
         integer_types = {"i64", "u64"}

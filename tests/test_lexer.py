@@ -104,6 +104,17 @@ def test_tokenizes_bitwise_operators() -> None:
     ]
 
 
+def test_tokenizes_shift_operators_without_changing_single_angle_brackets() -> None:
+    tokens = tokenize("< << >>")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.LESS,
+        TokenKind.LEFT_SHIFT,
+        TokenKind.RIGHT_SHIFT,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_u64_as_a_type_keyword() -> None:
     tokens = tokenize("u64 value = 42;")
 

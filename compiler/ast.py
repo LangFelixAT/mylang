@@ -13,6 +13,8 @@ class BinaryOperator(Enum):
     ADD = auto()
     SUBTRACT = auto()
     MULTIPLY = auto()
+    SHIFT_LEFT = auto()
+    SHIFT_RIGHT = auto()
     LESS = auto()
     EQUAL = auto()
     NOT_EQUAL = auto()

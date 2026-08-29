@@ -55,6 +55,8 @@ _TOKEN_NAMES = {
     TokenKind.EQUAL_EQUAL: "'=='",
     TokenKind.BANG_EQUAL: "'!='",
     TokenKind.LESS: "'<'",
+    TokenKind.LEFT_SHIFT: "'<<'",
+    TokenKind.RIGHT_SHIFT: "'>>'",
     TokenKind.AMPERSAND: "'&'",
     TokenKind.PIPE: "'|'",
     TokenKind.CARET: "'^'",
@@ -335,13 +337,35 @@ class _Parser:
         return expression
 
     def _parse_comparison(self) -> Expression:
-        expression = self._parse_additive()
+        expression = self._parse_shift()
 
         while self._check(TokenKind.LESS):
             operator_token = self._advance()
             expression = BinaryExpression(
                 left=expression,
                 operator=BinaryOperator.LESS,
+                right=self._parse_shift(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
+            )
+
+        return expression
+
+    def _parse_shift(self) -> Expression:
+        expression = self._parse_additive()
+
+        while self._check(TokenKind.LEFT_SHIFT) or self._check(TokenKind.RIGHT_SHIFT):
+            operator_token = self._advance()
+            operator = (
+                BinaryOperator.SHIFT_LEFT
+                if operator_token.kind is TokenKind.LEFT_SHIFT
+                else BinaryOperator.SHIFT_RIGHT
+            )
+            expression = BinaryExpression(
+                left=expression,
+                operator=operator,
                 right=self._parse_additive(),
                 location=SourceLocation(
                     line=operator_token.line,

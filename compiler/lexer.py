@@ -27,6 +27,8 @@ _KEYWORDS = {
 _DOUBLE_CHARACTER_TOKENS = {
     "==": TokenKind.EQUAL_EQUAL,
     "!=": TokenKind.BANG_EQUAL,
+    "<<": TokenKind.LEFT_SHIFT,
+    ">>": TokenKind.RIGHT_SHIFT,
 }
 
 _SINGLE_CHARACTER_TOKENS = {

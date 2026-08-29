@@ -224,6 +224,68 @@ def test_bitwise_complement_requires_an_integer_operand() -> None:
     )
 
 
+def test_shifts_preserve_the_left_integer_type_and_use_u64_counts() -> None:
+    program = parse(
+        tokenize(
+            """i64 shift_signed(i64 value, u64 count) {
+    return value >> count;
+}
+
+u64 shift_unsigned(u64 value) {
+    return value << 3;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_shift_count_must_be_u64() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 1;
+    i64 count = 1;
+    return value << count;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "4:18: operator '<<' requires an integer left operand "
+        "and a 'u64' shift count, found 'i64' and 'i64'"
+    )
+
+
+def test_shift_left_operand_must_be_an_integer() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool value = true;
+    return value >> 1;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "3:18: operator '>>' requires an integer left operand "
+        "and a 'u64' shift count, found 'bool' and 'u64'"
+    )
+
+
 def test_less_than_requires_integer_operands() -> None:
     program = parse(
         tokenize(

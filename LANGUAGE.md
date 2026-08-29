@@ -576,6 +576,42 @@ exercises the complete feature and returns 42 as native code.
 Shift operators remain the unfinished part of the bit-manipulation milestone.
 Their out-of-range count behavior must be decided before implementation.
 
+## Version 14: defined shift operations
+
+Version 14 adds left shift `<<` and right shift `>>`:
+
+```text
+u64 page_size = 1 << 12;
+u64 byte = value >> 8;
+i64 sign = signed_value >> 63;
+```
+
+The left operand may be `i64` or `u64` and determines the result type. The shift
+count is always `u64`; a literal count receives that type from the operator.
+This asymmetric rule prevents negative counts and avoids C's integer promotions.
+
+Left shift inserts zero low bits. Right shift inserts zero high bits for `u64`
+and copies the sign bit for `i64`. Counts from zero through 63 match the
+corresponding x86-64 operations.
+
+Counts of 64 or greater have language-defined behavior rather than x86-64's
+masked-count behavior:
+
+- left shift produces zero;
+- unsigned right shift produces zero;
+- signed right shift produces zero for a nonnegative value and `-1` for a
+  negative value.
+
+Shift operators associate from left to right and bind less tightly than `+` and
+`-` but more tightly than `<`. Expressions continue to evaluate from left to
+right.
+
+The backend uses `shl`, `shr`, or `sar` and conditionally substitutes the
+language-defined oversized result. The file-backed
+`examples/shift_operations.my` acceptance program covers ordinary counts,
+counts of 64 and 65, the maximum `u64` count, signed behavior, and precedence
+before returning 42 as native code.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

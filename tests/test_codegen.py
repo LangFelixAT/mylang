@@ -50,6 +50,37 @@ i64 main() {
     assert "not rax" in assembly
 
 
+def test_generates_guarded_x86_64_shift_instructions() -> None:
+    program = parse(
+        tokenize(
+            """u64 left(u64 value, u64 count) {
+    return value << count;
+}
+
+u64 logical_right(u64 value, u64 count) {
+    return value >> count;
+}
+
+i64 arithmetic_right(i64 value, u64 count) {
+    return value >> count;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "shl rax, cl" in assembly
+    assert "shr rax, cl" in assembly
+    assert "sar rax, cl" in assembly
+    assert assembly.count("cmp rcx, 64") == 3
+    assert assembly.count("cmovae rax, rdx") == 3
+
+
 def test_generates_multiple_functions_and_a_zero_argument_call() -> None:
     program = parse(
         tokenize(
@@ -1153,6 +1184,43 @@ def test_generated_bitwise_operations_return_expected_result(
     assert clang is not None, "Clang must be installed to run this integration test"
 
     source = (PROJECT_ROOT / "examples" / "bitwise_operations.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_shift_operations_return_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "shift_operations.my").read_text(
         encoding="utf-8"
     )
     program = parse(tokenize(source))

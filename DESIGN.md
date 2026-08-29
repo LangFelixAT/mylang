@@ -72,10 +72,13 @@ operations may be added as explicitly named alternatives.
 
 Bitwise operations operate on fixed-width integer values without implicit
 signed/unsigned conversion. They require matching integer types and preserve
-that type. Shifts will follow the same conversion rule, while signedness will
-determine right-shift behavior. The behavior of an out-of-range shift count must
-be chosen and documented before shifts are implemented; it will not be inherited
-accidentally from either C or the current CPU.
+that type.
+
+Shifts use an unsigned count rather than treating their operands symmetrically.
+Left shift and unsigned right shift produce zero when the count reaches the
+operand width. Signed right shift fills with the original sign bit, producing
+zero or -1 for an oversized count. A backend must reproduce these rules even
+when its target CPU masks shift counts, as x86-64 does.
 
 ### Conversions state their intent
 
@@ -135,7 +138,6 @@ implementation milestone:
 
 - the exact syntax and failure behavior of numeric, truncating, bitwise, and
   pointer conversions;
-- the result of a runtime shift whose count is at least the operand width;
 - raw-pointer syntax, null representation, pointer arithmetic, and alignment
   requirements;
 - the syntax and default layout policy for structs, packed data, and foreign

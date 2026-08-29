@@ -537,6 +537,52 @@ def _generate_expression(
             "not rax",
         ]
 
+    if isinstance(expression, BinaryExpression) and expression.operator in {
+        BinaryOperator.SHIFT_LEFT,
+        BinaryOperator.SHIFT_RIGHT,
+    }:
+        instructions = [
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
+            "push rax",
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                stack_depth + 1,
+            ),
+            "mov rcx, rax",
+            "pop rax",
+        ]
+        if expression.operator is BinaryOperator.SHIFT_LEFT:
+            return [
+                *instructions,
+                "shl rax, cl",
+                "xor rdx, rdx",
+                "cmp rcx, 64",
+                "cmovae rax, rdx",
+            ]
+        if analysis.type_of(expression.left) == "u64":
+            return [
+                *instructions,
+                "shr rax, cl",
+                "xor rdx, rdx",
+                "cmp rcx, 64",
+                "cmovae rax, rdx",
+            ]
+        return [
+            *instructions,
+            "mov rdx, rax",
+            "sar rdx, 63",
+            "sar rax, cl",
+            "cmp rcx, 64",
+            "cmovae rax, rdx",
+        ]
+
     bitwise_instructions = {
         BinaryOperator.BITWISE_AND: "and",
         BinaryOperator.BITWISE_XOR: "xor",
