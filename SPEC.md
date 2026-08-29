@@ -11,8 +11,9 @@ insignificant. `//` begins a comment that continues through the end of the line.
 
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
-`i64`, `u64`, `bool`, `true`, `false`, `if`, `else`, `while`, `break`,
-`continue`, `return`, `bitcast`, `widen`, and `truncate`.
+`i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
+`else`, `while`, `break`, `continue`, `return`, `bitcast`, `widen`, and
+`truncate`.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -28,7 +29,8 @@ diagnostics, while its concrete type is determined during semantic analysis.
 program              = function, { function }, EOF;
 function             = type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
-type                 = "i8" | "u8" | "i64" | "u64" | "bool";
+type                 = "i8" | "u8" | "i16" | "u16"
+                     | "i32" | "u32" | "i64" | "u64" | "bool";
 parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
 
@@ -73,10 +75,9 @@ and argument expressions are evaluated from left to right.
 
 ## Types and values
 
-`i8` and `i64` are signed two's-complement integer types containing values
-from `-2^7` through `2^7 - 1` and from `-2^63` through `2^63 - 1`,
-respectively. `u8` and `u64` are unsigned integer types containing values from
-`0` through `2^8 - 1` and from `0` through `2^64 - 1`, respectively.
+For each `N` in 8, 16, 32, and 64, `iN` is a signed two's-complement integer
+type containing values from `-2^(N-1)` through `2^(N-1) - 1`, while `uN` is
+an unsigned integer type containing values from `0` through `2^N - 1`.
 Arithmetic wraps modulo `2^N`, where `N` is the concrete type's width.
 
 An integer literal receives a concrete integer type from its destination or
@@ -87,15 +88,13 @@ resolved type is an error.
 
 `+`, `-`, and `*` require operands of the same integer type and produce that
 type. The `<` operator also requires operands of the same integer type; it
-performs a signed comparison for `i8` and `i64`, and an unsigned comparison
-for `u8` and `u64`.
+performs a signed comparison for `iN` and an unsigned comparison for `uN`.
 Concrete integer values of different types never convert or mix implicitly.
 
 `&`, `^`, and `|` require operands of the same integer type and produce that
 type. They operate independently on every representation bit. Unary `~`
 requires an integer operand, flips every bit within that operand's width, and
-preserves its type. These operators accept all four integer types but not
-`bool`.
+preserves its type. These operators accept every integer type but not `bool`.
 
 `<<` and `>>` require an integer left operand and a `u64` shift count. The
 result has the left operand's type. Left shift discards high bits and inserts
@@ -115,8 +114,8 @@ once.
 
 `widen<T>(value)` requires integer source and target types, a strictly wider
 target, and a target range containing every source value. It is therefore
-lossless. The valid currently implemented pairs are `i8` to `i64`, `u8` to
-`u64`, and `u8` to `i64`.
+lossless. For example, `u16` can widen to `u32`, `i32`, `u64`, or `i64`, while
+`i16` can widen to `i32` or `i64` but not to an unsigned type.
 
 `truncate<T>(value)` requires integer source and target types and a strictly
 narrower target. It retains the low `N` representation bits, where `N` is the

@@ -46,8 +46,8 @@ Exact syntax remains open where noted below.
 
 ### Machine integers have exact widths
 
-Integer types state both width and signedness. `i8`, `u8`, `i64`, and `u64` are
-currently implemented; `i16`, `u16`, `i32`, and `u32` will follow. The
+Integer types state both width and signedness. `i8`, `u8`, `i16`, `u16`, `i32`,
+`u32`, `i64`, and `u64` are implemented. The
 pointer-sized `isize` and `usize` types will describe signed offsets and object
 sizes whose width follows the target. Plain platform-dependent integer types
 such as C's `int` will not be added.

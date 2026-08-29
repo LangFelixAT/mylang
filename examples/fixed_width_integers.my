@@ -1,0 +1,198 @@
+u16 add_u16(u16 left, u16 right) {
+    return left + right;
+}
+
+i16 add_i16(i16 left, i16 right) {
+    return left + right;
+}
+
+u16 subtract_u16(u16 left, u16 right) {
+    return left - right;
+}
+
+u16 multiply_u16(u16 left, u16 right) {
+    return left * right;
+}
+
+u32 add_u32(u32 left, u32 right) {
+    return left + right;
+}
+
+i32 add_i32(i32 left, i32 right) {
+    return left + right;
+}
+
+u32 combine_u32(u32 left, u32 right) {
+    return left | right;
+}
+
+u16 complement_u16(u16 value) {
+    return ~value;
+}
+
+u16 shift_left_u16(u16 value, u64 count) {
+    return value << count;
+}
+
+u32 shift_left_u32(u32 value, u64 count) {
+    return value << count;
+}
+
+i16 shift_right_i16(i16 value, u64 count) {
+    return value >> count;
+}
+
+i32 shift_right_i32(i32 value, u64 count) {
+    return value >> count;
+}
+
+bool less_i32(i32 left, i32 right) {
+    return left < right;
+}
+
+bool less_u32(u32 left, u32 right) {
+    return left < right;
+}
+
+u32 widen_u16_to_u32(u16 value) {
+    return widen<u32>(value);
+}
+
+i32 widen_u16_to_i32(u16 value) {
+    return widen<i32>(value);
+}
+
+i32 widen_i16_to_i32(i16 value) {
+    return widen<i32>(value);
+}
+
+u64 widen_u32_to_u64(u32 value) {
+    return widen<u64>(value);
+}
+
+i64 widen_u32_to_i64(u32 value) {
+    return widen<i64>(value);
+}
+
+i64 widen_i32_to_i64(i32 value) {
+    return widen<i64>(value);
+}
+
+u32 truncate_u64_to_u32(u64 value) {
+    return truncate<u32>(value);
+}
+
+u16 truncate_u32_to_u16(u32 value) {
+    return truncate<u16>(value);
+}
+
+u8 truncate_u16_to_u8(u16 value) {
+    return truncate<u8>(value);
+}
+
+i32 truncate_i64_to_i32(i64 value) {
+    return truncate<i32>(value);
+}
+
+i16 truncate_i32_to_i16(i32 value) {
+    return truncate<i16>(value);
+}
+
+i64 main() {
+    if (add_u16(65535, 1) != 0) {
+        return 1;
+    }
+    if (bitcast<u16>(add_i16(32767, 1)) != 32768) {
+        return 2;
+    }
+    if (subtract_u16(0, 1) != 65535) {
+        return 3;
+    }
+    if (multiply_u16(1000, 100) != 34464) {
+        return 4;
+    }
+    if (add_u32(4294967295, 1) != 0) {
+        return 5;
+    }
+    if (bitcast<u32>(add_i32(2147483647, 1)) != 2147483648) {
+        return 6;
+    }
+    if (combine_u32(0xffff_0000, 0x0000_ffff) != 0xffff_ffff) {
+        return 7;
+    }
+    if (complement_u16(0) != 65535) {
+        return 8;
+    }
+    if (shift_left_u16(1, 15) != 32768) {
+        return 9;
+    }
+    if (shift_left_u16(1, 16) != 0) {
+        return 10;
+    }
+    if (shift_left_u32(1, 31) != 2147483648) {
+        return 11;
+    }
+    if (shift_left_u32(1, 32) != 0) {
+        return 12;
+    }
+
+    i16 negative_i16 = 0 - 1;
+    if (bitcast<u16>(shift_right_i16(negative_i16, 16)) != 65535) {
+        return 13;
+    }
+    i32 negative_i32 = 0 - 1;
+    if (bitcast<u32>(shift_right_i32(negative_i32, 32)) != 4294967295) {
+        return 14;
+    }
+    if (less_i32(negative_i32, 0) == false) {
+        return 15;
+    }
+    if (less_u32(4294967295, 1)) {
+        return 16;
+    }
+
+    u32 sign_bit_u32 = 2147483648;
+    if (bitcast<u32>(bitcast<i32>(sign_bit_u32)) != sign_bit_u32) {
+        return 17;
+    }
+    u16 sign_bit_u16 = 32768;
+    if (bitcast<u16>(bitcast<i16>(sign_bit_u16)) != sign_bit_u16) {
+        return 18;
+    }
+
+    if (widen_u16_to_u32(65535) != 65535) {
+        return 19;
+    }
+    if (widen_u16_to_i32(65535) != 65535) {
+        return 20;
+    }
+    if (widen_i16_to_i32(negative_i16) != ~0) {
+        return 21;
+    }
+    if (widen_u32_to_u64(4294967295) != 4294967295) {
+        return 22;
+    }
+    if (widen_u32_to_i64(4294967295) != 4294967295) {
+        return 23;
+    }
+    if (widen_i32_to_i64(negative_i32) != ~0) {
+        return 24;
+    }
+
+    if (truncate_u64_to_u32(0x1_0000_002a) != 42) {
+        return 25;
+    }
+    if (truncate_u32_to_u16(0x1234_abcd) != 0xabcd) {
+        return 26;
+    }
+    if (truncate_u16_to_u8(0x12ff) != 255) {
+        return 27;
+    }
+    if (truncate_i64_to_i32(4294967295) != ~0) {
+        return 28;
+    }
+    if (truncate_i32_to_i16(65535) != negative_i16) {
+        return 29;
+    }
+    return 42;
+}

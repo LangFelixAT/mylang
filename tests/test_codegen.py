@@ -173,6 +173,40 @@ i64 main() {
     assert "not rax\n    movsx rax, al" in assembly
 
 
+def test_canonicalizes_sixteen_and_thirty_two_bit_expression_results() -> None:
+    program = parse(
+        tokenize(
+            """u16 add_u16(u16 left, u16 right) {
+    return left + right;
+}
+
+i16 complement_i16(i16 value) {
+    return ~value;
+}
+
+u32 multiply_u32(u32 left, u32 right) {
+    return left * right;
+}
+
+i32 subtract_i32(i32 left, i32 right) {
+    return left - right;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "add rax, rcx\n    movzx rax, ax" in assembly
+    assert "not rax\n    movsx rax, ax" in assembly
+    assert "imul rax, rcx\n    mov eax, eax" in assembly
+    assert "mov rax, rcx\n    movsxd rax, eax" in assembly
+
+
 def test_generates_multiple_functions_and_a_zero_argument_call() -> None:
     program = parse(
         tokenize(
@@ -1385,6 +1419,43 @@ def test_generated_eight_bit_integers_return_expected_result(
     assert clang is not None, "Clang must be installed to run this integration test"
 
     source = (PROJECT_ROOT / "examples" / "eight_bit_integers.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_complete_fixed_width_integers_return_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "fixed_width_integers.my").read_text(
         encoding="utf-8"
     )
     program = parse(tokenize(source))

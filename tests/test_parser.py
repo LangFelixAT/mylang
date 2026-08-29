@@ -123,6 +123,28 @@ def test_parses_boolean_type_and_literals() -> None:
     )
 
 
+def test_parses_sixteen_and_thirty_two_bit_integer_types() -> None:
+    source = """i16 identity(i16 value) {
+    u16 a = 1;
+    i32 b = 2;
+    u32 c = 3;
+    return value;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+
+    function = parse(tokenize(source)).functions[0]
+
+    assert function.return_type == "i16"
+    assert function.parameters[0].type_name == "i16"
+    declarations = function.body.statements[:3]
+    assert all(isinstance(statement, VariableDeclaration) for statement in declarations)
+    assert [statement.type_name for statement in declarations] == ["u16", "i32", "u32"]
+
+
 def test_parses_eight_bit_function_parameter_and_variable_types() -> None:
     source = """u8 identity(u8 value) {
     i8 signed = 42;

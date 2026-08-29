@@ -388,6 +388,9 @@ i64 main() {
     ("source_type", "target_type"),
     [
         ("i8", "u64"),
+        ("i16", "u32"),
+        ("i32", "u64"),
+        ("u32", "i32"),
         ("u64", "u8"),
         ("i64", "u64"),
         ("bool", "i64"),
@@ -449,6 +452,9 @@ i64 main() {
     ("source_type", "target_type"),
     [
         ("u8", "u64"),
+        ("u16", "u32"),
+        ("u32", "u32"),
+        ("i32", "u32"),
         ("i64", "u64"),
         ("bool", "i8"),
         ("u64", "bool"),
@@ -513,6 +519,92 @@ i64 main() {
     assert str(error.value) == (
         "2:12: widen requires a wider integer target whose range contains "
         "the source type, found 'i64' and 'u64'"
+    )
+
+
+def test_sixteen_and_thirty_two_bit_integers_support_operations_and_conversions() -> (
+    None
+):
+    program = parse(
+        tokenize(
+            """u16 add_u16(u16 left, u16 right) {
+    return left + right;
+}
+
+i16 complement_i16(i16 value) {
+    return ~value;
+}
+
+u32 shift_u32(u32 value, u64 count) {
+    return value << count;
+}
+
+i32 compare_i32(i32 left, i32 right) {
+    if (left < right) {
+        return left;
+    }
+    return right;
+}
+
+u32 widen_u16(u16 value) {
+    return widen<u32>(value);
+}
+
+i64 widen_u32(u32 value) {
+    return widen<i64>(value);
+}
+
+u16 truncate_u32(u32 value) {
+    return truncate<u16>(value);
+}
+
+i32 reinterpret_u32(u32 value) {
+    return bitcast<i32>(value);
+}
+
+i64 main() {
+    u16 maximum_u16 = 65535;
+    i16 maximum_i16 = 32767;
+    u32 maximum_u32 = 4294967295;
+    i32 maximum_i32 = 2147483647;
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize(
+    ("type_name", "literal"),
+    [
+        ("i16", "32768"),
+        ("u16", "65536"),
+        ("i32", "2147483648"),
+        ("u32", "4294967296"),
+    ],
+)
+def test_rejects_out_of_range_sixteen_and_thirty_two_bit_literals(
+    type_name: str,
+    literal: str,
+) -> None:
+    program = parse(
+        tokenize(
+            f"""i64 main() {{
+    {type_name} value = {literal};
+    return 42;
+}}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        f"2:{len(type_name) + 14}: integer literal {literal} "
+        f"does not fit in type {type_name!r}"
     )
 
 

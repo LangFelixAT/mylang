@@ -35,10 +35,20 @@ _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
 
 
 def _integer_normalization(type_name: str) -> list[str]:
-    if INTEGER_WIDTHS.get(type_name) != 8:
+    width = INTEGER_WIDTHS.get(type_name)
+    if width in {None, 64}:
         return []
+    if width == 32:
+        if is_unsigned_integer(type_name):
+            return ["mov eax, eax"]
+        return ["movsxd rax, eax"]
+    source_registers = {8: "al", 16: "ax"}
+    try:
+        source_register = source_registers[width]
+    except KeyError as error:
+        raise TypeError(f"unsupported integer width: {width}") from error
     instruction = "movzx" if is_unsigned_integer(type_name) else "movsx"
-    return [f"{instruction} rax, al"]
+    return [f"{instruction} rax, {source_register}"]
 
 
 def _normalize_expression_result(

@@ -36,6 +36,10 @@ _TOKEN_NAMES = {
     TokenKind.RETURN: "'return'",
     TokenKind.I8: "'i8'",
     TokenKind.U8: "'u8'",
+    TokenKind.I16: "'i16'",
+    TokenKind.U16: "'u16'",
+    TokenKind.I32: "'i32'",
+    TokenKind.U32: "'u32'",
     TokenKind.I64: "'i64'",
     TokenKind.U64: "'u64'",
     TokenKind.BOOL: "'bool'",
@@ -75,6 +79,21 @@ _TOKEN_NAMES = {
 }
 
 
+_TYPE_KINDS = frozenset(
+    {
+        TokenKind.I8,
+        TokenKind.U8,
+        TokenKind.I16,
+        TokenKind.U16,
+        TokenKind.I32,
+        TokenKind.U32,
+        TokenKind.I64,
+        TokenKind.U64,
+        TokenKind.BOOL,
+    }
+)
+
+
 class ParserError(ValueError):
     """Raised when a token does not match the language grammar."""
 
@@ -86,13 +105,7 @@ class _Parser:
 
     def parse_program(self) -> Program:
         functions = [self._parse_function()]
-        while (
-            self._check(TokenKind.I8)
-            or self._check(TokenKind.U8)
-            or self._check(TokenKind.I64)
-            or self._check(TokenKind.U64)
-            or self._check(TokenKind.BOOL)
-        ):
+        while self._peek().kind in _TYPE_KINDS:
             functions.append(self._parse_function())
         self._consume(TokenKind.EOF)
         return Program(functions=tuple(functions))
@@ -143,15 +156,7 @@ class _Parser:
         )
 
     def _parse_type(self) -> Token:
-        if self._check(TokenKind.BOOL):
-            return self._advance()
-        if self._check(TokenKind.I8):
-            return self._advance()
-        if self._check(TokenKind.U8):
-            return self._advance()
-        if self._check(TokenKind.I64):
-            return self._advance()
-        if self._check(TokenKind.U64):
+        if self._peek().kind in _TYPE_KINDS:
             return self._advance()
         token = self._peek()
         found = repr(token.lexeme) if token.lexeme else "end of file"
@@ -170,13 +175,7 @@ class _Parser:
     def _parse_statement(self) -> Statement:
         if self._check(TokenKind.LEFT_BRACE):
             return self._parse_block_statement()
-        if (
-            self._check(TokenKind.I8)
-            or self._check(TokenKind.U8)
-            or self._check(TokenKind.I64)
-            or self._check(TokenKind.U64)
-            or self._check(TokenKind.BOOL)
-        ):
+        if self._peek().kind in _TYPE_KINDS:
             return self._parse_variable_declaration()
         if self._check(TokenKind.IF):
             return self._parse_if_statement()

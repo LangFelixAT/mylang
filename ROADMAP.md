@@ -38,10 +38,9 @@ Each milestone should end with an executable example and automated tests.
 The agreed semantic direction is recorded in [DESIGN.md](DESIGN.md); syntax and
 edge cases listed there as open remain to be decided at the relevant milestone.
 
-- Machine integers: fixed-width signed and unsigned types, contextual literals,
-  and explicit conversions. (`i8`, `u8`, `i64`, `u64`, contextual literals,
-  same-width bitcasts, lossless widening, and low-bit truncation complete;
-  16- and 32-bit types remain)
+- Machine integers: fixed-width signed and unsigned 8-, 16-, 32-, and 64-bit
+  types, contextual literals, same-width bitcasts, lossless widening, and
+  low-bit truncation. (complete)
 - Bit manipulation: hexadecimal and binary literals, bitwise operations, and
   shifts with documented edge-case behavior. (complete)
 - Memory values: fixed-size arrays and structs with predictable layout.

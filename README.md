@@ -9,14 +9,14 @@ cycle. A freestanding target, custom bootloader, and kernel will come later.
 
 ## Current status
 
-The compiler supports initialized and mutable `i8`, `u8`, `i64`, `u64`, and
-`bool` local variables, contextual decimal, hexadecimal, and binary integer
-literals with digit separators, lexical block scopes, strict type checking,
-signed and unsigned comparisons, width-aware wrapping arithmetic, bitwise `&`,
-`^`, `|`, and `~`, defined `<<` and `>>` shifts, explicit same-width
-`bitcast<T>`, lossless `widen<T>`, low-bit `truncate<T>`, ordinary
-`if`/`else if` and `while` control flow, early
-returns, `break`, `continue`, and line comments.
+The compiler supports initialized and mutable signed and unsigned 8-, 16-, 32-,
+and 64-bit integers plus `bool`, contextual decimal, hexadecimal, and binary
+integer literals with digit separators, lexical block scopes, strict type
+checking, signed and unsigned comparisons, width-aware wrapping arithmetic,
+bitwise `&`, `^`, `|`, and `~`, defined `<<` and `>>` shifts, explicit
+same-width `bitcast<T>`, lossless `widen<T>`, low-bit `truncate<T>`, ordinary
+`if`/`else if` and `while` control flow, early returns, `break`, `continue`, and
+line comments.
 Programs can define functions with typed register and stack parameters, use
 standalone lexical blocks, and use calls as expressions or statements before
 being translated into textual x86-64 assembly:

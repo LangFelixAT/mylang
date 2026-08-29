@@ -151,6 +151,34 @@ def test_tokenizes_eight_bit_integer_type_keywords() -> None:
     ]
 
 
+def test_tokenizes_sixteen_and_thirty_two_bit_integer_type_keywords() -> None:
+    tokens = tokenize("i16 a = 0; u16 b = 0; i32 c = 0; u32 d = 0;")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.I16,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.U16,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.I32,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.U32,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_named_width_conversion_operations() -> None:
     tokens = tokenize("widen<u64>(small) truncate<u8>(large)")
 

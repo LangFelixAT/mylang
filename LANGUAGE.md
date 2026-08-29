@@ -683,9 +683,44 @@ wrapping arithmetic, signed and unsigned ordering, complement, ordinary and
 oversized shifts, same-width reinterpretation, widening, and truncation before
 returning 42 as native code.
 
+## Version 17: complete fixed-width integer family
+
+Version 17 adds `i16`, `u16`, `i32`, and `u32`, completing the signed and
+unsigned 8-, 16-, 32-, and 64-bit integer family:
+
+```text
+u16 port = 0x03f8;
+u32 page_flags = 0x8000_0003;
+i64 wide_signed = widen<i64>(page_flags);
+u16 low_word = truncate<u16>(page_flags);
+```
+
+Every existing integer rule scales by the declared width. Arithmetic wraps
+modulo `2^N`; bitwise operations affect exactly `N` bits; signed and unsigned
+comparisons use their respective ordering; and a shift becomes oversized when
+its count reaches `N`. MyLang continues to perform no implicit integer
+promotion or signedness conversion.
+
+The existing conversion operations now work across the full width family.
+`bitcast<T>` requires equal widths, `widen<T>` requires a strictly wider target
+whose range contains every source value, and `truncate<T>` keeps the low target-
+width bits. This permits lossless unsigned-to-signed widening only when the
+signed target has enough value bits—for example `u16` to `i32`, but not `u32`
+to `i32`.
+
+The x86-64 backend keeps all sub-64-bit values canonical in its word-sized
+internal convention. It sign- or zero-extends from `al`, `ax`, or `eax` after an
+operation according to the result type. This is an internal calling-convention
+choice; future aggregate layout will retain each type's language-visible width.
+
+The file-backed `examples/fixed_width_integers.my` acceptance program exercises
+wrapping arithmetic, bitwise operations, signed and unsigned comparisons,
+ordinary and oversized shifts, same-width bitcasts, every widening boundary,
+and truncation through adjacent widths before returning 42 as native code.
+
 ## Long-term constraints
 
-These guide future design but are not version-zero features:
+These guide the language's long-term design; some are already implemented:
 
 - Fixed-width signed and unsigned integers.
 - Explicit conversions rather than surprising implicit coercions.
