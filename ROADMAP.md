@@ -43,6 +43,9 @@ edge cases listed there as open remain to be decided at the relevant milestone.
   low-bit truncation. (complete)
 - Bit manipulation: hexadecimal and binary literals, bitwise operations, and
   shifts with documented edge-case behavior. (complete)
+- Scalar operators: wrapping negation, division and remainder with defined edge
+  cases, complete relational comparisons, and short-circuit Boolean logic.
+  (complete)
 - Memory values: fixed-size arrays and structs with predictable layout.
 - Raw memory: pointers and explicit loads and stores without array-to-pointer
   decay.

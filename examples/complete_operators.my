@@ -1,0 +1,135 @@
+i32 divide_i32(i32 dividend, i32 divisor) {
+    return dividend / divisor;
+}
+
+i32 remainder_i32(i32 dividend, i32 divisor) {
+    return dividend % divisor;
+}
+
+u32 divide_u32(u32 dividend, u32 divisor) {
+    return dividend / divisor;
+}
+
+u32 remainder_u32(u32 dividend, u32 divisor) {
+    return dividend % divisor;
+}
+
+i64 divide_i64(i64 dividend, i64 divisor) {
+    return dividend / divisor;
+}
+
+i64 remainder_i64(i64 dividend, i64 divisor) {
+    return dividend % divisor;
+}
+
+i8 divide_i8(i8 dividend, i8 divisor) {
+    return dividend / divisor;
+}
+
+i8 remainder_i8(i8 dividend, i8 divisor) {
+    return dividend % divisor;
+}
+
+bool would_trap_if_called() {
+    i64 zero = 0;
+    i64 impossible = 1 / zero;
+    return impossible == 0;
+}
+
+i64 main() {
+    if (!false == false) {
+        return 1;
+    }
+    if (false && would_trap_if_called()) {
+        return 2;
+    }
+    if ((true || would_trap_if_called()) == false) {
+        return 3;
+    }
+    if ((true && true) == false) {
+        return 4;
+    }
+    if ((false || true) == false) {
+        return 5;
+    }
+
+    i32 negative_one = -1;
+    if (negative_one > 0) {
+        return 6;
+    }
+    if ((negative_one <= 0) == false) {
+        return 7;
+    }
+    if ((0 >= negative_one) == false) {
+        return 8;
+    }
+
+    u32 unsigned_maximum = 4294967295;
+    if ((unsigned_maximum > 1) == false) {
+        return 9;
+    }
+    if (unsigned_maximum <= 1) {
+        return 10;
+    }
+    if ((unsigned_maximum >= unsigned_maximum) == false) {
+        return 11;
+    }
+
+    i8 minimum_i8 = -128;
+    if (minimum_i8 != -128) {
+        return 12;
+    }
+    u8 wrapped_negative_one = -1;
+    if (wrapped_negative_one != 255) {
+        return 13;
+    }
+    i32 double_negative = --7;
+    if (double_negative != 7) {
+        return 14;
+    }
+
+    i32 negative_seven = -7;
+    i32 negative_three = -3;
+    if (divide_i32(negative_seven, 3) != -2) {
+        return 15;
+    }
+    if (remainder_i32(negative_seven, 3) != -1) {
+        return 16;
+    }
+    if (divide_i32(7, negative_three) != -2) {
+        return 17;
+    }
+    if (remainder_i32(7, negative_three) != 1) {
+        return 18;
+    }
+    if (divide_i32(negative_seven, negative_three) != 2) {
+        return 19;
+    }
+    if (remainder_i32(negative_seven, negative_three) != -1) {
+        return 20;
+    }
+    if (divide_u32(100, 9) != 11) {
+        return 21;
+    }
+    if (remainder_u32(100, 9) != 1) {
+        return 22;
+    }
+
+    i64 minimum_i64 = -9223372036854775808;
+    if (divide_i64(minimum_i64, -1) != minimum_i64) {
+        return 23;
+    }
+    if (remainder_i64(minimum_i64, -1) != 0) {
+        return 24;
+    }
+    if (divide_i8(minimum_i8, -1) != minimum_i8) {
+        return 25;
+    }
+    if (remainder_i8(minimum_i8, -1) != 0) {
+        return 26;
+    }
+    if (24 / 3 * 2 % 5 != 1) {
+        return 27;
+    }
+    return 42;
+}

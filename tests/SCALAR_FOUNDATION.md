@@ -15,20 +15,23 @@ Clang/LLD, and the Windows process loader, then requires exit code `42`.
   `café` in the acceptance source plus `test_lexer.py` lexer tests.
 - [x] `//` whole-line and trailing comments: acceptance source and
   `test_ignores_line_comments`.
-- [x] Contextual decimal, hexadecimal, and binary `i64` and `u64` literals
-  through `2^64 - 1`, including digit separators and destination-specific
-  range rejection: lexer, semantic, and native tests.
-- [x] `i64`, `u64`, and `bool` values with exact type separation: parser,
-  semantic, and native code-generation tests.
-- [x] `+`, `-`, `*`, parentheses, precedence, associativity, and left-to-right
-  evaluation: acceptance source plus the expression parser/codegen tests.
-- [x] `i64` arithmetic wraps modulo 2^64: `maximum + 1` in the acceptance
-  source plus arithmetic code-generation tests.
-- [x] Signed `<` and same-type `==`/`!=`: acceptance source plus comparison
-  semantic/codegen tests.
-- [x] Unsigned `u64` comparison and modulo-`2^64` wrapping: native
-  `test_generated_u64_comparison_and_wrapping_return_expected_result`, which
-  executes `examples/unsigned_integers.my`.
+- [x] Contextual decimal, hexadecimal, and binary literals through `2^64 - 1`,
+  including digit separators, signed minimum literals, adjacent typed-operand
+  inference, and destination-specific range rejection: lexer, semantic, and
+  native tests.
+- [x] Signed and unsigned 8-, 16-, 32-, and 64-bit integers plus `bool`, with
+  exact type separation: parser, semantic, and native code-generation tests.
+- [x] Binary `+`, `-`, `*`, `/`, `%`; unary `-`; parentheses; precedence;
+  associativity; and left-to-right evaluation: expression parser, semantic,
+  code-generation, and native tests.
+- [x] Arithmetic wraps at each integer width, including unsigned negation and
+  `MIN / -1`; division by zero traps rather than becoming undefined behavior:
+  semantic/code-generation tests and `examples/complete_operators.my`.
+- [x] Complete signed and unsigned `<`, `<=`, `>`, `>=` comparisons plus
+  same-type `==`/`!=`: semantic, exact-assembly, and native tests.
+- [x] Strict Boolean `!`, `&&`, and `||`, including observable short-circuit
+  evaluation: semantic and exact-assembly tests plus the deliberately trapping
+  skipped calls in `examples/complete_operators.my`.
 - [x] Operator diagnostics point to the responsible token: arithmetic and
   comparison semantic tests.
 
@@ -97,5 +100,7 @@ separate compilable example.
   tests.
 - [x] Lexer, parser, and semantic failures reach CLI users without tracebacks: CLI
   diagnostic tests.
-- [x] The complete scalar acceptance source compiles, links, executes, and exits
-  with `42`: `test_scalar_foundation_program_compiles_and_exits_with_42`.
+- [x] The original scalar acceptance source and the extended complete-operator
+  source both compile, link, execute, and exit with `42`:
+  `test_scalar_foundation_program_compiles_and_exits_with_42` and
+  `test_generated_complete_scalar_operators_return_expected_result`.

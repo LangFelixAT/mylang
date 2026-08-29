@@ -70,6 +70,16 @@ overflow is therefore defined rather than undefined. Constant folding and
 runtime execution must produce the same result. Checked and saturating
 operations may be added as explicitly named alternatives.
 
+Unary negation wraps at the operand width, including for unsigned integers.
+Signed division truncates toward zero, and remainder follows the dividend's
+sign. Division by zero is a trap rather than undefined behavior. The otherwise
+overflowing `MIN / -1` case wraps to `MIN`, while `MIN % -1` is zero, keeping
+ordinary division within the same defined-overflow model as other arithmetic.
+
+Boolean `&&` and `||` short-circuit from left to right. They are distinct from
+eager fixed-width bitwise operations, and integers never act as implicit
+conditions.
+
 Bitwise operations operate on fixed-width integer values without implicit
 signed/unsigned conversion. They require matching integer types and preserve
 that type.

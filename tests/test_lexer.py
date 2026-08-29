@@ -201,6 +201,53 @@ def test_tokenizes_named_width_conversion_operations() -> None:
     ]
 
 
+def test_tokenizes_complete_relational_operator_family() -> None:
+    tokens = tokenize("a < b <= c > d >= e")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.IDENTIFIER,
+        TokenKind.LESS,
+        TokenKind.IDENTIFIER,
+        TokenKind.LESS_EQUAL,
+        TokenKind.IDENTIFIER,
+        TokenKind.GREATER,
+        TokenKind.IDENTIFIER,
+        TokenKind.GREATER_EQUAL,
+        TokenKind.IDENTIFIER,
+        TokenKind.EOF,
+    ]
+
+
+def test_tokenizes_boolean_logical_operators_without_breaking_not_equal() -> None:
+    tokens = tokenize("!a && b || c != d")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.BANG,
+        TokenKind.IDENTIFIER,
+        TokenKind.AMPERSAND_AMPERSAND,
+        TokenKind.IDENTIFIER,
+        TokenKind.PIPE_PIPE,
+        TokenKind.IDENTIFIER,
+        TokenKind.BANG_EQUAL,
+        TokenKind.IDENTIFIER,
+        TokenKind.EOF,
+    ]
+
+
+def test_tokenizes_division_and_remainder_without_breaking_comments() -> None:
+    tokens = tokenize("left / right % modulus // ignored / %\n42")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.IDENTIFIER,
+        TokenKind.SLASH,
+        TokenKind.IDENTIFIER,
+        TokenKind.PERCENT,
+        TokenKind.IDENTIFIER,
+        TokenKind.INTEGER,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_u64_as_a_type_keyword() -> None:
     tokens = tokenize("u64 value = 42;")
 

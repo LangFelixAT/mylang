@@ -12,9 +12,11 @@ cycle. A freestanding target, custom bootloader, and kernel will come later.
 The compiler supports initialized and mutable signed and unsigned 8-, 16-, 32-,
 and 64-bit integers plus `bool`, contextual decimal, hexadecimal, and binary
 integer literals with digit separators, lexical block scopes, strict type
-checking, signed and unsigned comparisons, width-aware wrapping arithmetic,
-bitwise `&`, `^`, `|`, and `~`, defined `<<` and `>>` shifts, explicit
-same-width `bitcast<T>`, lossless `widen<T>`, low-bit `truncate<T>`, ordinary
+checking, complete signed and unsigned comparisons, width-aware wrapping
+arithmetic including negation, division, and remainder, bitwise `&`, `^`, `|`,
+and `~`, defined `<<` and `>>` shifts, short-circuit `!`, `&&`, and `||`,
+explicit same-width `bitcast<T>`, lossless `widen<T>`, low-bit `truncate<T>`,
+ordinary
 `if`/`else if` and `while` control flow, early returns, `break`, `continue`, and
 line comments.
 Programs can define functions with typed register and stack parameters, use

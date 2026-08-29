@@ -13,20 +13,29 @@ class BinaryOperator(Enum):
     ADD = auto()
     SUBTRACT = auto()
     MULTIPLY = auto()
+    DIVIDE = auto()
+    REMAINDER = auto()
     SHIFT_LEFT = auto()
     SHIFT_RIGHT = auto()
     LESS = auto()
+    LESS_EQUAL = auto()
+    GREATER = auto()
+    GREATER_EQUAL = auto()
     EQUAL = auto()
     NOT_EQUAL = auto()
     BITWISE_AND = auto()
     BITWISE_XOR = auto()
     BITWISE_OR = auto()
+    LOGICAL_AND = auto()
+    LOGICAL_OR = auto()
 
 
 class UnaryOperator(Enum):
     """Unary operations supported by the language."""
 
+    NEGATE = auto()
     BITWISE_NOT = auto()
+    LOGICAL_NOT = auto()
 
 
 class ConversionOperator(Enum):

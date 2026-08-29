@@ -58,6 +58,7 @@ class Analysis:
 class _ContextualInteger:
     expression: IntegerLiteral
     error_location: SourceLocation
+    negated_expression: UnaryExpression | None = None
 
 
 class _FlowOutcome(Enum):
@@ -610,19 +611,44 @@ def _analyze_expression(
         operand_expected_type = (
             expected_type if expected_type in integer_types else None
         )
-        operand_type = _analyze_expression(
-            expression.operand,
-            scopes,
-            analysis,
-            error_location,
-            expected_type=operand_expected_type,
-        )
-        if isinstance(operand_type, _ContextualInteger):
+        literal_type = operand_expected_type or "i64"
+        if expression.operator is UnaryOperator.NEGATE and isinstance(
+            expression.operand, IntegerLiteral
+        ):
+            contextual_operand = _ContextualInteger(
+                expression=expression.operand,
+                error_location=error_location,
+                negated_expression=expression,
+            )
+            if operand_expected_type is None:
+                return contextual_operand
             operand_type = _resolve_contextual_integer(
-                operand_type,
-                operand_expected_type or "i64",
+                contextual_operand,
+                literal_type,
                 analysis,
             )
+        else:
+            operand_type = _analyze_expression(
+                expression.operand,
+                scopes,
+                analysis,
+                error_location,
+                expected_type=operand_expected_type,
+            )
+            if isinstance(operand_type, _ContextualInteger):
+                operand_type = _resolve_contextual_integer(
+                    operand_type,
+                    literal_type,
+                    analysis,
+                )
+        if expression.operator is UnaryOperator.NEGATE:
+            if operand_type not in integer_types:
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "operator '-' requires an integer operand, "
+                    f"found {operand_type!r}"
+                )
+            return _record_expression_type(analysis, expression, operand_type)
         if expression.operator is UnaryOperator.BITWISE_NOT:
             if operand_type not in integer_types:
                 raise SemanticError(
@@ -631,6 +657,14 @@ def _analyze_expression(
                     f"found {operand_type!r}"
                 )
             return _record_expression_type(analysis, expression, operand_type)
+        if expression.operator is UnaryOperator.LOGICAL_NOT:
+            if operand_type != "bool":
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "operator '!' requires a 'bool' operand, "
+                    f"found {operand_type!r}"
+                )
+            return _record_expression_type(analysis, expression, "bool")
 
     if isinstance(expression, BinaryExpression) and expression.operator in {
         BinaryOperator.SHIFT_LEFT,
@@ -721,6 +755,8 @@ def _analyze_expression(
             BinaryOperator.ADD: "+",
             BinaryOperator.SUBTRACT: "-",
             BinaryOperator.MULTIPLY: "*",
+            BinaryOperator.DIVIDE: "/",
+            BinaryOperator.REMAINDER: "%",
             BinaryOperator.BITWISE_AND: "&",
             BinaryOperator.BITWISE_XOR: "^",
             BinaryOperator.BITWISE_OR: "|",
@@ -735,11 +771,32 @@ def _analyze_expression(
                     f"found {left_type!r} and {right_type!r}"
                 )
             return _record_expression_type(analysis, expression, left_type)
-        if expression.operator is BinaryOperator.LESS:
-            if left_type not in integer_types or right_type != left_type:
+        logical_operators = {
+            BinaryOperator.LOGICAL_AND: "&&",
+            BinaryOperator.LOGICAL_OR: "||",
+        }
+        if expression.operator in logical_operators:
+            if left_type != "bool" or right_type != "bool":
+                operator = logical_operators[expression.operator]
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
-                    "operator '<' requires operands of the same integer type, "
+                    f"operator {operator!r} requires 'bool' operands, "
+                    f"found {left_type!r} and {right_type!r}"
+                )
+            return _record_expression_type(analysis, expression, "bool")
+        relational_operators = {
+            BinaryOperator.LESS: "<",
+            BinaryOperator.LESS_EQUAL: "<=",
+            BinaryOperator.GREATER: ">",
+            BinaryOperator.GREATER_EQUAL: ">=",
+        }
+        if expression.operator in relational_operators:
+            if left_type not in integer_types or right_type != left_type:
+                operator = relational_operators[expression.operator]
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    f"operator {operator!r} requires operands "
+                    "of the same integer type, "
                     f"found {left_type!r} and {right_type!r}"
                 )
             return _record_expression_type(analysis, expression, "bool")
@@ -767,19 +824,30 @@ def _resolve_contextual_integer(
     analysis: Analysis,
 ) -> str:
     expression = contextual.expression
-    if expression.value > INTEGER_MAXIMUMS[resolved_type]:
+    is_negated = contextual.negated_expression is not None
+    maximum_magnitude = (
+        -INTEGER_MINIMUMS[resolved_type]
+        if is_negated and INTEGER_MINIMUMS[resolved_type] < 0
+        else INTEGER_MAXIMUMS[resolved_type]
+    )
+    if expression.value > maximum_magnitude:
         location = expression.location or contextual.error_location
         spelling = expression.spelling or str(expression.value)
+        if is_negated:
+            spelling = f"-{spelling}"
         raise SemanticError(
             f"{location.line}:{location.column}: "
             f"integer literal {spelling} "
             f"does not fit in type {resolved_type!r}"
         )
-    return _record_expression_type(
-        analysis,
-        expression,
-        resolved_type,
-    )
+    _record_expression_type(analysis, expression, resolved_type)
+    if contextual.negated_expression is not None:
+        _record_expression_type(
+            analysis,
+            contextual.negated_expression,
+            resolved_type,
+        )
+    return resolved_type
 
 
 def _record_expression_type(

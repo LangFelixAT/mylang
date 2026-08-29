@@ -123,7 +123,9 @@ def _generate_function(
     for statement in statements:
         if isinstance(statement, VariableDeclaration):
             instructions.extend(
-                _generate_expression(statement.initializer, local_offsets, analysis)
+                _generate_expression(
+                    statement.initializer, local_offsets, analysis, label_ids
+                )
             )
             offset = next(slot_offsets)
             instructions.append(f"mov qword ptr [rbp - {offset}], rax")
@@ -132,13 +134,15 @@ def _generate_function(
 
         if isinstance(statement, AssignmentStatement):
             instructions.extend(
-                _generate_assignment(statement, local_offsets, analysis)
+                _generate_assignment(statement, local_offsets, analysis, label_ids)
             )
             continue
 
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
-                _generate_expression(statement.expression, local_offsets, analysis)
+                _generate_expression(
+                    statement.expression, local_offsets, analysis, label_ids
+                )
             )
             continue
 
@@ -192,6 +196,7 @@ def _generate_function(
                     local_offsets,
                     needs_frame,
                     analysis,
+                    label_ids,
                 )
             )
             continue
@@ -279,13 +284,14 @@ def _generate_assignment(
     statement: AssignmentStatement,
     local_offsets: dict[str, int],
     analysis: Analysis,
+    label_ids: Iterator[int],
 ) -> list[str]:
     try:
         offset = local_offsets[statement.name]
     except KeyError as error:
         raise TypeError(f"unknown variable: {statement.name}") from error
     return [
-        *_generate_expression(statement.expression, local_offsets, analysis),
+        *_generate_expression(statement.expression, local_offsets, analysis, label_ids),
         f"mov qword ptr [rbp - {offset}], rax",
     ]
 
@@ -295,11 +301,13 @@ def _generate_return(
     local_offsets: dict[str, int],
     needs_frame: bool,
     analysis: Analysis,
+    label_ids: Iterator[int],
 ) -> list[str]:
     instructions = _generate_expression(
         statement.expression,
         local_offsets,
         analysis,
+        label_ids,
     )
     if needs_frame:
         instructions.extend(
@@ -327,7 +335,9 @@ def _generate_control_flow_block(
     for statement in block.statements:
         if isinstance(statement, VariableDeclaration):
             instructions.extend(
-                _generate_expression(statement.initializer, block_offsets, analysis)
+                _generate_expression(
+                    statement.initializer, block_offsets, analysis, label_ids
+                )
             )
             offset = next(slot_offsets)
             instructions.append(f"mov qword ptr [rbp - {offset}], rax")
@@ -335,12 +345,14 @@ def _generate_control_flow_block(
             continue
         if isinstance(statement, AssignmentStatement):
             instructions.extend(
-                _generate_assignment(statement, block_offsets, analysis)
+                _generate_assignment(statement, block_offsets, analysis, label_ids)
             )
             continue
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
-                _generate_expression(statement.expression, block_offsets, analysis)
+                _generate_expression(
+                    statement.expression, block_offsets, analysis, label_ids
+                )
             )
             continue
         if isinstance(statement, BlockStatement):
@@ -400,6 +412,7 @@ def _generate_control_flow_block(
                     block_offsets,
                     needs_frame,
                     analysis,
+                    label_ids,
                 )
             )
             continue
@@ -424,7 +437,7 @@ def _generate_if_statement(
     end_label = f".Lend{label_id}"
     false_label = else_label if statement.else_body is not None else end_label
     instructions = [
-        *_generate_expression(statement.condition, local_offsets, analysis),
+        *_generate_expression(statement.condition, local_offsets, analysis, label_ids),
         "cmp rax, 0",
         f"je {false_label}",
         *_generate_control_flow_block(
@@ -469,7 +482,7 @@ def _generate_while_statement(
     end_label = f".Lend{label_id}"
     return [
         f"{while_label}:",
-        *_generate_expression(statement.condition, local_offsets, analysis),
+        *_generate_expression(statement.condition, local_offsets, analysis, label_ids),
         "cmp rax, 0",
         f"je {end_label}",
         *_generate_control_flow_block(
@@ -491,6 +504,7 @@ def _generate_expression(
     expression: Expression,
     local_offsets: dict[str, int],
     analysis: Analysis,
+    label_ids: Iterator[int],
     stack_depth: int = 0,
 ) -> list[str]:
     if isinstance(expression, IntegerLiteral):
@@ -514,6 +528,7 @@ def _generate_expression(
                     argument,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth + index,
                 )
             )
@@ -563,8 +578,28 @@ def _generate_expression(
                 expression.operand,
                 local_offsets,
                 analysis,
+                label_ids,
                 stack_depth,
             ),
+            expression,
+            analysis,
+        )
+
+    if (
+        isinstance(expression, UnaryExpression)
+        and expression.operator is UnaryOperator.NEGATE
+    ):
+        return _normalize_expression_result(
+            [
+                *_generate_expression(
+                    expression.operand,
+                    local_offsets,
+                    analysis,
+                    label_ids,
+                    stack_depth,
+                ),
+                "neg rax",
+            ],
             expression,
             analysis,
         )
@@ -579,6 +614,7 @@ def _generate_expression(
                     expression.operand,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth,
                 ),
                 "not rax",
@@ -586,6 +622,83 @@ def _generate_expression(
             expression,
             analysis,
         )
+
+    if (
+        isinstance(expression, UnaryExpression)
+        and expression.operator is UnaryOperator.LOGICAL_NOT
+    ):
+        return [
+            *_generate_expression(
+                expression.operand,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            "cmp rax, 0",
+            "sete al",
+            "movzx rax, al",
+        ]
+
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator is BinaryOperator.LOGICAL_AND
+    ):
+        label_id = next(label_ids)
+        false_label = f".Llogical_false{label_id}"
+        end_label = f".Llogical_end{label_id}"
+        return [
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            "cmp rax, 0",
+            f"je {false_label}",
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            f"jmp {end_label}",
+            f"{false_label}:",
+            "xor rax, rax",
+            f"{end_label}:",
+        ]
+
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator is BinaryOperator.LOGICAL_OR
+    ):
+        label_id = next(label_ids)
+        true_label = f".Llogical_true{label_id}"
+        end_label = f".Llogical_end{label_id}"
+        return [
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            "cmp rax, 0",
+            f"jne {true_label}",
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            f"jmp {end_label}",
+            f"{true_label}:",
+            "mov rax, 1",
+            f"{end_label}:",
+        ]
 
     if isinstance(expression, BinaryExpression) and expression.operator in {
         BinaryOperator.SHIFT_LEFT,
@@ -596,6 +709,7 @@ def _generate_expression(
                 expression.left,
                 local_offsets,
                 analysis,
+                label_ids,
                 stack_depth,
             ),
             "push rax",
@@ -603,6 +717,7 @@ def _generate_expression(
                 expression.right,
                 local_offsets,
                 analysis,
+                label_ids,
                 stack_depth + 1,
             ),
             "mov rcx, rax",
@@ -655,6 +770,7 @@ def _generate_expression(
                     expression.left,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth,
                 ),
                 "push rax",
@@ -662,6 +778,7 @@ def _generate_expression(
                     expression.right,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth + 1,
                 ),
                 "pop rcx",
@@ -681,6 +798,7 @@ def _generate_expression(
                     expression.left,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth,
                 ),
                 "push rax",
@@ -688,6 +806,7 @@ def _generate_expression(
                     expression.right,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth + 1,
                 ),
                 "pop rcx",
@@ -707,6 +826,7 @@ def _generate_expression(
                     expression.left,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth,
                 ),
                 "push rax",
@@ -714,6 +834,7 @@ def _generate_expression(
                     expression.right,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth + 1,
                 ),
                 "pop rcx",
@@ -734,6 +855,7 @@ def _generate_expression(
                     expression.left,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth,
                 ),
                 "push rax",
@@ -741,6 +863,7 @@ def _generate_expression(
                     expression.right,
                     local_offsets,
                     analysis,
+                    label_ids,
                     stack_depth + 1,
                 ),
                 "pop rcx",
@@ -750,15 +873,16 @@ def _generate_expression(
             analysis,
         )
 
-    if (
-        isinstance(expression, BinaryExpression)
-        and expression.operator is BinaryOperator.LESS
-    ):
-        return [
+    if isinstance(expression, BinaryExpression) and expression.operator in {
+        BinaryOperator.DIVIDE,
+        BinaryOperator.REMAINDER,
+    }:
+        instructions = [
             *_generate_expression(
                 expression.left,
                 local_offsets,
                 analysis,
+                label_ids,
                 stack_depth,
             ),
             "push rax",
@@ -766,13 +890,92 @@ def _generate_expression(
                 expression.right,
                 local_offsets,
                 analysis,
+                label_ids,
+                stack_depth + 1,
+            ),
+            "mov rcx, rax",
+            "pop rax",
+        ]
+        result_type = analysis.type_of(expression)
+        wants_remainder = expression.operator is BinaryOperator.REMAINDER
+        result_move = ["mov rax, rdx"] if wants_remainder else []
+        normalization = _integer_normalization(result_type)
+        if is_unsigned_integer(result_type):
+            return [
+                *instructions,
+                "xor rdx, rdx",
+                "div rcx",
+                *result_move,
+                *normalization,
+            ]
+        if result_type != "i64":
+            return [
+                *instructions,
+                "cqo",
+                "idiv rcx",
+                *result_move,
+                *normalization,
+            ]
+        label_id = next(label_ids)
+        divide_label = f".Ldivide{label_id}"
+        end_label = f".Ldivide_end{label_id}"
+        overflow_result = ["xor rax, rax"] if wants_remainder else []
+        return [
+            *instructions,
+            "mov rdx, 9223372036854775808",
+            "cmp rax, rdx",
+            f"jne {divide_label}",
+            "cmp rcx, -1",
+            f"jne {divide_label}",
+            *overflow_result,
+            f"jmp {end_label}",
+            f"{divide_label}:",
+            "cqo",
+            "idiv rcx",
+            *result_move,
+            f"{end_label}:",
+        ]
+
+    signed_relational_instructions = {
+        BinaryOperator.LESS: "setl",
+        BinaryOperator.LESS_EQUAL: "setle",
+        BinaryOperator.GREATER: "setg",
+        BinaryOperator.GREATER_EQUAL: "setge",
+    }
+    unsigned_relational_instructions = {
+        BinaryOperator.LESS: "setb",
+        BinaryOperator.LESS_EQUAL: "setbe",
+        BinaryOperator.GREATER: "seta",
+        BinaryOperator.GREATER_EQUAL: "setae",
+    }
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator in signed_relational_instructions
+    ):
+        instructions = (
+            unsigned_relational_instructions
+            if is_unsigned_integer(analysis.type_of(expression.left))
+            else signed_relational_instructions
+        )
+        return [
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            "push rax",
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                label_ids,
                 stack_depth + 1,
             ),
             "pop rcx",
             "cmp rcx, rax",
-            "setb al"
-            if is_unsigned_integer(analysis.type_of(expression.left))
-            else "setl al",
+            f"{instructions[expression.operator]} al",
             "movzx rax, al",
         ]
 
@@ -785,6 +988,7 @@ def _generate_expression(
                 expression.left,
                 local_offsets,
                 analysis,
+                label_ids,
                 stack_depth,
             ),
             "push rax",
@@ -792,6 +996,7 @@ def _generate_expression(
                 expression.right,
                 local_offsets,
                 analysis,
+                label_ids,
                 stack_depth + 1,
             ),
             "pop rcx",
@@ -809,6 +1014,7 @@ def _generate_expression(
                 expression.left,
                 local_offsets,
                 analysis,
+                label_ids,
                 stack_depth,
             ),
             "push rax",
@@ -816,6 +1022,7 @@ def _generate_expression(
                 expression.right,
                 local_offsets,
                 analysis,
+                label_ids,
                 stack_depth + 1,
             ),
             "pop rcx",

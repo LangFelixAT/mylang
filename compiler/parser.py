@@ -62,17 +62,24 @@ _TOKEN_NAMES = {
     TokenKind.PLUS: "'+'",
     TokenKind.MINUS: "'-'",
     TokenKind.STAR: "'*'",
+    TokenKind.SLASH: "'/'",
+    TokenKind.PERCENT: "'%'",
     TokenKind.EQUAL: "'='",
     TokenKind.EQUAL_EQUAL: "'=='",
     TokenKind.BANG_EQUAL: "'!='",
     TokenKind.LESS: "'<'",
+    TokenKind.LESS_EQUAL: "'<='",
     TokenKind.GREATER: "'>'",
+    TokenKind.GREATER_EQUAL: "'>='",
     TokenKind.LEFT_SHIFT: "'<<'",
     TokenKind.RIGHT_SHIFT: "'>>'",
     TokenKind.AMPERSAND: "'&'",
+    TokenKind.AMPERSAND_AMPERSAND: "'&&'",
     TokenKind.PIPE: "'|'",
+    TokenKind.PIPE_PIPE: "'||'",
     TokenKind.CARET: "'^'",
     TokenKind.TILDE: "'~'",
+    TokenKind.BANG: "'!'",
     TokenKind.COMMA: "','",
     TokenKind.SEMICOLON: "';'",
     TokenKind.EOF: "end of file",
@@ -276,7 +283,41 @@ class _Parser:
         )
 
     def _parse_expression(self) -> Expression:
-        return self._parse_bitwise_or()
+        return self._parse_logical_or()
+
+    def _parse_logical_or(self) -> Expression:
+        expression = self._parse_logical_and()
+
+        while self._check(TokenKind.PIPE_PIPE):
+            operator_token = self._advance()
+            expression = BinaryExpression(
+                left=expression,
+                operator=BinaryOperator.LOGICAL_OR,
+                right=self._parse_logical_and(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
+            )
+
+        return expression
+
+    def _parse_logical_and(self) -> Expression:
+        expression = self._parse_bitwise_or()
+
+        while self._check(TokenKind.AMPERSAND_AMPERSAND):
+            operator_token = self._advance()
+            expression = BinaryExpression(
+                left=expression,
+                operator=BinaryOperator.LOGICAL_AND,
+                right=self._parse_bitwise_or(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
+            )
+
+        return expression
 
     def _parse_bitwise_or(self) -> Expression:
         expression = self._parse_bitwise_xor()
@@ -353,12 +394,18 @@ class _Parser:
 
     def _parse_comparison(self) -> Expression:
         expression = self._parse_shift()
+        operators = {
+            TokenKind.LESS: BinaryOperator.LESS,
+            TokenKind.LESS_EQUAL: BinaryOperator.LESS_EQUAL,
+            TokenKind.GREATER: BinaryOperator.GREATER,
+            TokenKind.GREATER_EQUAL: BinaryOperator.GREATER_EQUAL,
+        }
 
-        while self._check(TokenKind.LESS):
+        while self._peek().kind in operators:
             operator_token = self._advance()
             expression = BinaryExpression(
                 left=expression,
-                operator=BinaryOperator.LESS,
+                operator=operators[operator_token.kind],
                 right=self._parse_shift(),
                 location=SourceLocation(
                     line=operator_token.line,
@@ -414,12 +461,17 @@ class _Parser:
 
     def _parse_term(self) -> Expression:
         expression = self._parse_unary()
+        operators = {
+            TokenKind.STAR: BinaryOperator.MULTIPLY,
+            TokenKind.SLASH: BinaryOperator.DIVIDE,
+            TokenKind.PERCENT: BinaryOperator.REMAINDER,
+        }
 
-        while self._check(TokenKind.STAR):
+        while self._peek().kind in operators:
             operator_token = self._advance()
             expression = BinaryExpression(
                 left=expression,
-                operator=BinaryOperator.MULTIPLY,
+                operator=operators[operator_token.kind],
                 right=self._parse_unary(),
                 location=SourceLocation(
                     line=operator_token.line,
@@ -430,10 +482,15 @@ class _Parser:
         return expression
 
     def _parse_unary(self) -> Expression:
-        if self._check(TokenKind.TILDE):
+        operators = {
+            TokenKind.MINUS: UnaryOperator.NEGATE,
+            TokenKind.TILDE: UnaryOperator.BITWISE_NOT,
+            TokenKind.BANG: UnaryOperator.LOGICAL_NOT,
+        }
+        if self._peek().kind in operators:
             operator_token = self._advance()
             return UnaryExpression(
-                operator=UnaryOperator.BITWISE_NOT,
+                operator=operators[operator_token.kind],
                 operand=self._parse_unary(),
                 location=SourceLocation(
                     line=operator_token.line,

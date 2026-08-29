@@ -662,6 +662,152 @@ def test_rejects_out_of_range_eight_bit_literals(
     )
 
 
+def test_division_and_remainder_require_matching_integer_operands() -> None:
+    valid_program = parse(
+        tokenize(
+            """i32 quotient(i32 dividend, i32 divisor) {
+    return dividend / divisor;
+}
+
+u16 remainder(u16 dividend, u16 divisor) {
+    return dividend % divisor;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+    analyze(valid_program)
+
+    invalid_program = parse(
+        tokenize(
+            """i64 main() {
+    bool invalid = true / false;
+    return 42;
+}
+"""
+        )
+    )
+    with pytest.raises(SemanticError) as error:
+        analyze(invalid_program)
+
+    assert str(error.value) == (
+        "2:25: operator '/' requires operands of the same integer type, "
+        "found 'bool' and 'bool'"
+    )
+
+
+def test_unary_negation_wraps_integers_and_allows_signed_minimum_literals() -> None:
+    valid_program = parse(
+        tokenize(
+            """i8 minimum_i8() {
+    return -128;
+}
+
+i16 minimum_i16() {
+    return -32768;
+}
+
+i32 minimum_i32() {
+    return -2147483648;
+}
+
+i64 minimum_i64() {
+    return -9223372036854775808;
+}
+
+u8 unsigned_wrap() {
+    return -1;
+}
+
+bool contextual_negative(i8 value) {
+    return -1 < value;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+    analyze(valid_program)
+
+    invalid_program = parse(
+        tokenize(
+            """i64 main() {
+    i64 invalid = -true;
+    return 42;
+}
+"""
+        )
+    )
+    with pytest.raises(SemanticError) as error:
+        analyze(invalid_program)
+
+    assert str(error.value) == (
+        "2:19: operator '-' requires an integer operand, found 'bool'"
+    )
+
+
+def test_logical_operators_accept_only_boolean_operands() -> None:
+    valid_program = parse(
+        tokenize(
+            """bool combine(bool left, bool right) {
+    return !left || left && right;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+    analyze(valid_program)
+
+    invalid_program = parse(
+        tokenize(
+            """i64 main() {
+    bool invalid = true && 1;
+    return 42;
+}
+"""
+        )
+    )
+    with pytest.raises(SemanticError) as error:
+        analyze(invalid_program)
+
+    assert str(error.value) == (
+        "2:25: operator '&&' requires 'bool' operands, found 'bool' and 'i64'"
+    )
+
+
+def test_complete_relational_family_accepts_matching_integer_operands() -> None:
+    program = parse(
+        tokenize(
+            """bool greater(i32 left, i32 right) {
+    return left > right;
+}
+
+bool less_equal(u16 left, u16 right) {
+    return left <= right;
+}
+
+bool greater_equal(i64 left, i64 right) {
+    return left >= right;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
 def test_less_than_requires_integer_operands() -> None:
     program = parse(
         tokenize(

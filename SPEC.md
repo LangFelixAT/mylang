@@ -49,16 +49,18 @@ return_statement     = "return", expression, ";";
 break_statement      = "break", ";";
 continue_statement   = "continue", ";";
 
-expression           = bitwise_or;
+expression           = logical_or;
+logical_or           = logical_and, { "||", logical_and };
+logical_and          = bitwise_or, { "&&", bitwise_or };
 bitwise_or           = bitwise_xor, { "|", bitwise_xor };
 bitwise_xor          = bitwise_and, { "^", bitwise_and };
 bitwise_and          = equality, { "&", equality };
 equality             = comparison, { ("==" | "!="), comparison };
-comparison           = shift, { "<", shift };
+comparison           = shift, { ("<" | "<=" | ">" | ">="), shift };
 shift                = additive, { ("<<" | ">>"), additive };
 additive             = term, { ("+" | "-"), term };
-term                 = unary, { "*", unary };
-unary                = "~", unary | primary;
+term                 = unary, { ("*" | "/" | "%"), unary };
+unary                = ("-" | "~" | "!"), unary | primary;
 primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | call_expression | conversion_expression
                      | "(", expression, ")";
@@ -69,9 +71,11 @@ argument_list        = expression, { ",", expression };
 ```
 
 Binary operators associate from left to right. Operator precedence from
-tightest to loosest is `~`, `*`, `+`/`-`, `<<`/`>>`, `<`, `==`/`!=`, `&`,
-`^`, then `|`. The unary `~` operator associates from right to left. Operand
-and argument expressions are evaluated from left to right.
+tightest to loosest is unary `-`/`~`/`!`, `*`/`/`/`%`, `+`/`-`, `<<`/`>>`,
+`<`/`<=`/`>`/`>=`, `==`/`!=`, `&`, `^`, `|`, `&&`, then `||`. Unary
+operators associate from right to left. Operands and arguments are evaluated
+from left to right. The right operand of `&&` or `||` is evaluated only when
+required to determine the result.
 
 ## Types and values
 
@@ -84,12 +88,24 @@ An integer literal receives a concrete integer type from its destination or
 integer-expression context. This includes variable declarations, assignments,
 returns, arguments, and an adjacent concrete integer operand. A literal without
 a concrete integer context defaults to `i64`. A literal that does not fit its
-resolved type is an error.
+resolved type is an error. Unary `-` is part of a negative literal's expression,
+so a signed minimum such as `-128` is valid in `i8` context even though the
+positive magnitude `128` alone is not.
 
-`+`, `-`, and `*` require operands of the same integer type and produce that
-type. The `<` operator also requires operands of the same integer type; it
-performs a signed comparison for `iN` and an unsigned comparison for `uN`.
-Concrete integer values of different types never convert or mix implicitly.
+Binary `+`, `-`, `*`, `/`, and `%` require operands of the same integer type and
+produce that type. Unary `-` requires an integer, preserves its type, and wraps
+at that width; unsigned negation is valid. Concrete integer values of different
+types never convert or mix implicitly.
+
+Unsigned `/` and `%` use ordinary quotient and remainder. Signed division
+truncates toward zero, and a nonzero remainder has the dividend's sign. Division
+by zero traps and is never undefined behavior. For a signed type's minimum value
+`MIN`, `MIN / -1` produces `MIN` and `MIN % -1` produces zero. For nonzero
+`b`, these rules
+preserve `a == (a / b) * b + a % b` under the language's wrapping arithmetic.
+
+`<`, `<=`, `>`, and `>=` require operands of the same integer type and produce
+`bool`. They perform signed ordering for `iN` and unsigned ordering for `uN`.
 
 `&`, `^`, and `|` require operands of the same integer type and produce that
 type. They operate independently on every representation bit. Unary `~`
@@ -124,7 +140,10 @@ affect truncation. Like `bitcast`, neither conversion target contextually types
 its operand, and each operand is evaluated exactly once.
 
 `bool` has the values `true` and `false`, represented as `1` and `0`. There is no
-implicit conversion between `bool` and an integer type.
+implicit conversion between `bool` and an integer type. Unary `!` requires
+`bool` and inverts it. `&&` and `||` require `bool` operands and produce `bool`;
+`&&` skips its right operand when the left is `false`, while `||` skips it when
+the left is `true`.
 
 `==` and `!=` require operands of the same type and produce `bool`. Variable
 initializers, assignments, arguments, and returned values must match their

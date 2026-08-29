@@ -718,6 +718,48 @@ wrapping arithmetic, bitwise operations, signed and unsigned comparisons,
 ordinary and oversized shifts, same-width bitcasts, every widening boundary,
 and truncation through adjacent widths before returning 42 as native code.
 
+## Version 18: complete scalar operator family
+
+Version 18 completes the ordinary scalar expression operators with unary
+negation, division and remainder, the full relational family, and strict Boolean
+logic:
+
+```text
+i32 quotient = -7 / 3;
+i32 remainder = -7 % 3;
+bool in_range = minimum <= value && value <= maximum;
+bool outside = !in_range || value > maximum;
+```
+
+Unary `-` preserves the concrete integer type and wraps at its width, including
+for unsigned integers. A negated literal remains contextual, so `-1 < byte`
+infers the type of `byte`, and each signed minimum literal is expressible even
+though its positive magnitude is one beyond that type's maximum.
+
+`/` and `%` join `*` at multiplicative precedence. Operands must have the same
+integer type. Signed division truncates toward zero, remainder follows the
+dividend's sign, and unsigned operations use ordinary quotient and remainder.
+Division by zero traps. The signed `MIN / -1` case produces `MIN` and
+`MIN % -1` produces zero instead of inheriting x86-64's divide-overflow fault.
+The backend handles that 64-bit special case explicitly; narrower results wrap
+through their normal width canonicalization.
+
+The relational level now contains `<`, `<=`, `>`, and `>=`, using signed or
+unsigned ordering according to the operand type. Equality remains available to
+both matching integers and matching Boolean values.
+
+Boolean `!`, `&&`, and `||` accept only `bool`. Logical AND and OR bind more
+loosely than every bitwise operator and evaluate left to right with conventional
+short-circuiting. The code generator gives logical expressions deterministic
+branch labels from the same per-program counter used by control flow.
+
+The file-backed `examples/complete_operators.my` acceptance program covers
+signed and unsigned ordering, contextual and wrapping negation, signed remainder
+rules, the `MIN / -1` cases, multiplicative precedence, and both directions of
+short-circuit evaluation. Its skipped operands call an intentionally trapping
+divide-by-zero function, making eager evaluation fail observably, and the valid
+program returns 42 as native code.
+
 ## Long-term constraints
 
 These guide the language's long-term design; some are already implemented:

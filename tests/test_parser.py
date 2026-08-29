@@ -214,6 +214,56 @@ def test_comparisons_have_lower_precedence_than_arithmetic() -> None:
     )
 
 
+def test_parses_complete_relational_operator_family() -> None:
+    source = """i64 main() {
+    bool greater = 1 > 2;
+    bool less_equal = 1 <= 2;
+    bool greater_equal = 1 >= 2;
+    return 0;
+}
+"""
+
+    statements = parse(tokenize(source)).functions[0].body.statements
+
+    assert [statement.initializer.operator for statement in statements[:3]] == [
+        BinaryOperator.GREATER,
+        BinaryOperator.LESS_EQUAL,
+        BinaryOperator.GREATER_EQUAL,
+    ]
+
+
+def test_parses_logical_operators_with_short_circuit_precedence() -> None:
+    source = """i64 main() {
+    bool answer = !false || 1 < 2 && 3 < 4;
+    return 0;
+}
+"""
+
+    declaration = parse(tokenize(source)).functions[0].body.statements[0]
+    assert isinstance(declaration, VariableDeclaration)
+
+    assert declaration.initializer == BinaryExpression(
+        left=UnaryExpression(
+            operator=UnaryOperator.LOGICAL_NOT,
+            operand=BooleanLiteral(value=False),
+        ),
+        operator=BinaryOperator.LOGICAL_OR,
+        right=BinaryExpression(
+            left=BinaryExpression(
+                left=IntegerLiteral(value=1),
+                operator=BinaryOperator.LESS,
+                right=IntegerLiteral(value=2),
+            ),
+            operator=BinaryOperator.LOGICAL_AND,
+            right=BinaryExpression(
+                left=IntegerLiteral(value=3),
+                operator=BinaryOperator.LESS,
+                right=IntegerLiteral(value=4),
+            ),
+        ),
+    )
+
+
 def test_parses_not_equal_comparison() -> None:
     source = """i64 main() {
     bool answer = true != false;
@@ -506,6 +556,62 @@ i64 main() {
         operand=NameExpression(
             name="value",
             location=SourceLocation(line=6, column=25),
+        ),
+    )
+
+
+def test_parses_division_and_remainder_with_multiplicative_precedence() -> None:
+    source = """i64 main() {
+    return 24 / 3 * 2 % 5;
+}
+"""
+
+    return_statement = parse(tokenize(source)).functions[0].body.statements[0]
+    assert isinstance(return_statement, ReturnStatement)
+
+    assert return_statement.expression == BinaryExpression(
+        left=BinaryExpression(
+            left=BinaryExpression(
+                left=IntegerLiteral(value=24),
+                operator=BinaryOperator.DIVIDE,
+                right=IntegerLiteral(value=3),
+            ),
+            operator=BinaryOperator.MULTIPLY,
+            right=IntegerLiteral(value=2),
+        ),
+        operator=BinaryOperator.REMAINDER,
+        right=IntegerLiteral(value=5),
+    )
+
+
+def test_parses_unary_negation_with_unary_and_multiplicative_precedence() -> None:
+    source = """i64 negate(i64 value) {
+    return -~value * -2;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+
+    return_statement = parse(tokenize(source)).functions[0].body.statements[0]
+    assert isinstance(return_statement, ReturnStatement)
+
+    assert return_statement.expression == BinaryExpression(
+        left=UnaryExpression(
+            operator=UnaryOperator.NEGATE,
+            operand=UnaryExpression(
+                operator=UnaryOperator.BITWISE_NOT,
+                operand=NameExpression(
+                    name="value",
+                    location=SourceLocation(line=2, column=14),
+                ),
+            ),
+        ),
+        operator=BinaryOperator.MULTIPLY,
+        right=UnaryExpression(
+            operator=UnaryOperator.NEGATE,
+            operand=IntegerLiteral(value=2),
         ),
     )
 
@@ -803,6 +909,22 @@ def test_reports_a_truncated_parameter_list_as_a_missing_type() -> None:
         (
             "i64 main() { return 1 <<",
             "1:25: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return 1 /",
+            "1:24: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return 1 <=",
+            "1:25: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return true &&",
+            "1:28: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return !",
+            "1:22: expected expression, found end of file",
         ),
         (
             "i64 main() { return bitcast<u64>(",

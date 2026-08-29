@@ -173,6 +173,76 @@ i64 main() {
     assert "not rax\n    movsx rax, al" in assembly
 
 
+def test_generates_defined_signed_and_unsigned_division_and_remainder() -> None:
+    program = parse(
+        tokenize(
+            """i64 signed_divide(i64 dividend, i64 divisor) {
+    return dividend / divisor;
+}
+
+i64 signed_remainder(i64 dividend, i64 divisor) {
+    return dividend % divisor;
+}
+
+u32 unsigned_divide(u32 dividend, u32 divisor) {
+    return dividend / divisor;
+}
+
+u32 unsigned_remainder(u32 dividend, u32 divisor) {
+    return dividend % divisor;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    instruction_lines = [line.strip() for line in assembly.splitlines()]
+    assert instruction_lines.count("idiv rcx") == 2
+    assert instruction_lines.count("div rcx") == 2
+    assert assembly.count("cqo") == 2
+    assert assembly.count("xor rdx, rdx\n    div rcx") == 2
+    assert assembly.count("mov rax, rdx") == 2
+    assert "mov rdx, 9223372036854775808" in assembly
+    assert "cmp rcx, -1" in assembly
+    assert ".Ldivide0:" in assembly
+    assert ".Ldivide_end0:" in assembly
+    assert "xor rax, rax\n    jmp .Ldivide_end1" in assembly
+
+
+def test_generates_wrapping_unary_negation_at_the_result_width() -> None:
+    program = parse(
+        tokenize(
+            """i8 minimum_i8() {
+    return -128;
+}
+
+u8 wrapped_u8() {
+    return -1;
+}
+
+i64 minimum_i64() {
+    return -9223372036854775808;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "mov rax, 128\n    neg rax\n    movsx rax, al" in assembly
+    assert "mov rax, 1\n    neg rax\n    movzx rax, al" in assembly
+    assert "mov rax, 9223372036854775808\n    neg rax" in assembly
+
+
 def test_canonicalizes_sixteen_and_thirty_two_bit_expression_results() -> None:
     program = parse(
         tokenize(
@@ -528,6 +598,94 @@ main:
     ret
 """
     )
+
+
+def test_generates_short_circuit_logical_operations() -> None:
+    program = parse(
+        tokenize(
+            """bool side_effect() {
+    return true;
+}
+
+i64 main() {
+    bool conjunction = false && side_effect();
+    bool disjunction = true || side_effect();
+    bool negated = !false;
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert (
+        """mov rax, 0
+    cmp rax, 0
+    je .Llogical_false0
+    call side_effect
+    jmp .Llogical_end0
+.Llogical_false0:
+    xor rax, rax
+.Llogical_end0:"""
+        in assembly
+    )
+    assert (
+        """mov rax, 1
+    cmp rax, 0
+    jne .Llogical_true1
+    call side_effect
+    jmp .Llogical_end1
+.Llogical_true1:
+    mov rax, 1
+.Llogical_end1:"""
+        in assembly
+    )
+    assert "mov rax, 0\n    cmp rax, 0\n    sete al\n    movzx rax, al" in assembly
+
+
+def test_generates_signed_and_unsigned_complete_relational_family() -> None:
+    program = parse(
+        tokenize(
+            """bool signed_greater(i32 left, i32 right) {
+    return left > right;
+}
+
+bool signed_less_equal(i32 left, i32 right) {
+    return left <= right;
+}
+
+bool signed_greater_equal(i32 left, i32 right) {
+    return left >= right;
+}
+
+bool unsigned_greater(u32 left, u32 right) {
+    return left > right;
+}
+
+bool unsigned_less_equal(u32 left, u32 right) {
+    return left <= right;
+}
+
+bool unsigned_greater_equal(u32 left, u32 right) {
+    return left >= right;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "setg al" in assembly
+    assert "setle al" in assembly
+    assert "setge al" in assembly
+    assert "seta al" in assembly
+    assert "setbe al" in assembly
+    assert "setae al" in assembly
 
 
 def test_generates_equality_comparison() -> None:
@@ -1456,6 +1614,43 @@ def test_generated_complete_fixed_width_integers_return_expected_result(
     assert clang is not None, "Clang must be installed to run this integration test"
 
     source = (PROJECT_ROOT / "examples" / "fixed_width_integers.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_complete_scalar_operators_return_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "complete_operators.my").read_text(
         encoding="utf-8"
     )
     program = parse(tokenize(source))

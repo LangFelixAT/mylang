@@ -36,8 +36,12 @@ _KEYWORDS = {
 _DOUBLE_CHARACTER_TOKENS = {
     "==": TokenKind.EQUAL_EQUAL,
     "!=": TokenKind.BANG_EQUAL,
+    "<=": TokenKind.LESS_EQUAL,
+    ">=": TokenKind.GREATER_EQUAL,
     "<<": TokenKind.LEFT_SHIFT,
     ">>": TokenKind.RIGHT_SHIFT,
+    "&&": TokenKind.AMPERSAND_AMPERSAND,
+    "||": TokenKind.PIPE_PIPE,
 }
 
 _SINGLE_CHARACTER_TOKENS = {
@@ -48,6 +52,8 @@ _SINGLE_CHARACTER_TOKENS = {
     "+": TokenKind.PLUS,
     "-": TokenKind.MINUS,
     "*": TokenKind.STAR,
+    "/": TokenKind.SLASH,
+    "%": TokenKind.PERCENT,
     "=": TokenKind.EQUAL,
     "<": TokenKind.LESS,
     ">": TokenKind.GREATER,
@@ -55,6 +61,7 @@ _SINGLE_CHARACTER_TOKENS = {
     "|": TokenKind.PIPE,
     "^": TokenKind.CARET,
     "~": TokenKind.TILDE,
+    "!": TokenKind.BANG,
     ",": TokenKind.COMMA,
     ";": TokenKind.SEMICOLON,
 }
