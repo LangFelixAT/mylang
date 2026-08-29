@@ -82,11 +82,16 @@ when its target CPU masks shift counts, as x86-64 does.
 
 ### Conversions state their intent
 
-MyLang will distinguish numeric conversion, narrowing or truncation, bit
-reinterpretation, and integer-pointer conversion. One C-style cast will not
-silently cover all of these operations. Their exact spelling is deliberately
-undecided, but conversions that can discard information or change memory
-interpretation will remain visible in source.
+MyLang distinguishes numeric conversion, widening, narrowing or truncation, bit
+reinterpretation, and integer-pointer conversion. One C-style cast does not
+silently cover all of these operations.
+
+`bitcast<T>(value)` is the representation-preserving operation. Source and
+target must have the same width, every bit remains unchanged, and the operation
+has no runtime cost. Named `widen<T>(value)` and `truncate<T>(value)` operations
+are the intended direction for different-width integers; their exact rules will
+be finalized with the first narrow integer types. Checked numeric conversion and
+integer-pointer conversion remain separate future designs.
 
 ### Values, arrays, and pointers remain distinct
 
@@ -136,8 +141,8 @@ separate compiler milestones.
 The direction above intentionally leaves these details unresolved until their
 implementation milestone:
 
-- the exact syntax and failure behavior of numeric, truncating, bitwise, and
-  pointer conversions;
+- the exact rules and failure behavior of checked numeric, widening, truncating,
+  and pointer conversions;
 - raw-pointer syntax, null representation, pointer arithmetic, and alignment
   requirements;
 - the syntax and default layout policy for structs, packed data, and foreign

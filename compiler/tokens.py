@@ -20,6 +20,7 @@ class TokenKind(Enum):
     WHILE = auto()
     BREAK = auto()
     CONTINUE = auto()
+    BITCAST = auto()
 
     IDENTIFIER = auto()
     INTEGER = auto()
@@ -35,6 +36,7 @@ class TokenKind(Enum):
     EQUAL_EQUAL = auto()
     BANG_EQUAL = auto()
     LESS = auto()
+    GREATER = auto()
     LEFT_SHIFT = auto()
     RIGHT_SHIFT = auto()
     AMPERSAND = auto()

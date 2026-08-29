@@ -612,6 +612,37 @@ language-defined oversized result. The file-backed
 counts of 64 and 65, the maximum `u64` count, signed behavior, and precedence
 before returning 42 as native code.
 
+## Version 15: explicit same-width bitcasts
+
+Version 15 introduces the first explicit conversion operation:
+
+```text
+u64 bits = bitcast<u64>(signed_value);
+i64 signed_value = bitcast<i64>(bits);
+```
+
+`bitcast<T>(value)` requires the source and target to be integer types with the
+same width. It preserves every representation bit and changes only the static
+type through which those bits are interpreted. The initial `i64` and `u64`
+cases therefore emit no conversion instruction.
+
+The target type never supplies context to the operand. An untyped literal inside
+`bitcast` defaults to `i64`, while an already typed value retains its source
+type. The operand evaluates exactly once, including when it contains a function
+call.
+
+`bool` is not an integer representation type and cannot be bitcast. Different
+widths will use separately named widening or truncating operations rather than
+overloading `bitcast` or adopting a general C-style cast.
+
+The syntax reserves `bitcast` and uses `<` and `>` around its target type. A
+standalone `>` is a structural token but is not currently a greater-than
+comparison operator.
+
+The file-backed `examples/bitcasts.my` acceptance program reinterprets all-one
+and sign-bit patterns in both directions, performs a nested round trip, bitcasts
+a function-call result, and returns 42 as native code.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

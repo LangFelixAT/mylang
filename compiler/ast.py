@@ -29,6 +29,12 @@ class UnaryOperator(Enum):
     BITWISE_NOT = auto()
 
 
+class ConversionOperator(Enum):
+    """Explicit conversion operations supported by the language."""
+
+    BITCAST = auto()
+
+
 @dataclass(frozen=True, slots=True)
 class SourceLocation:
     line: int
@@ -75,6 +81,14 @@ class UnaryExpression:
     location: SourceLocation | None = field(default=None, compare=False)
 
 
+@dataclass(frozen=True, slots=True)
+class ConversionExpression:
+    operator: ConversionOperator
+    target_type: str
+    operand: Expression
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
 Expression: TypeAlias = (
     IntegerLiteral
     | BooleanLiteral
@@ -82,6 +96,7 @@ Expression: TypeAlias = (
     | CallExpression
     | BinaryExpression
     | UnaryExpression
+    | ConversionExpression
 )
 
 

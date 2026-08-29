@@ -39,7 +39,8 @@ The agreed semantic direction is recorded in [DESIGN.md](DESIGN.md); syntax and
 edge cases listed there as open remain to be decided at the relevant milestone.
 
 - Machine integers: fixed-width signed and unsigned types, contextual literals,
-  and explicit conversions. (`u64` and contextual decimal literals complete)
+  and explicit conversions. (`u64`, contextual literals, and same-width integer
+  bitcasts complete)
 - Bit manipulation: hexadecimal and binary literals, bitwise operations, and
   shifts with documented edge-case behavior. (complete)
 - Memory values: fixed-size arrays and structs with predictable layout.

@@ -12,6 +12,8 @@ from compiler.ast import (
     BreakStatement,
     CallExpression,
     ContinueStatement,
+    ConversionExpression,
+    ConversionOperator,
     Expression,
     ExpressionStatement,
     Function,
@@ -42,6 +44,7 @@ _TOKEN_NAMES = {
     TokenKind.WHILE: "'while'",
     TokenKind.BREAK: "'break'",
     TokenKind.CONTINUE: "'continue'",
+    TokenKind.BITCAST: "'bitcast'",
     TokenKind.IDENTIFIER: "identifier",
     TokenKind.INTEGER: "integer",
     TokenKind.LEFT_PAREN: "'('",
@@ -55,6 +58,7 @@ _TOKEN_NAMES = {
     TokenKind.EQUAL_EQUAL: "'=='",
     TokenKind.BANG_EQUAL: "'!='",
     TokenKind.LESS: "'<'",
+    TokenKind.GREATER: "'>'",
     TokenKind.LEFT_SHIFT: "'<<'",
     TokenKind.RIGHT_SHIFT: "'>>'",
     TokenKind.AMPERSAND: "'&'",
@@ -428,6 +432,9 @@ class _Parser:
         return self._parse_primary()
 
     def _parse_primary(self) -> Expression:
+        if self._check(TokenKind.BITCAST):
+            return self._parse_conversion_expression()
+
         if self._check(TokenKind.LEFT_PAREN):
             self._advance()
             expression = self._parse_expression()
@@ -471,6 +478,24 @@ class _Parser:
             value=token.value,
             location=SourceLocation(line=token.line, column=token.column),
             spelling=token.lexeme,
+        )
+
+    def _parse_conversion_expression(self) -> ConversionExpression:
+        operator_token = self._consume(TokenKind.BITCAST)
+        self._consume(TokenKind.LESS)
+        target_type = self._parse_type()
+        self._consume(TokenKind.GREATER)
+        self._consume(TokenKind.LEFT_PAREN)
+        operand = self._parse_expression()
+        self._consume(TokenKind.RIGHT_PAREN)
+        return ConversionExpression(
+            operator=ConversionOperator.BITCAST,
+            target_type=target_type.lexeme,
+            operand=operand,
+            location=SourceLocation(
+                line=operator_token.line,
+                column=operator_token.column,
+            ),
         )
 
     def _consume(self, kind: TokenKind) -> Token:

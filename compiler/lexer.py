@@ -22,6 +22,7 @@ _KEYWORDS = {
     "while": TokenKind.WHILE,
     "break": TokenKind.BREAK,
     "continue": TokenKind.CONTINUE,
+    "bitcast": TokenKind.BITCAST,
 }
 
 _DOUBLE_CHARACTER_TOKENS = {
@@ -41,6 +42,7 @@ _SINGLE_CHARACTER_TOKENS = {
     "*": TokenKind.STAR,
     "=": TokenKind.EQUAL,
     "<": TokenKind.LESS,
+    ">": TokenKind.GREATER,
     "&": TokenKind.AMPERSAND,
     "|": TokenKind.PIPE,
     "^": TokenKind.CARET,

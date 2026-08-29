@@ -13,7 +13,8 @@ The compiler supports initialized and mutable `i64`, `u64`, and `bool` local
 variables, contextual decimal, hexadecimal, and binary integer literals with
 digit separators, lexical block scopes, strict type checking, signed and
 unsigned comparisons, bitwise `&`, `^`, `|`, and `~`, defined `<<` and `>>`
-shifts, ordinary `if`/`else if` and `while` control flow, early
+shifts, zero-cost `bitcast<T>` signedness reinterpretation, ordinary
+`if`/`else if` and `while` control flow, early
 returns, `break`, `continue`, and line comments.
 Programs can define functions with typed register and stack parameters, use
 standalone lexical blocks, and use calls as expressions or statements before

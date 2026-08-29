@@ -10,6 +10,8 @@ from compiler.ast import (
     BreakStatement,
     CallExpression,
     ContinueStatement,
+    ConversionExpression,
+    ConversionOperator,
     ExpressionStatement,
     Function,
     IfStatement,
@@ -401,6 +403,29 @@ def test_parses_shift_precedence_and_left_associativity() -> None:
     )
 
 
+def test_parses_bitcast_with_an_explicit_target_type() -> None:
+    source = """u64 as_unsigned(i64 value) {
+    return bitcast<u64>(value);
+}
+
+i64 main() {
+    return 42;
+}
+"""
+
+    return_statement = parse(tokenize(source)).functions[0].body.statements[-1]
+    assert isinstance(return_statement, ReturnStatement)
+
+    assert return_statement.expression == ConversionExpression(
+        operator=ConversionOperator.BITCAST,
+        target_type="u64",
+        operand=NameExpression(
+            name="value",
+            location=SourceLocation(line=2, column=25),
+        ),
+    )
+
+
 def test_parentheses_override_operator_precedence() -> None:
     source = "i64 main() { return (1 + 2) * 3; }"
 
@@ -694,6 +719,14 @@ def test_reports_a_truncated_parameter_list_as_a_missing_type() -> None:
         (
             "i64 main() { return 1 <<",
             "1:25: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return bitcast<u64>(",
+            "1:34: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return bitcast<u64(value)",
+            "1:32: expected '>', found '('",
         ),
         (
             """i64 main() {

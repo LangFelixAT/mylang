@@ -12,7 +12,7 @@ insignificant. `//` begins a comment that continues through the end of the line.
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i64`,
 `u64`, `bool`, `true`, `false`, `if`, `else`, `while`, `break`, `continue`,
-and `return`.
+`return`, and `bitcast`.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -58,8 +58,11 @@ additive             = term, { ("+" | "-"), term };
 term                 = unary, { "*", unary };
 unary                = "~", unary | primary;
 primary              = INTEGER | "true" | "false" | IDENTIFIER
-                     | call_expression | "(", expression, ")";
+                     | call_expression | conversion_expression
+                     | "(", expression, ")";
 call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
+conversion_expression = "bitcast", "<", type, ">",
+                        "(", expression, ")";
 argument_list        = expression, { ",", expression };
 ```
 
@@ -100,6 +103,12 @@ For a count of 64 or greater, left shift and unsigned right shift produce zero.
 Signed right shift produces zero for a nonnegative value and `-1` for a negative
 value. This behavior is part of the language and does not inherit x86-64's
 modulo-64 count masking.
+
+`bitcast<T>(value)` requires `T` and the operand to be integer types of the same
+width. It preserves every representation bit and produces `T` without a runtime
+conversion instruction. The target type does not provide context to an integer
+literal operand; such a literal defaults to `i64` as it would without the
+bitcast. The operand is evaluated exactly once.
 
 `bool` has the values `true` and `false`, represented as `1` and `0`. There is no
 implicit conversion between `bool` and an integer type.

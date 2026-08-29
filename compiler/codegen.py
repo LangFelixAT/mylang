@@ -13,6 +13,8 @@ from compiler.ast import (
     BreakStatement,
     CallExpression,
     ContinueStatement,
+    ConversionExpression,
+    ConversionOperator,
     Expression,
     ExpressionStatement,
     Function,
@@ -240,6 +242,8 @@ def _expression_contains_call(expression: Expression) -> bool:
         return _expression_contains_call(expression.left) or _expression_contains_call(
             expression.right
         )
+    if isinstance(expression, ConversionExpression):
+        return _expression_contains_call(expression.operand)
     if isinstance(expression, UnaryExpression):
         return _expression_contains_call(expression.operand)
     return False
@@ -522,6 +526,17 @@ def _generate_expression(
         cleanup_size = (temporary_slot_count + needs_padding) * 8
         instructions.append(f"add rsp, {cleanup_size}")
         return instructions
+
+    if (
+        isinstance(expression, ConversionExpression)
+        and expression.operator is ConversionOperator.BITCAST
+    ):
+        return _generate_expression(
+            expression.operand,
+            local_offsets,
+            analysis,
+            stack_depth,
+        )
 
     if (
         isinstance(expression, UnaryExpression)

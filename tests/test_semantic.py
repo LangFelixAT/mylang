@@ -286,6 +286,79 @@ def test_shift_left_operand_must_be_an_integer() -> None:
     )
 
 
+def test_bitcast_changes_signedness_without_changing_integer_width() -> None:
+    program = parse(
+        tokenize(
+            """u64 as_unsigned(i64 value) {
+    return bitcast<u64>(value);
+}
+
+i64 as_signed(u64 value) {
+    return bitcast<i64>(value);
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_bitcast_target_does_not_contextually_type_its_literal_operand() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u64 value = bitcast<u64>(0xffff_ffff_ffff_ffff);
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:30: integer literal 0xffff_ffff_ffff_ffff does not fit in type 'i64'"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_type", "target_type"),
+    [
+        ("i64", "bool"),
+        ("bool", "i64"),
+    ],
+)
+def test_bitcast_requires_same_width_integer_types(
+    source_type: str,
+    target_type: str,
+) -> None:
+    program = parse(
+        tokenize(
+            f"""{target_type} invalid({source_type} value) {{
+    return bitcast<{target_type}>(value);
+}}
+
+i64 main() {{
+    return 42;
+}}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:12: bitcast requires source and target integer types "
+        f"of the same width, found {source_type!r} and {target_type!r}"
+    )
+
+
 def test_less_than_requires_integer_operands() -> None:
     program = parse(
         tokenize(

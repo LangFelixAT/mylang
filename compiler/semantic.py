@@ -13,6 +13,8 @@ from compiler.ast import (
     BreakStatement,
     CallExpression,
     ContinueStatement,
+    ConversionExpression,
+    ConversionOperator,
     Expression,
     ExpressionStatement,
     Function,
@@ -36,6 +38,11 @@ class SemanticError(ValueError):
 _INTEGER_MAXIMUMS = {
     "i64": 2**63 - 1,
     "u64": 2**64 - 1,
+}
+
+_INTEGER_WIDTHS = {
+    "i64": 64,
+    "u64": 64,
 }
 
 
@@ -536,6 +543,35 @@ def _analyze_expression(
             expression,
             function.return_type,
         )
+
+    if isinstance(expression, ConversionExpression):
+        operator_location = expression.location or error_location
+        source_type = _analyze_expression(
+            expression.operand,
+            scopes,
+            analysis,
+            error_location,
+        )
+        if isinstance(source_type, _ContextualInteger):
+            source_type = _resolve_contextual_integer(
+                source_type,
+                "i64",
+                analysis,
+            )
+        if expression.operator is ConversionOperator.BITCAST:
+            target_type = expression.target_type
+            if (
+                source_type not in _INTEGER_WIDTHS
+                or target_type not in _INTEGER_WIDTHS
+                or _INTEGER_WIDTHS[source_type] != _INTEGER_WIDTHS[target_type]
+            ):
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "bitcast requires source and target integer types "
+                    "of the same width, "
+                    f"found {source_type!r} and {target_type!r}"
+                )
+            return _record_expression_type(analysis, expression, target_type)
 
     if isinstance(expression, UnaryExpression):
         operator_location = expression.location or error_location

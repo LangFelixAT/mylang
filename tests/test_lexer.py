@@ -58,10 +58,13 @@ def test_fn_is_not_a_reserved_keyword() -> None:
 
 
 def test_arrow_is_not_an_operator() -> None:
-    with pytest.raises(LexerError) as error:
-        tokenize("->")
+    tokens = tokenize("->")
 
-    assert str(error.value) == "1:2: unexpected character '>'"
+    assert [token.kind for token in tokens] == [
+        TokenKind.MINUS,
+        TokenKind.GREATER,
+        TokenKind.EOF,
+    ]
 
 
 def test_tokenizes_variable_initializer_operator() -> None:
@@ -111,6 +114,21 @@ def test_tokenizes_shift_operators_without_changing_single_angle_brackets() -> N
         TokenKind.LESS,
         TokenKind.LEFT_SHIFT,
         TokenKind.RIGHT_SHIFT,
+        TokenKind.EOF,
+    ]
+
+
+def test_tokenizes_bitcast_with_a_type_argument() -> None:
+    tokens = tokenize("bitcast<u64>(value)")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.BITCAST,
+        TokenKind.LESS,
+        TokenKind.U64,
+        TokenKind.GREATER,
+        TokenKind.LEFT_PAREN,
+        TokenKind.IDENTIFIER,
+        TokenKind.RIGHT_PAREN,
         TokenKind.EOF,
     ]
 

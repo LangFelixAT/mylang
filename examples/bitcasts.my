@@ -1,0 +1,32 @@
+i64 all_ones() {
+    return ~0;
+}
+
+u64 unsigned_all_ones() {
+    return bitcast<u64>(all_ones());
+}
+
+u64 round_trip(u64 value) {
+    return bitcast<u64>(bitcast<i64>(value));
+}
+
+i64 main() {
+    u64 all_bits = 0xffff_ffff_ffff_ffff;
+    if (unsigned_all_ones() != all_bits) {
+        return 1;
+    }
+    if (bitcast<i64>(all_bits) != ~0) {
+        return 2;
+    }
+
+    u64 pattern = 0x8000_0000_0000_002a;
+    if (round_trip(pattern) != pattern) {
+        return 3;
+    }
+
+    u64 literal_bits = bitcast<u64>(42);
+    if (literal_bits != 42) {
+        return 4;
+    }
+    return 42;
+}
