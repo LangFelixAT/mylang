@@ -46,9 +46,12 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Scalar operators: wrapping negation, division and remainder with defined edge
   cases, complete relational comparisons, and short-circuit Boolean logic.
   (complete)
+- Raw pointer foundation: prefix pointer types, addressable places, typed loads
+  and stores, pointer equality, and conservative aliasing without array decay.
+  (complete)
 - Memory values: fixed-size arrays and structs with predictable layout.
-- Raw memory: pointers and explicit loads and stores without array-to-pointer
-  decay.
+- Address operations: pointer-sized integers, explicit pointer offsets, and
+  explicit integer-pointer conversions.
 - Machine-facing access: separate volatile and atomic operations.
 - External boundaries: explicit calling conventions, foreign layouts, external
   functions, and assembly interoperability.

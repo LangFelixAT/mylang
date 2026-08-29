@@ -304,31 +304,72 @@ def _analyze_loop_control(
         )
 
 
+def _analyze_place(
+    expression: Expression,
+    scopes: list[dict[str, str]],
+    analysis: Analysis,
+    error_location: SourceLocation,
+) -> str:
+    if isinstance(expression, NameExpression):
+        variable_type = _lookup_name(expression.name, scopes)
+        if variable_type is None:
+            location = expression.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"unknown variable {expression.name!r}"
+            )
+        return _record_expression_type(analysis, expression, variable_type)
+    if (
+        isinstance(expression, UnaryExpression)
+        and expression.operator is UnaryOperator.DEREFERENCE
+    ):
+        place_type = _analyze_expression(
+            expression,
+            scopes,
+            analysis,
+            error_location,
+        )
+        if isinstance(place_type, _ContextualInteger):
+            raise TypeError("a storage location cannot be a contextual integer")
+        return place_type
+    location = expression.location or error_location
+    raise SemanticError(
+        f"{location.line}:{location.column}: "
+        "assignment target must be an assignable storage location"
+    )
+
+
 def _analyze_assignment(
     statement: AssignmentStatement,
     scopes: list[dict[str, str]],
     analysis: Analysis,
 ) -> None:
-    variable_type = _lookup_name(statement.name, scopes)
-    if variable_type is None:
-        location = statement.location
-        raise SemanticError(
-            f"{location.line}:{location.column}: unknown variable {statement.name!r}"
-        )
+    target_type = _analyze_place(
+        statement.target,
+        scopes,
+        analysis,
+        statement.location,
+    )
     expression_type = _analyze_expression(
         statement.expression,
         scopes,
         analysis,
         statement.location,
-        expected_type=variable_type,
+        expected_type=target_type,
     )
-    if expression_type != variable_type:
+    if expression_type != target_type:
         location = statement.location
+        if isinstance(statement.target, NameExpression):
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"cannot assign {expression_type!r} "
+                f"to variable {statement.target.name!r} "
+                f"of type {target_type!r}"
+            )
         raise SemanticError(
             f"{location.line}:{location.column}: "
             f"cannot assign {expression_type!r} "
-            f"to variable {statement.name!r} "
-            f"of type {variable_type!r}"
+            f"to storage of type {target_type!r}"
         )
 
 
@@ -607,6 +648,51 @@ def _analyze_expression(
 
     if isinstance(expression, UnaryExpression):
         operator_location = expression.location or error_location
+        if expression.operator is UnaryOperator.ADDRESS_OF:
+            is_place = isinstance(expression.operand, NameExpression) or (
+                isinstance(expression.operand, UnaryExpression)
+                and expression.operand.operator is UnaryOperator.DEREFERENCE
+            )
+            if not is_place:
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "operator '&' requires an assignable storage location"
+                )
+            operand_type = _analyze_place(
+                expression.operand,
+                scopes,
+                analysis,
+                error_location,
+            )
+            return _record_expression_type(
+                analysis,
+                expression,
+                f"*{operand_type}",
+            )
+        if expression.operator is UnaryOperator.DEREFERENCE:
+            operand_type = _analyze_expression(
+                expression.operand,
+                scopes,
+                analysis,
+                error_location,
+            )
+            if isinstance(operand_type, _ContextualInteger):
+                operand_type = _resolve_contextual_integer(
+                    operand_type,
+                    "i64",
+                    analysis,
+                )
+            if not operand_type.startswith("*"):
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "operator '*' requires a pointer operand, "
+                    f"found {operand_type!r}"
+                )
+            return _record_expression_type(
+                analysis,
+                expression,
+                operand_type[1:],
+            )
         integer_types = INTEGER_TYPES
         operand_expected_type = (
             expected_type if expected_type in integer_types else None

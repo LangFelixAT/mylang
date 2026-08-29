@@ -1631,3 +1631,154 @@ def test_continue_is_rejected_outside_a_loop() -> None:
         analyze(program)
 
     assert str(error.value) == "2:5: 'continue' is only valid inside a loop"
+
+
+def test_address_of_and_dereference_resolve_pointer_types() -> None:
+    program = parse(
+        tokenize(
+            """*i64 identity(*i64 pointer) {
+    return pointer;
+}
+
+i64 main() {
+    i64 value = 42;
+    *i64 pointer = &value;
+    return *identity(pointer);
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_assignment_through_pointer_requires_the_pointee_type() -> None:
+    valid_program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 0;
+    *i64 pointer = &value;
+    *pointer = 42;
+    return value;
+}
+"""
+        )
+    )
+    analyze(valid_program)
+
+    invalid_program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 0;
+    *i64 pointer = &value;
+    *pointer = true;
+    return value;
+}
+"""
+        )
+    )
+    with pytest.raises(SemanticError) as error:
+        analyze(invalid_program)
+
+    assert str(error.value) == ("4:5: cannot assign 'bool' to storage of type 'i64'")
+
+
+def test_dereference_rejects_a_non_pointer_operand_cleanly() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    return *42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:12: operator '*' requires a pointer operand, found 'i64'"
+    )
+
+
+def test_address_of_rejects_a_temporary_value() -> None:
+    program = parse(
+        tokenize(
+            """i64 answer() {
+    return 42;
+}
+
+i64 main() {
+    *i64 pointer = &answer();
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "6:20: operator '&' requires an assignable storage location"
+    )
+
+
+def test_pointer_equality_requires_identical_pointer_types() -> None:
+    valid_program = parse(
+        tokenize(
+            """bool same(*i64 left, *i64 right) {
+    return left == right;
+}
+
+i64 main() {
+    i64 value = 42;
+    return value;
+}
+"""
+        )
+    )
+    analyze(valid_program)
+
+    invalid_program = parse(
+        tokenize(
+            """bool mismatched(*i64 left, *u64 right) {
+    return left == right;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+    with pytest.raises(SemanticError) as error:
+        analyze(invalid_program)
+
+    assert str(error.value) == (
+        "2:17: operator '==' requires operands of the same type, "
+        "found '*i64' and '*u64'"
+    )
+
+
+def test_assignment_rejects_a_non_place_target() -> None:
+    program = parse(
+        tokenize(
+            """i64 answer() {
+    return 0;
+}
+
+i64 main() {
+    answer() = 42;
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "6:5: assignment target must be an assignable storage location"
+    )

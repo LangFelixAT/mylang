@@ -16,11 +16,11 @@ checking, complete signed and unsigned comparisons, width-aware wrapping
 arithmetic including negation, division, and remainder, bitwise `&`, `^`, `|`,
 and `~`, defined `<<` and `>>` shifts, short-circuit `!`, `&&`, and `||`,
 explicit same-width `bitcast<T>`, lossless `widen<T>`, low-bit `truncate<T>`,
-ordinary
-`if`/`else if` and `while` control flow, early returns, `break`, `continue`, and
-line comments.
+ordinary `if`/`else if` and `while` control flow, early returns, `break`,
+`continue`, and line comments.
 Programs can define functions with typed register and stack parameters, use
-standalone lexical blocks, and use calls as expressions or statements before
+standalone lexical blocks, and work with raw prefix pointer types, address-of,
+typed dereference loads and stores, nested pointers, and pointer equality before
 being translated into textual x86-64 assembly:
 
 ```text
@@ -72,7 +72,8 @@ python -m pytest
 ```
 
 The completed scalar-language feature coverage is mapped in
-[tests/SCALAR_FOUNDATION.md](tests/SCALAR_FOUNDATION.md).
+[tests/SCALAR_FOUNDATION.md](tests/SCALAR_FOUNDATION.md), and the raw-pointer
+foundation is mapped in [tests/POINTER_FOUNDATION.md](tests/POINTER_FOUNDATION.md).
 
 ## Project principles
 

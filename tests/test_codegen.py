@@ -116,7 +116,7 @@ main:
     )
 
 
-def test_named_width_conversions_normalize_only_narrow_results() -> None:
+def test_named_width_conversions_normalize_memory_reads_and_narrow_results() -> None:
     program = parse(
         tokenize(
             """u64 make_wide(u8 value) {
@@ -143,7 +143,7 @@ i64 main() {
     wide_body = assembly.split("make_wide:", 1)[1].split("take_unsigned_low_byte:", 1)[
         0
     ]
-    assert "movzx" not in wide_body
+    assert wide_body.count("movzx rax, al") == 1
     assert "movsx" not in wide_body
     assert "movzx rax, al" in assembly
     assert "movsx rax, al" in assembly
@@ -1679,3 +1679,131 @@ def test_generated_complete_scalar_operators_return_expected_result(
     result = subprocess.run([executable_path], check=False)
 
     assert result.returncode == 42
+
+
+def test_generates_pointer_addresses_loads_and_stores() -> None:
+    program = parse(
+        tokenize(
+            """i64 write(*i64 pointer, i64 value) {
+    *pointer = value;
+    return *pointer;
+}
+
+i64 main() {
+    i64 value = 0;
+    *i64 pointer = &value;
+    return write(pointer, 42);
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "lea rax, [rbp - 8]" in assembly
+    assert "mov rax, qword ptr [rax]" in assembly
+    assert (
+        """mov rax, qword ptr [rbp - 8]
+    push rax
+    mov rax, qword ptr [rbp - 16]
+    pop rcx
+    mov qword ptr [rcx], rax"""
+        in assembly
+    )
+
+
+def test_generated_pointer_program_returns_expected_result(tmp_path: Path) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "pointers.my").read_text(encoding="utf-8")
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "program.s"
+    executable_path = tmp_path / "program.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_pointer_memory_access_uses_the_pointee_width() -> None:
+    program = parse(
+        tokenize(
+            """bool load_bool(*bool pointer) {
+    return *pointer;
+}
+
+i8 load_i8(*i8 pointer) {
+    return *pointer;
+}
+
+u16 load_u16(*u16 pointer) {
+    return *pointer;
+}
+
+i32 load_i32(*i32 pointer) {
+    return *pointer;
+}
+
+u32 load_u32(*u32 pointer) {
+    return *pointer;
+}
+
+*i64 load_pointer(**i64 pointer) {
+    return *pointer;
+}
+
+i64 main() {
+    bool bool_value = false;
+    *bool bool_pointer = &bool_value;
+    *bool_pointer = true;
+    i8 byte_value = 0;
+    *i8 byte_pointer = &byte_value;
+    *byte_pointer = -1;
+    u16 word_value = 0;
+    *u16 word_pointer = &word_value;
+    *word_pointer = 1;
+    u32 dword_value = 0;
+    *u32 dword_pointer = &dword_value;
+    *dword_pointer = 1;
+    i64 qword_value = 0;
+    *i64 qword_pointer = &qword_value;
+    **i64 pointer_pointer = &qword_pointer;
+    *pointer_pointer = qword_pointer;
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "movzx rax, byte ptr [rax]" in assembly
+    assert "movsx rax, byte ptr [rax]" in assembly
+    assert "movzx rax, word ptr [rax]" in assembly
+    assert "movsxd rax, dword ptr [rax]" in assembly
+    assert "mov eax, dword ptr [rax]" in assembly
+    assert "mov rax, qword ptr [rax]" in assembly
+    assert "mov byte ptr [rcx], al" in assembly
+    assert "mov word ptr [rcx], ax" in assembly
+    assert "mov dword ptr [rcx], eax" in assembly
+    assert "mov qword ptr [rcx], rax" in assembly

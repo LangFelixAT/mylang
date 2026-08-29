@@ -29,7 +29,8 @@ diagnostics, while its concrete type is determined during semantic analysis.
 program              = function, { function }, EOF;
 function             = type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
-type                 = "i8" | "u8" | "i16" | "u16"
+type                 = { "*" }, scalar_type;
+scalar_type          = "i8" | "u8" | "i16" | "u16"
                      | "i32" | "u32" | "i64" | "u64" | "bool";
 parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
@@ -40,7 +41,9 @@ statement            = variable_declaration | assignment_statement
                      | while_statement | return_statement
                      | break_statement | continue_statement;
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
-assignment_statement = IDENTIFIER, "=", expression, ";";
+assignment_statement = place_expression, "=", expression, ";";
+place_expression      = IDENTIFIER | "*", unary
+                      | "(", place_expression, ")";
 call_statement       = call_expression, ";";
 if_statement         = "if", "(", expression, ")", block,
                        [ "else", (if_statement | block) ];
@@ -60,7 +63,7 @@ comparison           = shift, { ("<" | "<=" | ">" | ">="), shift };
 shift                = additive, { ("<<" | ">>"), additive };
 additive             = term, { ("+" | "-"), term };
 term                 = unary, { ("*" | "/" | "%"), unary };
-unary                = ("-" | "~" | "!"), unary | primary;
+unary                = ("-" | "~" | "!" | "&" | "*"), unary | primary;
 primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | call_expression | conversion_expression
                      | "(", expression, ")";
@@ -71,8 +74,9 @@ argument_list        = expression, { ",", expression };
 ```
 
 Binary operators associate from left to right. Operator precedence from
-tightest to loosest is unary `-`/`~`/`!`, `*`/`/`/`%`, `+`/`-`, `<<`/`>>`,
-`<`/`<=`/`>`/`>=`, `==`/`!=`, `&`, `^`, `|`, `&&`, then `||`. Unary
+tightest to loosest is unary `-`/`~`/`!`/`&`/`*`, `*`/`/`/`%`, `+`/`-`,
+`<<`/`>>`, `<`/`<=`/`>`/`>=`, `==`/`!=`, `&`, `^`, `|`, `&&`, then
+`||`. Unary
 operators associate from right to left. Operands and arguments are evaluated
 from left to right. The right operand of `&&` or `||` is evaluated only when
 required to determine the result.
@@ -145,9 +149,48 @@ implicit conversion between `bool` and an integer type. Unary `!` requires
 `&&` skips its right operand when the left is `false`, while `||` skips it when
 the left is `true`.
 
-`==` and `!=` require operands of the same type and produce `bool`. Variable
-initializers, assignments, arguments, and returned values must match their
-destination type exactly.
+`==` and `!=` require operands of the same type and produce `bool`. This includes
+pointers of the same pointer type. Variable initializers, assignments, arguments,
+and returned values must match their destination type exactly.
+
+## Raw pointers and storage locations
+
+`*T` is a raw pointer to `T`; pointer types may nest, as in `**i64`. On the
+x86-64 target every pointer is an eight-byte machine address. Pointer values may
+be stored in variables, passed as arguments, returned from functions, and
+compared with `==` or `!=` when their types match exactly. Pointer arithmetic,
+relational pointer comparison, a null literal, and integer-pointer conversions
+are not currently available.
+
+A storage location, or place, is an expression that identifies writable storage.
+A variable name is a place, and dereferencing a pointer produces a place. Unary
+`&` accepts only a place of type `T` and produces `*T`; it rejects temporary
+values such as arithmetic results and function-call results. Unary `*` accepts
+`*T` and loads a `T` value when used as an expression. Because the dereference is
+also a place, `*pointer = value;` stores a `T` value through the pointer.
+Parentheses preserve whether an expression is a place.
+
+An assignment evaluates its target address first and its value expression
+second, each exactly once. The stored value must exactly match the place type.
+Taking the address of a parameter addresses the callee's private parameter copy,
+not the caller's original argument.
+
+The language-visible sizes of `i8`, `u8`, and `bool` are one byte; `i16` and
+`u16` are two bytes; `i32` and `u32` are four bytes; and `i64`, `u64`, and
+pointers are eight bytes. Their natural alignments equal those sizes on x86-64.
+A typed pointer load or store accesses exactly the pointee width. Signed integer
+loads sign-extend into the internal word-sized value form; unsigned and Boolean
+loads zero-extend. Values written through `*bool` are the canonical bytes `0` or
+`1`.
+
+Raw pointers are unchecked typed addresses and carry no hidden lifetime or
+allocation-origin provenance. Unless it can prove otherwise, the compiler must
+assume that pointer accesses may alias the same memory, even across explicitly
+converted pointer types added in the future. It does not apply C-style strict-
+aliasing assumptions. An inaccessible address may cause a hardware fault, while
+a stale address may access whatever storage currently occupies that address;
+the compiler inserts no hidden validity checks. These ordinary accesses are not
+volatile or atomic, which will be separate machine-facing operations.
 
 ## Variables and scopes
 

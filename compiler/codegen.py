@@ -217,8 +217,9 @@ def _block_contains_call(block: Block) -> bool:
             statement.initializer
         ):
             return True
-        if isinstance(statement, AssignmentStatement) and _expression_contains_call(
-            statement.expression
+        if isinstance(statement, AssignmentStatement) and (
+            _expression_contains_call(statement.target)
+            or _expression_contains_call(statement.expression)
         ):
             return True
         if isinstance(statement, ExpressionStatement) and _expression_contains_call(
@@ -280,20 +281,121 @@ def _expression_contains_call(expression: Expression) -> bool:
     return False
 
 
+def _memory_width(type_name: str) -> int:
+    if type_name.startswith("*"):
+        return 64
+    if type_name == "bool":
+        return 8
+    try:
+        return INTEGER_WIDTHS[type_name]
+    except KeyError as error:
+        raise TypeError(f"unsupported memory type: {type_name}") from error
+
+
+def _load_from_address(type_name: str) -> list[str]:
+    width = _memory_width(type_name)
+    if width == 64:
+        return ["mov rax, qword ptr [rax]"]
+    if width == 32:
+        if is_unsigned_integer(type_name):
+            return ["mov eax, dword ptr [rax]"]
+        return ["movsxd rax, dword ptr [rax]"]
+    size_names = {8: "byte", 16: "word"}
+    try:
+        size_name = size_names[width]
+    except KeyError as error:
+        raise TypeError(f"unsupported memory width: {width}") from error
+    instruction = (
+        "movzx" if type_name == "bool" or is_unsigned_integer(type_name) else "movsx"
+    )
+    return [f"{instruction} rax, {size_name} ptr [rax]"]
+
+
+def _store_to_address(type_name: str) -> str:
+    width = _memory_width(type_name)
+    sizes_and_registers = {
+        8: ("byte", "al"),
+        16: ("word", "ax"),
+        32: ("dword", "eax"),
+        64: ("qword", "rax"),
+    }
+    try:
+        size_name, source_register = sizes_and_registers[width]
+    except KeyError as error:
+        raise TypeError(f"unsupported memory width: {width}") from error
+    return f"mov {size_name} ptr [rcx], {source_register}"
+
+
+def _generate_place_address(
+    expression: Expression,
+    local_offsets: dict[str, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int = 0,
+) -> list[str]:
+    if isinstance(expression, NameExpression):
+        try:
+            offset = local_offsets[expression.name]
+        except KeyError as error:
+            raise TypeError(f"unknown variable: {expression.name}") from error
+        return [f"lea rax, [rbp - {offset}]"]
+    if (
+        isinstance(expression, UnaryExpression)
+        and expression.operator is UnaryOperator.DEREFERENCE
+    ):
+        return _generate_expression(
+            expression.operand,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+    raise TypeError(f"unsupported storage location: {type(expression).__name__}")
+
+
 def _generate_assignment(
     statement: AssignmentStatement,
     local_offsets: dict[str, int],
     analysis: Analysis,
     label_ids: Iterator[int],
 ) -> list[str]:
-    try:
-        offset = local_offsets[statement.name]
-    except KeyError as error:
-        raise TypeError(f"unknown variable: {statement.name}") from error
-    return [
-        *_generate_expression(statement.expression, local_offsets, analysis, label_ids),
-        f"mov qword ptr [rbp - {offset}], rax",
-    ]
+    if isinstance(statement.target, NameExpression):
+        try:
+            offset = local_offsets[statement.target.name]
+        except KeyError as error:
+            raise TypeError(f"unknown variable: {statement.target.name}") from error
+        return [
+            *_generate_expression(
+                statement.expression,
+                local_offsets,
+                analysis,
+                label_ids,
+            ),
+            f"mov qword ptr [rbp - {offset}], rax",
+        ]
+    if (
+        isinstance(statement.target, UnaryExpression)
+        and statement.target.operator is UnaryOperator.DEREFERENCE
+    ):
+        return [
+            *_generate_place_address(
+                statement.target,
+                local_offsets,
+                analysis,
+                label_ids,
+            ),
+            "push rax",
+            *_generate_expression(
+                statement.expression,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth=1,
+            ),
+            "pop rcx",
+            _store_to_address(analysis.type_of(statement.target)),
+        ]
+    raise TypeError(f"unsupported assignment target: {type(statement.target).__name__}")
 
 
 def _generate_return(
@@ -518,7 +620,10 @@ def _generate_expression(
             offset = local_offsets[expression.name]
         except KeyError as error:
             raise TypeError(f"unknown variable: {expression.name}") from error
-        return [f"mov rax, qword ptr [rbp - {offset}]"]
+        return [
+            f"mov rax, qword ptr [rbp - {offset}]",
+            *_integer_normalization(analysis.type_of(expression)),
+        ]
 
     if isinstance(expression, CallExpression):
         instructions = []
@@ -585,6 +690,32 @@ def _generate_expression(
             analysis,
         )
 
+    if (
+        isinstance(expression, UnaryExpression)
+        and expression.operator is UnaryOperator.ADDRESS_OF
+    ):
+        return _generate_place_address(
+            expression.operand,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+
+    if (
+        isinstance(expression, UnaryExpression)
+        and expression.operator is UnaryOperator.DEREFERENCE
+    ):
+        return [
+            *_generate_expression(
+                expression.operand,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            *_load_from_address(analysis.type_of(expression)),
+        ]
     if (
         isinstance(expression, UnaryExpression)
         and expression.operator is UnaryOperator.NEGATE

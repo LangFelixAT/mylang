@@ -112,11 +112,19 @@ decay to a pointer when passed to a function. Raw pointers carry an address and
 element type but no implied length; a future slice will pair a pointer with a
 length. Moving among these representations requires an explicit operation.
 
-Raw memory access will be available for kernels and device code. Invalid,
-misaligned, or otherwise unsupported accesses may fault, but the compiler will
-initially make conservative aliasing assumptions instead of adopting C's strict
-aliasing rules. Whether raw pointer operations must appear in an `unsafe` region
-is still open.
+Raw memory access is available through prefix pointer types such as `*i64`,
+address-of `&place`, and dereference `*pointer`. Raw pointers are typed numerical
+machine addresses without hidden lifetime or allocation-origin provenance. The
+compiler makes conservative aliasing assumptions instead of adopting C's strict
+aliasing rules: unless two accesses are proven independent, they may refer to the
+same storage. This predictable baseline deliberately trades some future
+optimization freedom for low-level transparency; explicit uniqueness or
+`noalias` contracts may recover that freedom later.
+
+The initial pointer core performs ordinary typed loads and stores only. It has no
+pointer arithmetic, null literal, integer-pointer conversion, volatile access,
+or atomic access yet. Whether raw pointer operations must appear in an `unsafe`
+region remains open.
 
 ### Layout and machine-facing access are explicit
 
@@ -155,8 +163,8 @@ implementation milestone:
 
 - the exact rules and failure behavior of checked numeric and pointer
   conversions;
-- raw-pointer syntax, null representation, pointer arithmetic, and alignment
-  requirements;
+- null representation, pointer arithmetic, integer-pointer conversions, and
+  the failure contract for invalid or misaligned addresses;
 - the syntax and default layout policy for structs, packed data, and foreign
   representations;
 - the boundary between checked array or slice access and unchecked raw memory;

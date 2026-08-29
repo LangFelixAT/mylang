@@ -112,7 +112,7 @@ class _Parser:
 
     def parse_program(self) -> Program:
         functions = [self._parse_function()]
-        while self._peek().kind in _TYPE_KINDS:
+        while self._starts_type():
             functions.append(self._parse_function())
         self._consume(TokenKind.EOF)
         return Program(functions=tuple(functions))
@@ -124,12 +124,12 @@ class _Parser:
         parameters = []
         if not self._check(TokenKind.RIGHT_PAREN):
             while True:
-                type_token = self._parse_type()
+                parameter_type = self._parse_type()
                 parameter_name = self._consume(TokenKind.IDENTIFIER)
                 parameters.append(
                     Parameter(
                         name=parameter_name.lexeme,
-                        type_name=type_token.lexeme,
+                        type_name=parameter_type,
                         location=SourceLocation(
                             line=parameter_name.line,
                             column=parameter_name.column,
@@ -143,31 +143,41 @@ class _Parser:
         body = self._parse_block()
         return Function(
             name=name.lexeme,
-            return_type=return_type.lexeme,
+            return_type=return_type,
             parameters=tuple(parameters),
             body=body,
             location=SourceLocation(line=name.line, column=name.column),
         )
 
     def _parse_variable_declaration(self) -> VariableDeclaration:
-        type_token = self._parse_type()
+        type_name = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
         self._consume(TokenKind.EQUAL)
         initializer = self._parse_expression()
         self._consume(TokenKind.SEMICOLON)
         return VariableDeclaration(
             name=name.lexeme,
-            type_name=type_token.lexeme,
+            type_name=type_name,
             initializer=initializer,
             location=SourceLocation(line=name.line, column=name.column),
         )
 
-    def _parse_type(self) -> Token:
+    def _parse_type(self) -> str:
+        pointer_depth = 0
+        while self._check(TokenKind.STAR):
+            self._advance()
+            pointer_depth += 1
         if self._peek().kind in _TYPE_KINDS:
-            return self._advance()
+            return "*" * pointer_depth + self._advance().lexeme
         token = self._peek()
         found = repr(token.lexeme) if token.lexeme else "end of file"
         self._error(token, f"expected type, found {found}")
+
+    def _starts_type(self) -> bool:
+        index = self._current
+        while self._tokens[index].kind is TokenKind.STAR:
+            index += 1
+        return self._tokens[index].kind in _TYPE_KINDS
 
     def _parse_block(self) -> Block:
         self._consume(TokenKind.LEFT_BRACE)
@@ -182,7 +192,7 @@ class _Parser:
     def _parse_statement(self) -> Statement:
         if self._check(TokenKind.LEFT_BRACE):
             return self._parse_block_statement()
-        if self._peek().kind in _TYPE_KINDS:
+        if self._starts_type():
             return self._parse_variable_declaration()
         if self._check(TokenKind.IF):
             return self._parse_if_statement()
@@ -194,7 +204,7 @@ class _Parser:
             return self._parse_break_statement()
         if self._check(TokenKind.CONTINUE):
             return self._parse_continue_statement()
-        return self._parse_identifier_statement()
+        return self._parse_expression_or_assignment_statement()
 
     def _parse_block_statement(self) -> BlockStatement:
         token = self._peek()
@@ -226,27 +236,23 @@ class _Parser:
             location=SourceLocation(line=token.line, column=token.column)
         )
 
-    def _parse_assignment_statement(self) -> AssignmentStatement:
-        name = self._consume(TokenKind.IDENTIFIER)
-        self._consume(TokenKind.EQUAL)
-        expression = self._parse_expression()
-        self._consume(TokenKind.SEMICOLON)
-        return AssignmentStatement(
-            name=name.lexeme,
-            expression=expression,
-            location=SourceLocation(line=name.line, column=name.column),
-        )
-
-    def _parse_identifier_statement(
+    def _parse_expression_or_assignment_statement(
         self,
     ) -> AssignmentStatement | ExpressionStatement:
-        if self._peek_next().kind is TokenKind.EQUAL:
-            return self._parse_assignment_statement()
         token = self._peek()
-        expression = self._parse_expression()
+        target_or_expression = self._parse_expression()
+        if self._check(TokenKind.EQUAL):
+            self._advance()
+            expression = self._parse_expression()
+            self._consume(TokenKind.SEMICOLON)
+            return AssignmentStatement(
+                target=target_or_expression,
+                expression=expression,
+                location=SourceLocation(line=token.line, column=token.column),
+            )
         self._consume(TokenKind.SEMICOLON)
         return ExpressionStatement(
-            expression=expression,
+            expression=target_or_expression,
             location=SourceLocation(line=token.line, column=token.column),
         )
 
@@ -486,6 +492,8 @@ class _Parser:
             TokenKind.MINUS: UnaryOperator.NEGATE,
             TokenKind.TILDE: UnaryOperator.BITWISE_NOT,
             TokenKind.BANG: UnaryOperator.LOGICAL_NOT,
+            TokenKind.AMPERSAND: UnaryOperator.ADDRESS_OF,
+            TokenKind.STAR: UnaryOperator.DEREFERENCE,
         }
         if self._peek().kind in operators:
             operator_token = self._advance()
@@ -568,7 +576,7 @@ class _Parser:
         self._consume(TokenKind.RIGHT_PAREN)
         return ConversionExpression(
             operator=operator,
-            target_type=target_type.lexeme,
+            target_type=target_type,
             operand=operand,
             location=SourceLocation(
                 line=operator_token.line,
@@ -594,9 +602,6 @@ class _Parser:
 
     def _peek(self) -> Token:
         return self._tokens[self._current]
-
-    def _peek_next(self) -> Token:
-        return self._tokens[self._current + 1]
 
     @staticmethod
     def _error(token: Token, message: str) -> None:

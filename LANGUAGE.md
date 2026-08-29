@@ -760,6 +760,49 @@ short-circuit evaluation. Its skipped operands call an intentionally trapping
 divide-by-zero function, making eager evaluation fail observably, and the valid
 program returns 42 as native code.
 
+## Version 19: raw pointer foundation
+
+Version 19 crosses from scalar values into directly addressable memory. Pointer
+types use a recursive prefix spelling that keeps the complete type together:
+
+```text
+i64 value = 42;
+*i64 pointer = &value;
+**i64 pointer_to_pointer = &pointer;
+```
+
+This deliberately avoids C's declarator grammar, where a star binds to one name
+inside a declaration rather than visibly forming the type. Pointer types work as
+local types, parameter types, and function return types. Matching pointers may be
+compared with `==` and `!=`; there is no pointer arithmetic, ordering, null
+literal, or implicit conversion.
+
+The compiler now distinguishes values from storage locations, called places. A
+name is a place, dereferencing `*T` produces a place of type `T`, and `&` accepts
+only a place. Assignment targets therefore became expressions rather than a
+special name field: both `value = 42;` and `*pointer = 42;` use the same semantic
+place analysis. A pointer-store target is evaluated before its value, each
+exactly once.
+
+The x86-64 backend uses `lea` for the address of a stack object and performs
+loads and stores at the pointee width. Signed narrow loads sign-extend, unsigned
+and Boolean loads zero-extend, and pointer values occupy one machine word. Stack
+slots remain word-sized internally, but a typed pointer store changes only the
+one, two, four, or eight bytes promised by the pointee type. Ordinary narrow
+variable reads now canonicalize their stored bytes so a preceding pointer write
+is observed correctly.
+
+Raw pointers intentionally use a simple typed-address model. They carry no
+hidden lifetime or allocation provenance, and the compiler assumes accesses may
+alias unless it can prove otherwise. Invalid addresses are unchecked and may
+fault or access whatever storage currently exists there. Volatile and atomic
+access remain separate future operations.
+
+The file-backed `examples/pointers.my` acceptance program exercises aliases,
+pointer parameters and returns, pointer-to-pointer access, equality, `&*pointer`,
+call-based store targets, and exact-width Boolean and integer stores before
+returning 42 as native code.
+
 ## Long-term constraints
 
 These guide the language's long-term design; some are already implemented:

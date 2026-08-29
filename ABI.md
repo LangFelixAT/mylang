@@ -6,14 +6,22 @@ foreign-function interface.
 
 ## Values and return results
 
-Every integer type and `bool` occupies one eight-byte machine word in the
-current internal convention and stack-frame implementation. Unsigned values
+Every integer type, `bool`, and raw pointer occupies one eight-byte machine word
+in the current internal convention and stack-frame implementation. Pointer
+values are passed and returned like other 64-bit scalar values. Unsigned values
 narrower than 64 bits are zero-extended through the word; signed narrow values
 are sign-extended. Boolean values are normalized to `0` or `1`. Call arguments,
 expression results, and function results use these canonical forms, with a
 function result returned in `rax`. This word-sized internal storage is an
 implementation and calling-convention choice, not a promise that future arrays
 or structs store narrow elements in eight bytes.
+
+When code dereferences a pointer, memory is accessed at the language-visible
+pointee width: one byte for 8-bit integers and `bool`, two for 16-bit integers,
+four for 32-bit integers, and eight for 64-bit integers and pointers. Narrow
+loads are sign- or zero-extended into the internal word form. Narrow stores write
+only their typed width. Every current local stack slot remains eight bytes, so
+taking the address of a narrow local points at its low-addressed value bytes.
 
 ## Arguments
 

@@ -292,7 +292,10 @@ def test_parses_assignment_as_a_statement() -> None:
     assignment = parse(tokenize(source)).functions[0].body.statements[1]
 
     assert assignment == AssignmentStatement(
-        name="x",
+        target=NameExpression(
+            name="x",
+            location=SourceLocation(line=3, column=5),
+        ),
         expression=BinaryExpression(
             left=NameExpression(
                 name="x",
@@ -328,7 +331,10 @@ def test_parses_if_else_with_assignment_branches() -> None:
         then_body=Block(
             statements=(
                 AssignmentStatement(
-                    name="result",
+                    target=NameExpression(
+                        name="result",
+                        location=SourceLocation(line=4, column=9),
+                    ),
                     expression=IntegerLiteral(value=42),
                     location=SourceLocation(line=4, column=9),
                 ),
@@ -337,7 +343,10 @@ def test_parses_if_else_with_assignment_branches() -> None:
         else_body=Block(
             statements=(
                 AssignmentStatement(
-                    name="result",
+                    target=NameExpression(
+                        name="result",
+                        location=SourceLocation(line=6, column=9),
+                    ),
                     expression=IntegerLiteral(value=1),
                     location=SourceLocation(line=6, column=9),
                 ),
@@ -387,7 +396,10 @@ def test_parses_while_with_assignment_body() -> None:
         body=Block(
             statements=(
                 AssignmentStatement(
-                    name="result",
+                    target=NameExpression(
+                        name="result",
+                        location=SourceLocation(line=4, column=9),
+                    ),
                     expression=BinaryExpression(
                         left=NameExpression(
                             name="result",
@@ -991,3 +1003,104 @@ def test_parses_a_standalone_block_statement() -> None:
     assert isinstance(statement, BlockStatement)
     assert statement.location == SourceLocation(line=3, column=5)
     assert len(statement.body.statements) == 2
+
+
+def test_parses_pointer_types_and_address_of_expression() -> None:
+    program = parse(
+        tokenize(
+            """*i64 identity(*i64 pointer) {
+    return pointer;
+}
+
+i64 main() {
+    i64 value = 42;
+    *i64 pointer = &value;
+    return *identity(pointer);
+}
+"""
+        )
+    )
+
+    identity = program.functions[0]
+    main = program.functions[1]
+    pointer_declaration = main.body.statements[1]
+    return_statement = main.body.statements[2]
+
+    assert identity.return_type == "*i64"
+    assert identity.parameters[0].type_name == "*i64"
+    assert isinstance(pointer_declaration, VariableDeclaration)
+    assert pointer_declaration.type_name == "*i64"
+    assert pointer_declaration.initializer == UnaryExpression(
+        operator=UnaryOperator.ADDRESS_OF,
+        operand=NameExpression(
+            name="value",
+            location=SourceLocation(line=7, column=21),
+        ),
+    )
+    assert isinstance(return_statement, ReturnStatement)
+    assert return_statement.expression == UnaryExpression(
+        operator=UnaryOperator.DEREFERENCE,
+        operand=CallExpression(
+            name="identity",
+            arguments=(
+                NameExpression(
+                    name="pointer",
+                    location=SourceLocation(line=8, column=22),
+                ),
+            ),
+            location=SourceLocation(line=8, column=13),
+        ),
+    )
+
+
+def test_parses_assignment_through_a_pointer_place() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 0;
+    *i64 pointer = &value;
+    *pointer = 42;
+    return value;
+}
+"""
+        )
+    )
+
+    assignment = program.functions[0].body.statements[2]
+
+    assert assignment == AssignmentStatement(
+        target=UnaryExpression(
+            operator=UnaryOperator.DEREFERENCE,
+            operand=NameExpression(
+                name="pointer",
+                location=SourceLocation(line=4, column=6),
+            ),
+        ),
+        expression=IntegerLiteral(value=42),
+        location=SourceLocation(line=4, column=5),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("*", "1:2: expected type, found end of file"),
+        (
+            "i64 main() { *i64 pointer =",
+            "1:28: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return &",
+            "1:22: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { *pointer =",
+            "1:24: expected expression, found end of file",
+        ),
+    ],
+)
+def test_reports_truncated_pointer_syntax(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert str(error.value) == message

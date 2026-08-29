@@ -1,0 +1,74 @@
+*i64 identity(*i64 pointer) {
+    return pointer;
+}
+
+i64 answer() {
+    return 42;
+}
+
+i64 write_and_observe(*i64 destination, *i64 observer) {
+    *destination = 42;
+    return *observer;
+}
+
+i64 swap_and_sum(*i64 left, *i64 right) {
+    i64 temporary = *left;
+    *left = *right;
+    *right = temporary;
+    return *left + *right;
+}
+
+bool same_address(*i64 left, *i64 right) {
+    return left == right;
+}
+
+i64 main() {
+    i64 observed = 0;
+    if (write_and_observe(&observed, &observed) != 42) {
+        return 1;
+    }
+
+    i64 first = 20;
+    i64 second = 22;
+    *i64 pointer = &first;
+    **i64 pointer_to_pointer = &pointer;
+
+    if (*pointer_to_pointer != &first) {
+        return 2;
+    }
+    if (same_address(pointer, &first) == false) {
+        return 3;
+    }
+    if (&*pointer != pointer) {
+        return 4;
+    }
+
+    *identity(&first) = answer();
+    if (first != 42) {
+        return 5;
+    }
+    first = 20;
+
+    bool flag = true;
+    *bool flag_pointer = &flag;
+    *flag_pointer = false;
+    if (flag) {
+        return 6;
+    }
+
+    i8 signed_byte = 0;
+    *i8 signed_byte_pointer = &signed_byte;
+    *signed_byte_pointer = -1;
+    if (signed_byte != -1) {
+        return 7;
+    }
+
+    u32 unsigned_word = 0;
+    *u32 unsigned_word_pointer = &unsigned_word;
+    *unsigned_word_pointer = 4294967295;
+    if (unsigned_word != 4294967295) {
+        return 8;
+    }
+
+    return swap_and_sum(&first, &second);
+}

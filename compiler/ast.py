@@ -36,6 +36,8 @@ class UnaryOperator(Enum):
     NEGATE = auto()
     BITWISE_NOT = auto()
     LOGICAL_NOT = auto()
+    ADDRESS_OF = auto()
+    DEREFERENCE = auto()
 
 
 class ConversionOperator(Enum):
@@ -135,7 +137,7 @@ class ReturnStatement:
 
 @dataclass(frozen=True, slots=True)
 class AssignmentStatement:
-    name: str
+    target: Expression
     expression: Expression
     location: SourceLocation
 
