@@ -22,6 +22,8 @@ from compiler.ast import (
     Program,
     ReturnStatement,
     SourceLocation,
+    UnaryExpression,
+    UnaryOperator,
     VariableDeclaration,
     WhileStatement,
 )
@@ -535,6 +537,34 @@ def _analyze_expression(
             function.return_type,
         )
 
+    if isinstance(expression, UnaryExpression):
+        operator_location = expression.location or error_location
+        integer_types = {"i64", "u64"}
+        operand_expected_type = (
+            expected_type if expected_type in integer_types else None
+        )
+        operand_type = _analyze_expression(
+            expression.operand,
+            scopes,
+            analysis,
+            error_location,
+            expected_type=operand_expected_type,
+        )
+        if isinstance(operand_type, _ContextualInteger):
+            operand_type = _resolve_contextual_integer(
+                operand_type,
+                operand_expected_type or "i64",
+                analysis,
+            )
+        if expression.operator is UnaryOperator.BITWISE_NOT:
+            if operand_type not in integer_types:
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "operator '~' requires an integer operand, "
+                    f"found {operand_type!r}"
+                )
+            return _record_expression_type(analysis, expression, operand_type)
+
     if isinstance(expression, BinaryExpression):
         operator_location = expression.location or error_location
         integer_types = {"i64", "u64"}
@@ -575,14 +605,17 @@ def _analyze_expression(
                 target_type,
                 analysis,
             )
-        arithmetic_operators = {
+        integer_operators = {
             BinaryOperator.ADD: "+",
             BinaryOperator.SUBTRACT: "-",
             BinaryOperator.MULTIPLY: "*",
+            BinaryOperator.BITWISE_AND: "&",
+            BinaryOperator.BITWISE_XOR: "^",
+            BinaryOperator.BITWISE_OR: "|",
         }
-        if expression.operator in arithmetic_operators:
+        if expression.operator in integer_operators:
             if left_type not in integer_types or right_type != left_type:
-                operator = arithmetic_operators[expression.operator]
+                operator = integer_operators[expression.operator]
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     f"operator {operator!r} requires operands "

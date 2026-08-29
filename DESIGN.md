@@ -70,10 +70,11 @@ overflow is therefore defined rather than undefined. Constant folding and
 runtime execution must produce the same result. Checked and saturating
 operations may be added as explicitly named alternatives.
 
-Bitwise operations and shifts will operate on fixed-width integer values without
-implicit signed/unsigned conversion. Signedness determines right-shift and
-comparison behavior. The behavior of an out-of-range shift count must be chosen
-and documented before shifts are implemented; it will not be inherited
+Bitwise operations operate on fixed-width integer values without implicit
+signed/unsigned conversion. They require matching integer types and preserve
+that type. Shifts will follow the same conversion rule, while signedness will
+determine right-shift behavior. The behavior of an out-of-range shift count must
+be chosen and documented before shifts are implemented; it will not be inherited
 accidentally from either C or the current CPU.
 
 ### Conversions state their intent

@@ -16,6 +16,15 @@ class BinaryOperator(Enum):
     LESS = auto()
     EQUAL = auto()
     NOT_EQUAL = auto()
+    BITWISE_AND = auto()
+    BITWISE_XOR = auto()
+    BITWISE_OR = auto()
+
+
+class UnaryOperator(Enum):
+    """Unary operations supported by the language."""
+
+    BITWISE_NOT = auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +66,20 @@ class BinaryExpression:
     location: SourceLocation | None = field(default=None, compare=False)
 
 
+@dataclass(frozen=True, slots=True)
+class UnaryExpression:
+    operator: UnaryOperator
+    operand: Expression
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
 Expression: TypeAlias = (
-    IntegerLiteral | BooleanLiteral | NameExpression | CallExpression | BinaryExpression
+    IntegerLiteral
+    | BooleanLiteral
+    | NameExpression
+    | CallExpression
+    | BinaryExpression
+    | UnaryExpression
 )
 
 

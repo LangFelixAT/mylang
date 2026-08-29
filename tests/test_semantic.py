@@ -126,6 +126,104 @@ def test_arithmetic_requires_integer_operands() -> None:
     )
 
 
+def test_bitwise_and_accepts_matching_integer_operands() -> None:
+    program = parse(
+        tokenize(
+            """u64 mask(u64 value) {
+    return value & 0xFF;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize("operator", ["|", "^"])
+def test_other_binary_bitwise_operators_accept_matching_integer_operands(
+    operator: str,
+) -> None:
+    program = parse(
+        tokenize(
+            f"""i64 combine(i64 left, i64 right) {{
+    return left {operator} right;
+}}
+
+i64 main() {{
+    return 42;
+}}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+def test_bitwise_complement_preserves_its_integer_type() -> None:
+    program = parse(
+        tokenize(
+            """u64 invert(u64 value) {
+    return ~value;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize("operator", ["&", "^", "|"])
+def test_binary_bitwise_operators_require_matching_integer_operands(
+    operator: str,
+) -> None:
+    program = parse(
+        tokenize(
+            f"""i64 main() {{
+    i64 integer = 1;
+    bool flag = true;
+    i64 result = integer {operator} flag;
+    return result;
+}}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        f"4:26: operator {operator!r} requires operands "
+        "of the same integer type, found 'i64' and 'bool'"
+    )
+
+
+def test_bitwise_complement_requires_an_integer_operand() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    bool value = ~true;
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:18: operator '~' requires an integer operand, found 'bool'"
+    )
+
+
 def test_less_than_requires_integer_operands() -> None:
     program = parse(
         tokenize(

@@ -92,6 +92,18 @@ def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     ]
 
 
+def test_tokenizes_bitwise_operators() -> None:
+    tokens = tokenize("& | ^ ~")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.AMPERSAND,
+        TokenKind.PIPE,
+        TokenKind.CARET,
+        TokenKind.TILDE,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_u64_as_a_type_keyword() -> None:
     tokens = tokenize("u64 value = 42;")
 

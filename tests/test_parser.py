@@ -19,6 +19,8 @@ from compiler.ast import (
     Program,
     ReturnStatement,
     SourceLocation,
+    UnaryExpression,
+    UnaryOperator,
     VariableDeclaration,
     WhileStatement,
 )
@@ -342,6 +344,38 @@ def test_multiplication_has_higher_precedence_than_addition() -> None:
     )
 
 
+def test_parses_bitwise_precedence_and_complement() -> None:
+    source = "i64 main() { return 1 | 2 ^ 3 & 4 == ~5 * 6; }"
+
+    return_statement = parse(tokenize(source)).functions[0].body.statements[-1]
+    assert isinstance(return_statement, ReturnStatement)
+
+    assert return_statement.expression == BinaryExpression(
+        left=IntegerLiteral(value=1),
+        operator=BinaryOperator.BITWISE_OR,
+        right=BinaryExpression(
+            left=IntegerLiteral(value=2),
+            operator=BinaryOperator.BITWISE_XOR,
+            right=BinaryExpression(
+                left=IntegerLiteral(value=3),
+                operator=BinaryOperator.BITWISE_AND,
+                right=BinaryExpression(
+                    left=IntegerLiteral(value=4),
+                    operator=BinaryOperator.EQUAL,
+                    right=BinaryExpression(
+                        left=UnaryExpression(
+                            operator=UnaryOperator.BITWISE_NOT,
+                            operand=IntegerLiteral(value=5),
+                        ),
+                        operator=BinaryOperator.MULTIPLY,
+                        right=IntegerLiteral(value=6),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def test_parentheses_override_operator_precedence() -> None:
     source = "i64 main() { return (1 + 2) * 3; }"
 
@@ -624,6 +658,14 @@ def test_reports_a_truncated_parameter_list_as_a_missing_type() -> None:
             "3:1: expected expression, found '}'",
         ),
         ("i64 main() { return", "1:20: expected expression, found end of file"),
+        (
+            "i64 main() { return 1 &",
+            "1:24: expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return ~",
+            "1:22: expected expression, found end of file",
+        ),
         (
             """i64 main() {
     return helper(1 2);

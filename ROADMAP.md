@@ -41,7 +41,8 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Machine integers: fixed-width signed and unsigned types, contextual literals,
   and explicit conversions. (`u64` and contextual decimal literals complete)
 - Bit manipulation: hexadecimal and binary literals, bitwise operations, and
-  shifts with documented edge-case behavior. (literal notation complete)
+  shifts with documented edge-case behavior. (literal notation and bitwise
+  operations complete)
 - Memory values: fixed-size arrays and structs with predictable layout.
 - Raw memory: pointers and explicit loads and stores without array-to-pointer
   decay.

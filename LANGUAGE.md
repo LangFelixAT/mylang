@@ -547,6 +547,35 @@ and diagnostics preserve the literal's source spelling. Malformed prefixes and
 invalid base-specific digits are lexer errors rather than multiple misleading
 tokens.
 
+## Version 13: bitwise integer operations
+
+Version 13 adds the binary bitwise operators `&`, `^`, and `|`, plus unary
+complement `~`:
+
+```text
+u64 low_byte = value & 0xFF;
+u64 combined = low_byte | flags;
+u64 toggled = combined ^ mask;
+u64 inverted = ~toggled;
+```
+
+Each operator works on both `i64` and `u64`. Binary operands must have the same
+concrete integer type, and the result preserves that type. Complement flips all
+64 representation bits and likewise preserves its operand's type. `bool` is not
+an integer type and is rejected by all four operators.
+
+The precedence order, from tightest to loosest, is now `~`, `*`, `+`/`-`, `<`,
+`==`/`!=`, `&`, `^`, then `|`. Binary bitwise operators associate from left to
+right; repeated complement associates from right to left. Evaluation order
+remains left to right.
+
+The x86-64 backend maps these operations directly to `and`, `xor`, `or`, and
+`not`. The file-backed `examples/bitwise_operations.my` acceptance program
+exercises the complete feature and returns 42 as native code.
+
+Shift operators remain the unfinished part of the bit-manipulation milestone.
+Their out-of-range count behavior must be decided before implementation.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

@@ -21,6 +21,8 @@ from compiler.ast import (
     NameExpression,
     Program,
     ReturnStatement,
+    UnaryExpression,
+    UnaryOperator,
     VariableDeclaration,
     WhileStatement,
 )
@@ -238,6 +240,8 @@ def _expression_contains_call(expression: Expression) -> bool:
         return _expression_contains_call(expression.left) or _expression_contains_call(
             expression.right
         )
+    if isinstance(expression, UnaryExpression):
+        return _expression_contains_call(expression.operand)
     return False
 
 
@@ -518,6 +522,48 @@ def _generate_expression(
         cleanup_size = (temporary_slot_count + needs_padding) * 8
         instructions.append(f"add rsp, {cleanup_size}")
         return instructions
+
+    if (
+        isinstance(expression, UnaryExpression)
+        and expression.operator is UnaryOperator.BITWISE_NOT
+    ):
+        return [
+            *_generate_expression(
+                expression.operand,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
+            "not rax",
+        ]
+
+    bitwise_instructions = {
+        BinaryOperator.BITWISE_AND: "and",
+        BinaryOperator.BITWISE_XOR: "xor",
+        BinaryOperator.BITWISE_OR: "or",
+    }
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator in bitwise_instructions
+    ):
+        instruction = bitwise_instructions[expression.operator]
+        return [
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
+            "push rax",
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                stack_depth + 1,
+            ),
+            "pop rcx",
+            f"{instruction} rax, rcx",
+        ]
 
     if (
         isinstance(expression, BinaryExpression)

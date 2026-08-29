@@ -23,6 +23,8 @@ from compiler.ast import (
     ReturnStatement,
     SourceLocation,
     Statement,
+    UnaryExpression,
+    UnaryOperator,
     VariableDeclaration,
     WhileStatement,
 )
@@ -53,6 +55,10 @@ _TOKEN_NAMES = {
     TokenKind.EQUAL_EQUAL: "'=='",
     TokenKind.BANG_EQUAL: "'!='",
     TokenKind.LESS: "'<'",
+    TokenKind.AMPERSAND: "'&'",
+    TokenKind.PIPE: "'|'",
+    TokenKind.CARET: "'^'",
+    TokenKind.TILDE: "'~'",
     TokenKind.COMMA: "','",
     TokenKind.SEMICOLON: "';'",
     TokenKind.EOF: "end of file",
@@ -253,6 +259,60 @@ class _Parser:
         )
 
     def _parse_expression(self) -> Expression:
+        return self._parse_bitwise_or()
+
+    def _parse_bitwise_or(self) -> Expression:
+        expression = self._parse_bitwise_xor()
+
+        while self._check(TokenKind.PIPE):
+            operator_token = self._advance()
+            expression = BinaryExpression(
+                left=expression,
+                operator=BinaryOperator.BITWISE_OR,
+                right=self._parse_bitwise_xor(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
+            )
+
+        return expression
+
+    def _parse_bitwise_xor(self) -> Expression:
+        expression = self._parse_bitwise_and()
+
+        while self._check(TokenKind.CARET):
+            operator_token = self._advance()
+            expression = BinaryExpression(
+                left=expression,
+                operator=BinaryOperator.BITWISE_XOR,
+                right=self._parse_bitwise_and(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
+            )
+
+        return expression
+
+    def _parse_bitwise_and(self) -> Expression:
+        expression = self._parse_equality()
+
+        while self._check(TokenKind.AMPERSAND):
+            operator_token = self._advance()
+            expression = BinaryExpression(
+                left=expression,
+                operator=BinaryOperator.BITWISE_AND,
+                right=self._parse_equality(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
+            )
+
+        return expression
+
+    def _parse_equality(self) -> Expression:
         expression = self._parse_comparison()
 
         while self._check(TokenKind.EQUAL_EQUAL) or self._check(TokenKind.BANG_EQUAL):
@@ -314,14 +374,14 @@ class _Parser:
         return expression
 
     def _parse_term(self) -> Expression:
-        expression = self._parse_primary()
+        expression = self._parse_unary()
 
         while self._check(TokenKind.STAR):
             operator_token = self._advance()
             expression = BinaryExpression(
                 left=expression,
                 operator=BinaryOperator.MULTIPLY,
-                right=self._parse_primary(),
+                right=self._parse_unary(),
                 location=SourceLocation(
                     line=operator_token.line,
                     column=operator_token.column,
@@ -329,6 +389,19 @@ class _Parser:
             )
 
         return expression
+
+    def _parse_unary(self) -> Expression:
+        if self._check(TokenKind.TILDE):
+            operator_token = self._advance()
+            return UnaryExpression(
+                operator=UnaryOperator.BITWISE_NOT,
+                operand=self._parse_unary(),
+                location=SourceLocation(
+                    line=operator_token.line,
+                    column=operator_token.column,
+                ),
+            )
+        return self._parse_primary()
 
     def _parse_primary(self) -> Expression:
         if self._check(TokenKind.LEFT_PAREN):

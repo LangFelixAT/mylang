@@ -47,20 +47,25 @@ return_statement     = "return", expression, ";";
 break_statement      = "break", ";";
 continue_statement   = "continue", ";";
 
-expression           = equality;
+expression           = bitwise_or;
+bitwise_or           = bitwise_xor, { "|", bitwise_xor };
+bitwise_xor          = bitwise_and, { "^", bitwise_and };
+bitwise_and          = equality, { "&", equality };
 equality             = comparison, { ("==" | "!="), comparison };
 comparison           = additive, { "<", additive };
 additive             = term, { ("+" | "-"), term };
-term                 = primary, { "*", primary };
+term                 = unary, { "*", unary };
+unary                = "~", unary | primary;
 primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | call_expression | "(", expression, ")";
 call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
 argument_list        = expression, { ",", expression };
 ```
 
-Binary operators associate from left to right. Precedence from tightest to
-loosest is `*`, `+`/`-`, `<`, then `==`/`!=`. Operand and argument expressions
-are evaluated from left to right.
+Binary operators associate from left to right. Operator precedence from tightest to
+loosest is `~`, `*`, `+`/`-`, `<`, `==`/`!=`, `&`, `^`, then `|`. The unary
+`~` operator associates from right to left. Operand and argument expressions are
+evaluated from left to right.
 
 ## Types and values
 
@@ -80,8 +85,13 @@ type. The `<` operator also requires operands of the same integer type; it
 performs a signed comparison for `i64` and an unsigned comparison for `u64`.
 Concrete integer values of different types never convert or mix implicitly.
 
+`&`, `^`, and `|` require operands of the same integer type and produce that
+type. They operate independently on each of the 64 representation bits. Unary
+`~` requires an integer operand, flips all 64 bits, and preserves its operand's
+type. These operators accept both `i64` and `u64` but not `bool`.
+
 `bool` has the values `true` and `false`, represented as `1` and `0`. There is no
-implicit conversion between `bool` and `i64`.
+implicit conversion between `bool` and an integer type.
 
 `==` and `!=` require operands of the same type and produce `bool`. Variable
 initializers, assignments, arguments, and returned values must match their

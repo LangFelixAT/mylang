@@ -1,0 +1,15 @@
+u64 transform(u64 value) {
+    u64 result = value & 0xFF;
+    result = result ^ 0b11;
+    result = result | 0b11;
+    result = ~~result;
+    return result ^ 1;
+}
+
+i64 main() {
+    i64 precedence = 0x20 | 0x0A ^ 0x00 & ~0;
+    if (transform(0x012A) == 42) {
+        return precedence;
+    }
+    return 0;
+}

@@ -35,6 +35,10 @@ class TokenKind(Enum):
     EQUAL_EQUAL = auto()
     BANG_EQUAL = auto()
     LESS = auto()
+    AMPERSAND = auto()
+    PIPE = auto()
+    CARET = auto()
+    TILDE = auto()
     COMMA = auto()
     SEMICOLON = auto()
 
