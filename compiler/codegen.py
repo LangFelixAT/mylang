@@ -28,9 +28,25 @@ from compiler.ast import (
     VariableDeclaration,
     WhileStatement,
 )
+from compiler.integer_types import INTEGER_WIDTHS, is_unsigned_integer
 from compiler.semantic import Analysis, analyze
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
+
+
+def _integer_normalization(type_name: str) -> list[str]:
+    if INTEGER_WIDTHS.get(type_name) != 8:
+        return []
+    instruction = "movzx" if is_unsigned_integer(type_name) else "movsx"
+    return [f"{instruction} rax, al"]
+
+
+def _normalize_expression_result(
+    instructions: list[str],
+    expression: Expression,
+    analysis: Analysis,
+) -> list[str]:
+    return [*instructions, *_integer_normalization(analysis.type_of(expression))]
 
 
 def generate(program: Program, analysis: Analysis | None = None) -> str:
@@ -527,30 +543,39 @@ def _generate_expression(
         instructions.append(f"add rsp, {cleanup_size}")
         return instructions
 
-    if (
-        isinstance(expression, ConversionExpression)
-        and expression.operator is ConversionOperator.BITCAST
-    ):
-        return _generate_expression(
-            expression.operand,
-            local_offsets,
+    if isinstance(expression, ConversionExpression) and expression.operator in {
+        ConversionOperator.BITCAST,
+        ConversionOperator.WIDEN,
+        ConversionOperator.TRUNCATE,
+    }:
+        return _normalize_expression_result(
+            _generate_expression(
+                expression.operand,
+                local_offsets,
+                analysis,
+                stack_depth,
+            ),
+            expression,
             analysis,
-            stack_depth,
         )
 
     if (
         isinstance(expression, UnaryExpression)
         and expression.operator is UnaryOperator.BITWISE_NOT
     ):
-        return [
-            *_generate_expression(
-                expression.operand,
-                local_offsets,
-                analysis,
-                stack_depth,
-            ),
-            "not rax",
-        ]
+        return _normalize_expression_result(
+            [
+                *_generate_expression(
+                    expression.operand,
+                    local_offsets,
+                    analysis,
+                    stack_depth,
+                ),
+                "not rax",
+            ],
+            expression,
+            analysis,
+        )
 
     if isinstance(expression, BinaryExpression) and expression.operator in {
         BinaryOperator.SHIFT_LEFT,
@@ -573,20 +598,25 @@ def _generate_expression(
             "mov rcx, rax",
             "pop rax",
         ]
+        result_type = analysis.type_of(expression)
+        width = INTEGER_WIDTHS[result_type]
+        normalization = _integer_normalization(result_type)
         if expression.operator is BinaryOperator.SHIFT_LEFT:
             return [
                 *instructions,
                 "shl rax, cl",
+                *normalization,
                 "xor rdx, rdx",
-                "cmp rcx, 64",
+                f"cmp rcx, {width}",
                 "cmovae rax, rdx",
             ]
-        if analysis.type_of(expression.left) == "u64":
+        if is_unsigned_integer(result_type):
             return [
                 *instructions,
                 "shr rax, cl",
+                *normalization,
                 "xor rdx, rdx",
-                "cmp rcx, 64",
+                f"cmp rcx, {width}",
                 "cmovae rax, rdx",
             ]
         return [
@@ -594,7 +624,8 @@ def _generate_expression(
             "mov rdx, rax",
             "sar rdx, 63",
             "sar rax, cl",
-            "cmp rcx, 64",
+            *normalization,
+            f"cmp rcx, {width}",
             "cmovae rax, rdx",
         ]
 
@@ -608,90 +639,106 @@ def _generate_expression(
         and expression.operator in bitwise_instructions
     ):
         instruction = bitwise_instructions[expression.operator]
-        return [
-            *_generate_expression(
-                expression.left,
-                local_offsets,
-                analysis,
-                stack_depth,
-            ),
-            "push rax",
-            *_generate_expression(
-                expression.right,
-                local_offsets,
-                analysis,
-                stack_depth + 1,
-            ),
-            "pop rcx",
-            f"{instruction} rax, rcx",
-        ]
+        return _normalize_expression_result(
+            [
+                *_generate_expression(
+                    expression.left,
+                    local_offsets,
+                    analysis,
+                    stack_depth,
+                ),
+                "push rax",
+                *_generate_expression(
+                    expression.right,
+                    local_offsets,
+                    analysis,
+                    stack_depth + 1,
+                ),
+                "pop rcx",
+                f"{instruction} rax, rcx",
+            ],
+            expression,
+            analysis,
+        )
 
     if (
         isinstance(expression, BinaryExpression)
         and expression.operator is BinaryOperator.ADD
     ):
-        return [
-            *_generate_expression(
-                expression.left,
-                local_offsets,
-                analysis,
-                stack_depth,
-            ),
-            "push rax",
-            *_generate_expression(
-                expression.right,
-                local_offsets,
-                analysis,
-                stack_depth + 1,
-            ),
-            "pop rcx",
-            "add rax, rcx",
-        ]
+        return _normalize_expression_result(
+            [
+                *_generate_expression(
+                    expression.left,
+                    local_offsets,
+                    analysis,
+                    stack_depth,
+                ),
+                "push rax",
+                *_generate_expression(
+                    expression.right,
+                    local_offsets,
+                    analysis,
+                    stack_depth + 1,
+                ),
+                "pop rcx",
+                "add rax, rcx",
+            ],
+            expression,
+            analysis,
+        )
 
     if (
         isinstance(expression, BinaryExpression)
         and expression.operator is BinaryOperator.SUBTRACT
     ):
-        return [
-            *_generate_expression(
-                expression.left,
-                local_offsets,
-                analysis,
-                stack_depth,
-            ),
-            "push rax",
-            *_generate_expression(
-                expression.right,
-                local_offsets,
-                analysis,
-                stack_depth + 1,
-            ),
-            "pop rcx",
-            "sub rcx, rax",
-            "mov rax, rcx",
-        ]
+        return _normalize_expression_result(
+            [
+                *_generate_expression(
+                    expression.left,
+                    local_offsets,
+                    analysis,
+                    stack_depth,
+                ),
+                "push rax",
+                *_generate_expression(
+                    expression.right,
+                    local_offsets,
+                    analysis,
+                    stack_depth + 1,
+                ),
+                "pop rcx",
+                "sub rcx, rax",
+                "mov rax, rcx",
+            ],
+            expression,
+            analysis,
+        )
 
     if (
         isinstance(expression, BinaryExpression)
         and expression.operator is BinaryOperator.MULTIPLY
     ):
-        return [
-            *_generate_expression(
-                expression.left,
-                local_offsets,
-                analysis,
-                stack_depth,
-            ),
-            "push rax",
-            *_generate_expression(
-                expression.right,
-                local_offsets,
-                analysis,
-                stack_depth + 1,
-            ),
-            "pop rcx",
-            "imul rax, rcx",
-        ]
+        return _normalize_expression_result(
+            [
+                *_generate_expression(
+                    expression.left,
+                    local_offsets,
+                    analysis,
+                    stack_depth,
+                ),
+                "push rax",
+                *_generate_expression(
+                    expression.right,
+                    local_offsets,
+                    analysis,
+                    stack_depth + 1,
+                ),
+                "pop rcx",
+                "imul rax, rcx",
+            ],
+            expression,
+            analysis,
+        )
 
     if (
         isinstance(expression, BinaryExpression)
@@ -713,7 +760,9 @@ def _generate_expression(
             ),
             "pop rcx",
             "cmp rcx, rax",
-            "setb al" if analysis.type_of(expression.left) == "u64" else "setl al",
+            "setb al"
+            if is_unsigned_integer(analysis.type_of(expression.left))
+            else "setl al",
             "movzx rax, al",
         ]
 

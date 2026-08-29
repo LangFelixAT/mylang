@@ -123,6 +123,30 @@ def test_parses_boolean_type_and_literals() -> None:
     )
 
 
+def test_parses_eight_bit_function_parameter_and_variable_types() -> None:
+    source = """u8 identity(u8 value) {
+    i8 signed = 42;
+    u8 copy = value;
+    return copy;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+
+    function = parse(tokenize(source)).functions[0]
+
+    assert function.return_type == "u8"
+    assert function.parameters[0].type_name == "u8"
+    first_declaration = function.body.statements[0]
+    second_declaration = function.body.statements[1]
+    assert isinstance(first_declaration, VariableDeclaration)
+    assert isinstance(second_declaration, VariableDeclaration)
+    assert first_declaration.type_name == "i8"
+    assert second_declaration.type_name == "u8"
+
+
 def test_parses_u64_function_parameter_and_variable_types() -> None:
     source = """u64 identity(u64 value) {
     u64 copy = value;
@@ -422,6 +446,44 @@ i64 main() {
         operand=NameExpression(
             name="value",
             location=SourceLocation(line=2, column=25),
+        ),
+    )
+
+
+def test_parses_named_width_conversion_operations() -> None:
+    source = """u64 make_wide(u8 value) {
+    return widen<u64>(value);
+}
+
+u8 take_low(u64 value) {
+    return truncate<u8>(value);
+}
+
+i64 main() {
+    return 42;
+}
+"""
+
+    program = parse(tokenize(source))
+    widen_return = program.functions[0].body.statements[-1]
+    truncate_return = program.functions[1].body.statements[-1]
+    assert isinstance(widen_return, ReturnStatement)
+    assert isinstance(truncate_return, ReturnStatement)
+
+    assert widen_return.expression == ConversionExpression(
+        operator=ConversionOperator.WIDEN,
+        target_type="u64",
+        operand=NameExpression(
+            name="value",
+            location=SourceLocation(line=2, column=23),
+        ),
+    )
+    assert truncate_return.expression == ConversionExpression(
+        operator=ConversionOperator.TRUNCATE,
+        target_type="u8",
+        operand=NameExpression(
+            name="value",
+            location=SourceLocation(line=6, column=25),
         ),
     )
 

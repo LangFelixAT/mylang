@@ -133,6 +133,46 @@ def test_tokenizes_bitcast_with_a_type_argument() -> None:
     ]
 
 
+def test_tokenizes_eight_bit_integer_type_keywords() -> None:
+    tokens = tokenize("i8 signed = 0; u8 unsigned = 255;")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.I8,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.U8,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.EOF,
+    ]
+
+
+def test_tokenizes_named_width_conversion_operations() -> None:
+    tokens = tokenize("widen<u64>(small) truncate<u8>(large)")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.WIDEN,
+        TokenKind.LESS,
+        TokenKind.U64,
+        TokenKind.GREATER,
+        TokenKind.LEFT_PAREN,
+        TokenKind.IDENTIFIER,
+        TokenKind.RIGHT_PAREN,
+        TokenKind.TRUNCATE,
+        TokenKind.LESS,
+        TokenKind.U8,
+        TokenKind.GREATER,
+        TokenKind.LEFT_PAREN,
+        TokenKind.IDENTIFIER,
+        TokenKind.RIGHT_PAREN,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_u64_as_a_type_keyword() -> None:
     tokens = tokenize("u64 value = 42;")
 

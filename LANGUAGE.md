@@ -643,6 +643,46 @@ The file-backed `examples/bitcasts.my` acceptance program reinterprets all-one
 and sign-bit patterns in both directions, performs a nested round trip, bitcasts
 a function-call result, and returns 42 as native code.
 
+## Version 16: first narrow integers and width conversions
+
+Version 16 adds signed and unsigned 8-bit integers alongside the existing
+64-bit types:
+
+```text
+u8 byte = 255;
+i8 signed_byte = 0 - 1;
+u64 wide = widen<u64>(byte);
+u8 low = truncate<u8>(0x1234);
+```
+
+`i8` contains `-128` through `127`; `u8` contains `0` through `255`. Arithmetic,
+bitwise operations, complement, comparisons, and shifts use the operand's exact
+width without C-style integer promotion. Eight-bit arithmetic wraps modulo
+`2^8`. Unsigned values use unsigned ordering, signed values use signed ordering,
+and oversized shifts begin at a count of 8 for an 8-bit left operand.
+
+The compiler keeps narrow values canonical in its current word-sized internal
+calling convention: `u8` values are zero-extended and `i8` values are sign-
+extended. This implementation choice makes later operations unambiguous while
+the language-visible results remain exact 8-bit values.
+
+The conversion family now has three deliberately separate meanings:
+
+- `bitcast<T>` preserves bits and requires an equal-width integer target;
+- `widen<T>` requires a strictly wider integer target whose range contains the
+  complete source range, so every accepted widening is lossless;
+- `truncate<T>` requires a strictly narrower integer target, keeps its low bits,
+  and interprets them using the target signedness.
+
+Consequently, `u8` can widen to either `u64` or `i64`, `i8` can widen to `i64`
+but not `u64`, and either 64-bit signedness can truncate to either 8-bit
+signedness. Conversion targets do not contextually type literal operands.
+
+The file-backed `examples/eight_bit_integers.my` acceptance program exercises
+wrapping arithmetic, signed and unsigned ordering, complement, ordinary and
+oversized shifts, same-width reinterpretation, widening, and truncation before
+returning 42 as native code.
+
 ## Long-term constraints
 
 These guide future design but are not version-zero features:

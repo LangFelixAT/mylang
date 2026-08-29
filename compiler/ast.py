@@ -33,6 +33,8 @@ class ConversionOperator(Enum):
     """Explicit conversion operations supported by the language."""
 
     BITCAST = auto()
+    WIDEN = auto()
+    TRUNCATE = auto()
 
 
 @dataclass(frozen=True, slots=True)

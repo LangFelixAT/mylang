@@ -34,6 +34,8 @@ from compiler.tokens import Token, TokenKind
 
 _TOKEN_NAMES = {
     TokenKind.RETURN: "'return'",
+    TokenKind.I8: "'i8'",
+    TokenKind.U8: "'u8'",
     TokenKind.I64: "'i64'",
     TokenKind.U64: "'u64'",
     TokenKind.BOOL: "'bool'",
@@ -45,6 +47,8 @@ _TOKEN_NAMES = {
     TokenKind.BREAK: "'break'",
     TokenKind.CONTINUE: "'continue'",
     TokenKind.BITCAST: "'bitcast'",
+    TokenKind.WIDEN: "'widen'",
+    TokenKind.TRUNCATE: "'truncate'",
     TokenKind.IDENTIFIER: "identifier",
     TokenKind.INTEGER: "integer",
     TokenKind.LEFT_PAREN: "'('",
@@ -83,7 +87,9 @@ class _Parser:
     def parse_program(self) -> Program:
         functions = [self._parse_function()]
         while (
-            self._check(TokenKind.I64)
+            self._check(TokenKind.I8)
+            or self._check(TokenKind.U8)
+            or self._check(TokenKind.I64)
             or self._check(TokenKind.U64)
             or self._check(TokenKind.BOOL)
         ):
@@ -139,6 +145,10 @@ class _Parser:
     def _parse_type(self) -> Token:
         if self._check(TokenKind.BOOL):
             return self._advance()
+        if self._check(TokenKind.I8):
+            return self._advance()
+        if self._check(TokenKind.U8):
+            return self._advance()
         if self._check(TokenKind.I64):
             return self._advance()
         if self._check(TokenKind.U64):
@@ -161,7 +171,9 @@ class _Parser:
         if self._check(TokenKind.LEFT_BRACE):
             return self._parse_block_statement()
         if (
-            self._check(TokenKind.I64)
+            self._check(TokenKind.I8)
+            or self._check(TokenKind.U8)
+            or self._check(TokenKind.I64)
             or self._check(TokenKind.U64)
             or self._check(TokenKind.BOOL)
         ):
@@ -432,7 +444,11 @@ class _Parser:
         return self._parse_primary()
 
     def _parse_primary(self) -> Expression:
-        if self._check(TokenKind.BITCAST):
+        if self._peek().kind in {
+            TokenKind.BITCAST,
+            TokenKind.WIDEN,
+            TokenKind.TRUNCATE,
+        }:
             return self._parse_conversion_expression()
 
         if self._check(TokenKind.LEFT_PAREN):
@@ -481,7 +497,13 @@ class _Parser:
         )
 
     def _parse_conversion_expression(self) -> ConversionExpression:
-        operator_token = self._consume(TokenKind.BITCAST)
+        operator_token = self._advance()
+        operators = {
+            TokenKind.BITCAST: ConversionOperator.BITCAST,
+            TokenKind.WIDEN: ConversionOperator.WIDEN,
+            TokenKind.TRUNCATE: ConversionOperator.TRUNCATE,
+        }
+        operator = operators[operator_token.kind]
         self._consume(TokenKind.LESS)
         target_type = self._parse_type()
         self._consume(TokenKind.GREATER)
@@ -489,7 +511,7 @@ class _Parser:
         operand = self._parse_expression()
         self._consume(TokenKind.RIGHT_PAREN)
         return ConversionExpression(
-            operator=ConversionOperator.BITCAST,
+            operator=operator,
             target_type=target_type.lexeme,
             operand=operand,
             location=SourceLocation(

@@ -6,9 +6,14 @@ foreign-function interface.
 
 ## Values and return results
 
-`i64`, `u64`, and `bool` each occupy one eight-byte machine word.
-Boolean-producing operations normalize their results to `0` or `1`. A
-function returns its result in `rax`.
+`i8`, `u8`, `i64`, `u64`, and `bool` each occupy one eight-byte machine word in
+the current internal convention and stack-frame implementation. An `u8` value
+is zero-extended through the word; an `i8` value is sign-extended. Boolean
+values are normalized to `0` or `1`. Call arguments, expression results, and
+function results use these canonical forms, with a function result returned in
+`rax`. This word-sized internal storage is an implementation and calling-
+convention choice, not a promise that future arrays or structs store every
+8-bit element in eight bytes.
 
 ## Arguments
 

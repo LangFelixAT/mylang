@@ -34,9 +34,9 @@ changing this rule.
 
 ### Conversions are explicit
 
-`bool` and `i64` do not convert implicitly. This keeps low-level representation
-changes visible and avoids condition rules that treat arbitrary integers as
-booleans.
+`bool` and integer types do not convert implicitly, nor do integer widths or
+signedness. This keeps low-level representation changes visible and avoids
+condition rules that treat arbitrary integers as booleans.
 
 ## Systems-language direction
 
@@ -46,8 +46,8 @@ Exact syntax remains open where noted below.
 
 ### Machine integers have exact widths
 
-Integer types state both width and signedness. `i64` and `u64` are currently
-implemented; `i8`, `u8`, `i16`, `u16`, `i32`, and `u32` will follow. The
+Integer types state both width and signedness. `i8`, `u8`, `i64`, and `u64` are
+currently implemented; `i16`, `u16`, `i32`, and `u32` will follow. The
 pointer-sized `isize` and `usize` types will describe signed offsets and object
 sizes whose width follows the target. Plain platform-dependent integer types
 such as C's `int` will not be added.
@@ -87,11 +87,13 @@ reinterpretation, and integer-pointer conversion. One C-style cast does not
 silently cover all of these operations.
 
 `bitcast<T>(value)` is the representation-preserving operation. Source and
-target must have the same width, every bit remains unchanged, and the operation
-has no runtime cost. Named `widen<T>(value)` and `truncate<T>(value)` operations
-are the intended direction for different-width integers; their exact rules will
-be finalized with the first narrow integer types. Checked numeric conversion and
-integer-pointer conversion remain separate future designs.
+target must have the same width, and every bit remains unchanged.
+`widen<T>(value)` is accepted only when the target is strictly wider and its
+range contains every source value, making the operation mathematically
+lossless. `truncate<T>(value)` requires a strictly narrower target and keeps the
+low target-width bits before interpreting them with the target signedness.
+Checked numeric conversion and integer-pointer conversion remain separate
+future designs.
 
 ### Values, arrays, and pointers remain distinct
 
@@ -141,8 +143,8 @@ separate compiler milestones.
 The direction above intentionally leaves these details unresolved until their
 implementation milestone:
 
-- the exact rules and failure behavior of checked numeric, widening, truncating,
-  and pointer conversions;
+- the exact rules and failure behavior of checked numeric and pointer
+  conversions;
 - raw-pointer syntax, null representation, pointer arithmetic, and alignment
   requirements;
 - the syntax and default layout policy for structs, packed data, and foreign

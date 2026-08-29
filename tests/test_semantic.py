@@ -359,6 +359,217 @@ i64 main() {{
     )
 
 
+def test_widen_accepts_exactly_lossless_integer_range_conversions() -> None:
+    program = parse(
+        tokenize(
+            """u64 widen_unsigned(u8 value) {
+    return widen<u64>(value);
+}
+
+i64 widen_unsigned_to_signed(u8 value) {
+    return widen<i64>(value);
+}
+
+i64 widen_signed(i8 value) {
+    return widen<i64>(value);
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize(
+    ("source_type", "target_type"),
+    [
+        ("i8", "u64"),
+        ("u64", "u8"),
+        ("i64", "u64"),
+        ("bool", "i64"),
+        ("i8", "bool"),
+    ],
+)
+def test_widen_requires_a_wider_target_containing_the_source_range(
+    source_type: str,
+    target_type: str,
+) -> None:
+    program = parse(
+        tokenize(
+            f"""{target_type} invalid({source_type} value) {{
+    return widen<{target_type}>(value);
+}}
+
+i64 main() {{
+    return 42;
+}}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:12: widen requires a wider integer target whose range contains "
+        f"the source type, found {source_type!r} and {target_type!r}"
+    )
+
+
+def test_truncate_accepts_narrower_integer_targets() -> None:
+    program = parse(
+        tokenize(
+            """u8 truncate_unsigned(u64 value) {
+    return truncate<u8>(value);
+}
+
+i8 truncate_signed(i64 value) {
+    return truncate<i8>(value);
+}
+
+i8 truncate_mixed(u64 value) {
+    return truncate<i8>(value);
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize(
+    ("source_type", "target_type"),
+    [
+        ("u8", "u64"),
+        ("i64", "u64"),
+        ("bool", "i8"),
+        ("u64", "bool"),
+    ],
+)
+def test_truncate_requires_a_narrower_integer_target(
+    source_type: str,
+    target_type: str,
+) -> None:
+    program = parse(
+        tokenize(
+            f"""{target_type} invalid({source_type} value) {{
+    return truncate<{target_type}>(value);
+}}
+
+i64 main() {{
+    return 42;
+}}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "2:12: truncate requires a narrower integer target, "
+        f"found {source_type!r} and {target_type!r}"
+    )
+
+
+def test_width_conversion_targets_do_not_contextually_type_literals() -> None:
+    valid_program = parse(
+        tokenize(
+            """u8 low_byte() {
+    return truncate<u8>(0x1234);
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+    analyze(valid_program)
+
+    invalid_program = parse(
+        tokenize(
+            """u64 invalid() {
+    return widen<u64>(42);
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+    with pytest.raises(SemanticError) as error:
+        analyze(invalid_program)
+
+    assert str(error.value) == (
+        "2:12: widen requires a wider integer target whose range contains "
+        "the source type, found 'i64' and 'u64'"
+    )
+
+
+def test_eight_bit_integers_support_contextual_literals_and_operations() -> None:
+    program = parse(
+        tokenize(
+            """u8 add_unsigned(u8 left, u8 right) {
+    return left + right;
+}
+
+i8 add_signed(i8 left, i8 right) {
+    return left + right;
+}
+
+i64 main() {
+    u8 unsigned_maximum = 255;
+    i8 signed_maximum = 127;
+    bool unsigned_order = unsigned_maximum < 1;
+    bool signed_order = signed_maximum < 1;
+    return 42;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize(
+    ("type_name", "literal"),
+    [
+        ("i8", "128"),
+        ("u8", "256"),
+    ],
+)
+def test_rejects_out_of_range_eight_bit_literals(
+    type_name: str,
+    literal: str,
+) -> None:
+    program = parse(
+        tokenize(
+            f"""i64 main() {{
+    {type_name} value = {literal};
+    return 42;
+}}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        f"2:16: integer literal {literal} does not fit in type {type_name!r}"
+    )
+
+
 def test_less_than_requires_integer_operands() -> None:
     program = parse(
         tokenize(

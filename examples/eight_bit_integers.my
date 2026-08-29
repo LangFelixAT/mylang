@@ -1,0 +1,106 @@
+u8 add_u8(u8 left, u8 right) {
+    return left + right;
+}
+
+u8 subtract_u8(u8 left, u8 right) {
+    return left - right;
+}
+
+u8 multiply_u8(u8 left, u8 right) {
+    return left * right;
+}
+
+i8 add_i8(i8 left, i8 right) {
+    return left + right;
+}
+
+u8 complement_u8(u8 value) {
+    return ~value;
+}
+
+u8 shift_left_u8(u8 value, u64 count) {
+    return value << count;
+}
+
+u8 shift_right_u8(u8 value, u64 count) {
+    return value >> count;
+}
+
+i8 shift_right_i8(i8 value, u64 count) {
+    return value >> count;
+}
+
+u64 widen_u8_to_u64(u8 value) {
+    return widen<u64>(value);
+}
+
+i64 widen_u8_to_i64(u8 value) {
+    return widen<i64>(value);
+}
+
+i64 widen_i8_to_i64(i8 value) {
+    return widen<i64>(value);
+}
+
+u8 truncate_u64_to_u8(u64 value) {
+    return truncate<u8>(value);
+}
+
+i8 truncate_i64_to_i8(i64 value) {
+    return truncate<i8>(value);
+}
+
+i64 main() {
+    if (add_u8(250, 10) != 4) {
+        return 1;
+    }
+    if (subtract_u8(0, 1) != 255) {
+        return 2;
+    }
+    if (multiply_u8(20, 13) != 4) {
+        return 3;
+    }
+    if (bitcast<u8>(add_i8(127, 1)) != 128) {
+        return 4;
+    }
+    if (complement_u8(0) != 255) {
+        return 5;
+    }
+    if (shift_left_u8(1, 7) != 128) {
+        return 6;
+    }
+    if (shift_left_u8(1, 8) != 0) {
+        return 7;
+    }
+    if (shift_right_u8(128, 7) != 1) {
+        return 8;
+    }
+
+    i8 negative_one = 0 - 1;
+    if ((negative_one < 0) == false) {
+        return 9;
+    }
+    u8 unsigned_maximum = 255;
+    if (unsigned_maximum < 1) {
+        return 10;
+    }
+    if (bitcast<u8>(shift_right_i8(negative_one, 8)) != 255) {
+        return 11;
+    }
+    if (widen_u8_to_u64(255) != 255) {
+        return 12;
+    }
+    if (widen_u8_to_i64(255) != 255) {
+        return 13;
+    }
+    if (widen_i8_to_i64(negative_one) != ~0) {
+        return 14;
+    }
+    if (truncate_u64_to_u8(0x1234) != 0x34) {
+        return 15;
+    }
+    if (bitcast<u8>(truncate_i64_to_i8(255)) != 255) {
+        return 16;
+    }
+    return 42;
+}

@@ -12,6 +12,8 @@ _HEXADECIMAL_DIGITS = frozenset("0123456789abcdefABCDEF")
 
 _KEYWORDS = {
     "return": TokenKind.RETURN,
+    "i8": TokenKind.I8,
+    "u8": TokenKind.U8,
     "i64": TokenKind.I64,
     "u64": TokenKind.U64,
     "bool": TokenKind.BOOL,
@@ -23,6 +25,8 @@ _KEYWORDS = {
     "break": TokenKind.BREAK,
     "continue": TokenKind.CONTINUE,
     "bitcast": TokenKind.BITCAST,
+    "widen": TokenKind.WIDEN,
+    "truncate": TokenKind.TRUNCATE,
 }
 
 _DOUBLE_CHARACTER_TOKENS = {

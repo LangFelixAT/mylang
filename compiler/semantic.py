@@ -3,6 +3,13 @@
 from dataclasses import dataclass
 from enum import Enum, auto
 
+from compiler.integer_types import (
+    INTEGER_MAXIMUMS,
+    INTEGER_MINIMUMS,
+    INTEGER_TYPES,
+    INTEGER_WIDTHS,
+)
+
 from compiler.ast import (
     AssignmentStatement,
     BinaryExpression,
@@ -33,17 +40,6 @@ from compiler.ast import (
 
 class SemanticError(ValueError):
     """Raised when a syntactically valid program has invalid meaning."""
-
-
-_INTEGER_MAXIMUMS = {
-    "i64": 2**63 - 1,
-    "u64": 2**64 - 1,
-}
-
-_INTEGER_WIDTHS = {
-    "i64": 64,
-    "u64": 64,
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -485,7 +481,7 @@ def _analyze_expression(
                 expression=expression,
                 error_location=error_location,
             ),
-            expected_type if expected_type in _INTEGER_MAXIMUMS else "i64",
+            expected_type if expected_type in INTEGER_MAXIMUMS else "i64",
             analysis,
         )
 
@@ -561,9 +557,9 @@ def _analyze_expression(
         if expression.operator is ConversionOperator.BITCAST:
             target_type = expression.target_type
             if (
-                source_type not in _INTEGER_WIDTHS
-                or target_type not in _INTEGER_WIDTHS
-                or _INTEGER_WIDTHS[source_type] != _INTEGER_WIDTHS[target_type]
+                source_type not in INTEGER_WIDTHS
+                or target_type not in INTEGER_WIDTHS
+                or INTEGER_WIDTHS[source_type] != INTEGER_WIDTHS[target_type]
             ):
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
@@ -572,10 +568,45 @@ def _analyze_expression(
                     f"found {source_type!r} and {target_type!r}"
                 )
             return _record_expression_type(analysis, expression, target_type)
+        if expression.operator is ConversionOperator.WIDEN:
+            target_type = expression.target_type
+            valid_integer_types = (
+                source_type in INTEGER_WIDTHS and target_type in INTEGER_WIDTHS
+            )
+            target_is_wider = (
+                valid_integer_types
+                and INTEGER_WIDTHS[target_type] > INTEGER_WIDTHS[source_type]
+            )
+            target_contains_source = (
+                target_is_wider
+                and INTEGER_MINIMUMS[target_type] <= INTEGER_MINIMUMS[source_type]
+                and INTEGER_MAXIMUMS[target_type] >= INTEGER_MAXIMUMS[source_type]
+            )
+            if not target_contains_source:
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "widen requires a wider integer target whose range contains "
+                    "the source type, "
+                    f"found {source_type!r} and {target_type!r}"
+                )
+            return _record_expression_type(analysis, expression, target_type)
+        if expression.operator is ConversionOperator.TRUNCATE:
+            target_type = expression.target_type
+            if (
+                source_type not in INTEGER_WIDTHS
+                or target_type not in INTEGER_WIDTHS
+                or INTEGER_WIDTHS[target_type] >= INTEGER_WIDTHS[source_type]
+            ):
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "truncate requires a narrower integer target, "
+                    f"found {source_type!r} and {target_type!r}"
+                )
+            return _record_expression_type(analysis, expression, target_type)
 
     if isinstance(expression, UnaryExpression):
         operator_location = expression.location or error_location
-        integer_types = {"i64", "u64"}
+        integer_types = INTEGER_TYPES
         operand_expected_type = (
             expected_type if expected_type in integer_types else None
         )
@@ -606,7 +637,7 @@ def _analyze_expression(
         BinaryOperator.SHIFT_RIGHT,
     }:
         operator_location = expression.location or error_location
-        integer_types = {"i64", "u64"}
+        integer_types = INTEGER_TYPES
         left_expected_type = expected_type if expected_type in integer_types else None
         left_type = _analyze_expression(
             expression.left,
@@ -648,7 +679,7 @@ def _analyze_expression(
 
     if isinstance(expression, BinaryExpression):
         operator_location = expression.location or error_location
-        integer_types = {"i64", "u64"}
+        integer_types = INTEGER_TYPES
         operand_expected_type = (
             expected_type if expected_type in integer_types else None
         )
@@ -736,7 +767,7 @@ def _resolve_contextual_integer(
     analysis: Analysis,
 ) -> str:
     expression = contextual.expression
-    if expression.value > _INTEGER_MAXIMUMS[resolved_type]:
+    if expression.value > INTEGER_MAXIMUMS[resolved_type]:
         location = expression.location or contextual.error_location
         spelling = expression.spelling or str(expression.value)
         raise SemanticError(
