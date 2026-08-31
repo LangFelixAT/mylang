@@ -49,6 +49,8 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Raw pointer foundation: prefix pointer types, addressable places, typed loads
   and stores, pointer equality, and conservative aliasing without array decay.
   (complete)
+- Structured compiler type model: recursive parsed type syntax and canonical
+  resolved types for integers, Boolean values, and nested pointers. (complete)
 - Memory values: fixed-size arrays and structs with predictable layout.
 - Address operations: pointer-sized integers, explicit pointer offsets, and
   explicit integer-pointer conversions.

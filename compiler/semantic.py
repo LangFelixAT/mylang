@@ -3,11 +3,15 @@
 from dataclasses import dataclass
 from enum import Enum, auto
 
-from compiler.integer_types import (
-    INTEGER_MAXIMUMS,
-    INTEGER_MINIMUMS,
-    INTEGER_TYPES,
-    INTEGER_WIDTHS,
+from compiler.types import (
+    BOOL,
+    I64,
+    U64,
+    IntegerType,
+    PointerType,
+    Type,
+    format_type,
+    resolve_type_syntax,
 )
 
 from compiler.ast import (
@@ -43,13 +47,20 @@ class SemanticError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class _FunctionSignature:
+    declaration: Function
+    return_type: Type
+    parameter_types: tuple[Type, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Analysis:
     """Resolved type information produced by semantic analysis."""
 
-    _functions: dict[str, Function]
-    _expression_types: dict[int, str]
+    _functions: dict[str, _FunctionSignature]
+    _expression_types: dict[int, Type]
 
-    def type_of(self, expression: Expression) -> str:
+    def type_of(self, expression: Expression) -> Type:
         """Return the concrete type resolved for an expression."""
         return self._expression_types[id(expression)]
 
@@ -71,7 +82,7 @@ class _FlowOutcome(Enum):
 def analyze(program: Program) -> Analysis:
     """Validate names and types in a complete program."""
 
-    functions: dict[str, Function] = {}
+    functions: dict[str, _FunctionSignature] = {}
     for function in program.functions:
         if function.name in functions:
             location = function.location
@@ -79,41 +90,54 @@ def analyze(program: Program) -> Analysis:
                 f"{location.line}:{location.column}: "
                 f"duplicate function {function.name!r}"
             )
+        signature = _FunctionSignature(
+            declaration=function,
+            return_type=resolve_type_syntax(function.return_type_syntax),
+            parameter_types=tuple(
+                resolve_type_syntax(parameter.type_syntax)
+                for parameter in function.parameters
+            ),
+        )
         if function.name == "main" and function.parameters:
             location = function.location
             raise SemanticError(
                 f"{location.line}:{location.column}: "
                 "main function cannot have parameters"
             )
-        if function.name == "main" and function.return_type != "i64":
+        if function.name == "main" and signature.return_type != I64:
             location = function.location
             raise SemanticError(
                 f"{location.line}:{location.column}: main function must return 'i64'"
             )
-        functions[function.name] = function
+        functions[function.name] = signature
 
     if "main" not in functions:
         raise SemanticError("program must define a 'main' function")
 
     analysis = Analysis(_functions=functions, _expression_types={})
-    for function in program.functions:
-        _analyze_function(function, analysis)
+    for signature in functions.values():
+        _analyze_function(signature, analysis)
     return analysis
 
 
 def _analyze_function(
-    function: Function,
+    signature: _FunctionSignature,
     analysis: Analysis,
 ) -> None:
-    scopes: list[dict[str, str]] = [{}]
-    for parameter in function.parameters:
+    function = signature.declaration
+    scopes: list[dict[str, Type]] = [{}]
+    for parameter, parameter_type in zip(
+        function.parameters,
+        signature.parameter_types,
+        strict=True,
+    ):
         if parameter.name in scopes[-1]:
             location = parameter.location
             raise SemanticError(
                 f"{location.line}:{location.column}: "
                 f"duplicate parameter {parameter.name!r}"
             )
-        scopes[-1][parameter.name] = parameter.type_name
+        scopes[-1][parameter.name] = parameter_type
     for statement in function.body.statements:
         if isinstance(statement, VariableDeclaration):
             _analyze_variable_declaration(statement, scopes, analysis)
@@ -129,7 +153,7 @@ def _analyze_function(
                 statement.body,
                 scopes,
                 analysis,
-                function.return_type,
+                signature.return_type,
                 loop_depth=0,
             )
             continue
@@ -141,7 +165,7 @@ def _analyze_function(
                 statement,
                 scopes,
                 analysis,
-                function.return_type,
+                signature.return_type,
                 loop_depth=0,
             )
             continue
@@ -150,14 +174,14 @@ def _analyze_function(
                 statement,
                 scopes,
                 analysis,
-                function.return_type,
+                signature.return_type,
                 loop_depth=0,
             )
             continue
         if isinstance(statement, ReturnStatement):
             _analyze_return_statement(
                 statement,
-                function.return_type,
+                signature.return_type,
                 scopes,
                 analysis,
             )
@@ -169,7 +193,7 @@ def _analyze_function(
         raise SemanticError(
             f"{location.line}:{location.column}: "
             f"function {function.name!r} may exit without "
-            f"returning {function.return_type!r}"
+            f"returning {format_type(signature.return_type)!r}"
         )
 
 
@@ -223,7 +247,7 @@ def _statement_outcomes(statement: object) -> set[_FlowOutcome]:
 
 def _analyze_variable_declaration(
     statement: VariableDeclaration,
-    scopes: list[dict[str, str]],
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
 ) -> None:
     current_scope = scopes[-1]
@@ -232,28 +256,29 @@ def _analyze_variable_declaration(
         raise SemanticError(
             f"{location.line}:{location.column}: duplicate variable {statement.name!r}"
         )
+    declared_type = resolve_type_syntax(statement.type_syntax)
     initializer_type = _analyze_expression(
         statement.initializer,
         scopes,
         analysis,
         statement.location,
-        expected_type=statement.type_name,
+        expected_type=declared_type,
     )
-    if initializer_type != statement.type_name:
+    if initializer_type != declared_type:
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
             f"cannot initialize variable {statement.name!r} "
-            f"of type {statement.type_name!r} "
-            f"with {initializer_type!r}"
+            f"of type {format_type(declared_type)!r} "
+            f"with {format_type(initializer_type)!r}"
         )
-    current_scope[statement.name] = statement.type_name
+    current_scope[statement.name] = declared_type
 
 
 def _analyze_return_statement(
     statement: ReturnStatement,
-    return_type: str,
-    scopes: list[dict[str, str]],
+    return_type: Type,
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
 ) -> None:
     expression_type = _analyze_expression(
@@ -267,14 +292,14 @@ def _analyze_return_statement(
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            f"cannot return {expression_type!r} "
-            f"from a function returning {return_type!r}"
+            f"cannot return {format_type(expression_type)!r} "
+            f"from a function returning {format_type(return_type)!r}"
         )
 
 
 def _analyze_expression_statement(
     statement: ExpressionStatement,
-    scopes: list[dict[str, str]],
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
 ) -> None:
     if not isinstance(statement.expression, CallExpression):
@@ -306,10 +331,10 @@ def _analyze_loop_control(
 
 def _analyze_place(
     expression: Expression,
-    scopes: list[dict[str, str]],
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
     error_location: SourceLocation,
-) -> str:
+) -> Type:
     if isinstance(expression, NameExpression):
         variable_type = _lookup_name(expression.name, scopes)
         if variable_type is None:
@@ -341,7 +366,7 @@ def _analyze_place(
 
 def _analyze_assignment(
     statement: AssignmentStatement,
-    scopes: list[dict[str, str]],
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
 ) -> None:
     target_type = _analyze_place(
@@ -362,22 +387,22 @@ def _analyze_assignment(
         if isinstance(statement.target, NameExpression):
             raise SemanticError(
                 f"{location.line}:{location.column}: "
-                f"cannot assign {expression_type!r} "
+                f"cannot assign {format_type(expression_type)!r} "
                 f"to variable {statement.target.name!r} "
-                f"of type {target_type!r}"
+                f"of type {format_type(target_type)!r}"
             )
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            f"cannot assign {expression_type!r} "
-            f"to storage of type {target_type!r}"
+            f"cannot assign {format_type(expression_type)!r} "
+            f"to storage of type {format_type(target_type)!r}"
         )
 
 
 def _analyze_control_flow_block(
     block: Block,
-    scopes: list[dict[str, str]],
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
-    return_type: str,
+    return_type: Type,
     loop_depth: int,
 ) -> None:
     scopes.append({})
@@ -439,9 +464,9 @@ def _analyze_control_flow_block(
 
 def _analyze_if_statement(
     statement: IfStatement,
-    scopes: list[dict[str, str]],
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
-    return_type: str,
+    return_type: Type,
     loop_depth: int,
 ) -> None:
     condition_type = _analyze_expression(
@@ -449,14 +474,14 @@ def _analyze_if_statement(
         scopes,
         analysis,
         statement.location,
-        expected_type="bool",
+        expected_type=BOOL,
     )
-    if condition_type != "bool":
+    if condition_type != BOOL:
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
             "if condition must have type 'bool', "
-            f"found {condition_type!r}"
+            f"found {format_type(condition_type)!r}"
         )
     _analyze_control_flow_block(
         statement.then_body,
@@ -477,9 +502,9 @@ def _analyze_if_statement(
 
 def _analyze_while_statement(
     statement: WhileStatement,
-    scopes: list[dict[str, str]],
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
-    return_type: str,
+    return_type: Type,
     loop_depth: int,
 ) -> None:
     condition_type = _analyze_expression(
@@ -487,14 +512,14 @@ def _analyze_while_statement(
         scopes,
         analysis,
         statement.location,
-        expected_type="bool",
+        expected_type=BOOL,
     )
-    if condition_type != "bool":
+    if condition_type != BOOL:
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
             "while condition must have type 'bool', "
-            f"found {condition_type!r}"
+            f"found {format_type(condition_type)!r}"
         )
     _analyze_control_flow_block(
         statement.body,
@@ -507,11 +532,11 @@ def _analyze_while_statement(
 
 def _analyze_expression(
     expression: Expression,
-    scopes: list[dict[str, str]],
+    scopes: list[dict[str, Type]],
     analysis: Analysis,
     error_location: SourceLocation,
-    expected_type: str | None = None,
-) -> str | _ContextualInteger:
+    expected_type: Type | None = None,
+) -> Type | _ContextualInteger:
     if isinstance(expression, IntegerLiteral):
         if expected_type is None:
             return _ContextualInteger(
@@ -523,12 +548,12 @@ def _analyze_expression(
                 expression=expression,
                 error_location=error_location,
             ),
-            expected_type if expected_type in INTEGER_MAXIMUMS else "i64",
+            expected_type if isinstance(expected_type, IntegerType) else I64,
             analysis,
         )
 
     if isinstance(expression, BooleanLiteral):
-        return _record_expression_type(analysis, expression, "bool")
+        return _record_expression_type(analysis, expression, BOOL)
 
     if isinstance(expression, NameExpression):
         variable_type = _lookup_name(expression.name, scopes)
@@ -547,8 +572,9 @@ def _analyze_expression(
                 f"{location.line}:{location.column}: "
                 f"unknown function {expression.name!r}"
             )
-        function = analysis._functions[expression.name]
-        expected_count = len(function.parameters)
+        signature = analysis._functions[expression.name]
+        function = signature.declaration
+        expected_count = len(signature.parameter_types)
         actual_count = len(expression.arguments)
         if actual_count != expected_count:
             location = expression.location
@@ -557,8 +583,13 @@ def _analyze_expression(
                 f"function {expression.name!r} expects "
                 f"{expected_count} arguments, found {actual_count}"
             )
-        for index, (argument, parameter) in enumerate(
-            zip(expression.arguments, function.parameters, strict=True),
+        for index, (argument, parameter, parameter_type) in enumerate(
+            zip(
+                expression.arguments,
+                function.parameters,
+                signature.parameter_types,
+                strict=True,
+            ),
             start=1,
         ):
             argument_type = _analyze_expression(
@@ -566,20 +597,20 @@ def _analyze_expression(
                 scopes,
                 analysis,
                 expression.location,
-                expected_type=parameter.type_name,
+                expected_type=parameter_type,
             )
-            if argument_type != parameter.type_name:
+            if argument_type != parameter_type:
                 location = expression.location
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
                     f"argument {index} to function {expression.name!r} "
-                    f"must have type {parameter.type_name!r}, "
-                    f"found {argument_type!r}"
+                    f"must have type {format_type(parameter_type)!r}, "
+                    f"found {format_type(argument_type)!r}"
                 )
         return _record_expression_type(
             analysis,
             expression,
-            function.return_type,
+            signature.return_type,
         )
 
     if isinstance(expression, ConversionExpression):
@@ -593,56 +624,56 @@ def _analyze_expression(
         if isinstance(source_type, _ContextualInteger):
             source_type = _resolve_contextual_integer(
                 source_type,
-                "i64",
+                I64,
                 analysis,
             )
+        target_type = resolve_type_syntax(expression.target_type_syntax)
         if expression.operator is ConversionOperator.BITCAST:
-            target_type = expression.target_type
             if (
-                source_type not in INTEGER_WIDTHS
-                or target_type not in INTEGER_WIDTHS
-                or INTEGER_WIDTHS[source_type] != INTEGER_WIDTHS[target_type]
+                not isinstance(source_type, IntegerType)
+                or not isinstance(target_type, IntegerType)
+                or source_type.width != target_type.width
             ):
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     "bitcast requires source and target integer types "
                     "of the same width, "
-                    f"found {source_type!r} and {target_type!r}"
+                    f"found {format_type(source_type)!r} "
+                    f"and {format_type(target_type)!r}"
                 )
             return _record_expression_type(analysis, expression, target_type)
         if expression.operator is ConversionOperator.WIDEN:
-            target_type = expression.target_type
-            valid_integer_types = (
-                source_type in INTEGER_WIDTHS and target_type in INTEGER_WIDTHS
+            valid_integer_types = isinstance(source_type, IntegerType) and isinstance(
+                target_type, IntegerType
             )
             target_is_wider = (
-                valid_integer_types
-                and INTEGER_WIDTHS[target_type] > INTEGER_WIDTHS[source_type]
+                valid_integer_types and target_type.width > source_type.width
             )
             target_contains_source = (
                 target_is_wider
-                and INTEGER_MINIMUMS[target_type] <= INTEGER_MINIMUMS[source_type]
-                and INTEGER_MAXIMUMS[target_type] >= INTEGER_MAXIMUMS[source_type]
+                and target_type.minimum <= source_type.minimum
+                and target_type.maximum >= source_type.maximum
             )
             if not target_contains_source:
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     "widen requires a wider integer target whose range contains "
                     "the source type, "
-                    f"found {source_type!r} and {target_type!r}"
+                    f"found {format_type(source_type)!r} "
+                    f"and {format_type(target_type)!r}"
                 )
             return _record_expression_type(analysis, expression, target_type)
         if expression.operator is ConversionOperator.TRUNCATE:
-            target_type = expression.target_type
             if (
-                source_type not in INTEGER_WIDTHS
-                or target_type not in INTEGER_WIDTHS
-                or INTEGER_WIDTHS[target_type] >= INTEGER_WIDTHS[source_type]
+                not isinstance(source_type, IntegerType)
+                or not isinstance(target_type, IntegerType)
+                or target_type.width >= source_type.width
             ):
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     "truncate requires a narrower integer target, "
-                    f"found {source_type!r} and {target_type!r}"
+                    f"found {format_type(source_type)!r} "
+                    f"and {format_type(target_type)!r}"
                 )
             return _record_expression_type(analysis, expression, target_type)
 
@@ -667,7 +698,7 @@ def _analyze_expression(
             return _record_expression_type(
                 analysis,
                 expression,
-                f"*{operand_type}",
+                PointerType(operand_type),
             )
         if expression.operator is UnaryOperator.DEREFERENCE:
             operand_type = _analyze_expression(
@@ -679,25 +710,24 @@ def _analyze_expression(
             if isinstance(operand_type, _ContextualInteger):
                 operand_type = _resolve_contextual_integer(
                     operand_type,
-                    "i64",
+                    I64,
                     analysis,
                 )
-            if not operand_type.startswith("*"):
+            if not isinstance(operand_type, PointerType):
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     "operator '*' requires a pointer operand, "
-                    f"found {operand_type!r}"
+                    f"found {format_type(operand_type)!r}"
                 )
             return _record_expression_type(
                 analysis,
                 expression,
-                operand_type[1:],
+                operand_type.pointee,
             )
-        integer_types = INTEGER_TYPES
         operand_expected_type = (
-            expected_type if expected_type in integer_types else None
+            expected_type if isinstance(expected_type, IntegerType) else None
         )
-        literal_type = operand_expected_type or "i64"
+        literal_type = operand_expected_type or I64
         if expression.operator is UnaryOperator.NEGATE and isinstance(
             expression.operand, IntegerLiteral
         ):
@@ -728,37 +758,38 @@ def _analyze_expression(
                     analysis,
                 )
         if expression.operator is UnaryOperator.NEGATE:
-            if operand_type not in integer_types:
+            if not isinstance(operand_type, IntegerType):
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     "operator '-' requires an integer operand, "
-                    f"found {operand_type!r}"
+                    f"found {format_type(operand_type)!r}"
                 )
             return _record_expression_type(analysis, expression, operand_type)
         if expression.operator is UnaryOperator.BITWISE_NOT:
-            if operand_type not in integer_types:
+            if not isinstance(operand_type, IntegerType):
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     "operator '~' requires an integer operand, "
-                    f"found {operand_type!r}"
+                    f"found {format_type(operand_type)!r}"
                 )
             return _record_expression_type(analysis, expression, operand_type)
         if expression.operator is UnaryOperator.LOGICAL_NOT:
-            if operand_type != "bool":
+            if operand_type != BOOL:
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     "operator '!' requires a 'bool' operand, "
-                    f"found {operand_type!r}"
+                    f"found {format_type(operand_type)!r}"
                 )
-            return _record_expression_type(analysis, expression, "bool")
+            return _record_expression_type(analysis, expression, BOOL)
 
     if isinstance(expression, BinaryExpression) and expression.operator in {
         BinaryOperator.SHIFT_LEFT,
         BinaryOperator.SHIFT_RIGHT,
     }:
         operator_location = expression.location or error_location
-        integer_types = INTEGER_TYPES
-        left_expected_type = expected_type if expected_type in integer_types else None
+        left_expected_type = (
+            expected_type if isinstance(expected_type, IntegerType) else None
+        )
         left_type = _analyze_expression(
             expression.left,
             scopes,
@@ -769,7 +800,7 @@ def _analyze_expression(
         if isinstance(left_type, _ContextualInteger):
             left_type = _resolve_contextual_integer(
                 left_type,
-                left_expected_type or "i64",
+                left_expected_type or I64,
                 analysis,
             )
         right_type = _analyze_expression(
@@ -777,15 +808,15 @@ def _analyze_expression(
             scopes,
             analysis,
             error_location,
-            expected_type="u64",
+            expected_type=U64,
         )
         if isinstance(right_type, _ContextualInteger):
             right_type = _resolve_contextual_integer(
                 right_type,
-                "u64",
+                U64,
                 analysis,
             )
-        if left_type not in integer_types or right_type != "u64":
+        if not isinstance(left_type, IntegerType) or right_type != U64:
             operator = (
                 "<<" if expression.operator is BinaryOperator.SHIFT_LEFT else ">>"
             )
@@ -793,15 +824,15 @@ def _analyze_expression(
                 f"{operator_location.line}:{operator_location.column}: "
                 f"operator {operator!r} requires an integer left operand "
                 "and a 'u64' shift count, "
-                f"found {left_type!r} and {right_type!r}"
+                f"found {format_type(left_type)!r} "
+                f"and {format_type(right_type)!r}"
             )
         return _record_expression_type(analysis, expression, left_type)
 
     if isinstance(expression, BinaryExpression):
         operator_location = expression.location or error_location
-        integer_types = INTEGER_TYPES
         operand_expected_type = (
-            expected_type if expected_type in integer_types else None
+            expected_type if isinstance(expected_type, IntegerType) else None
         )
         left_type = _analyze_expression(
             expression.left,
@@ -810,7 +841,7 @@ def _analyze_expression(
             error_location,
             expected_type=operand_expected_type,
         )
-        if operand_expected_type is None and left_type in integer_types:
+        if operand_expected_type is None and isinstance(left_type, IntegerType):
             operand_expected_type = left_type
         right_type = _analyze_expression(
             expression.right,
@@ -820,18 +851,14 @@ def _analyze_expression(
             expected_type=operand_expected_type,
         )
         if isinstance(left_type, _ContextualInteger):
-            target_type = (
-                right_type
-                if isinstance(right_type, str) and right_type in integer_types
-                else "i64"
-            )
+            target_type = right_type if isinstance(right_type, IntegerType) else I64
             left_type = _resolve_contextual_integer(
                 left_type,
                 target_type,
                 analysis,
             )
         if isinstance(right_type, _ContextualInteger):
-            target_type = left_type if left_type in integer_types else "i64"
+            target_type = left_type if isinstance(left_type, IntegerType) else I64
             right_type = _resolve_contextual_integer(
                 right_type,
                 target_type,
@@ -848,13 +875,14 @@ def _analyze_expression(
             BinaryOperator.BITWISE_OR: "|",
         }
         if expression.operator in integer_operators:
-            if left_type not in integer_types or right_type != left_type:
+            if not isinstance(left_type, IntegerType) or right_type != left_type:
                 operator = integer_operators[expression.operator]
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     f"operator {operator!r} requires operands "
                     "of the same integer type, "
-                    f"found {left_type!r} and {right_type!r}"
+                    f"found {format_type(left_type)!r} "
+                    f"and {format_type(right_type)!r}"
                 )
             return _record_expression_type(analysis, expression, left_type)
         logical_operators = {
@@ -862,14 +890,15 @@ def _analyze_expression(
             BinaryOperator.LOGICAL_OR: "||",
         }
         if expression.operator in logical_operators:
-            if left_type != "bool" or right_type != "bool":
+            if left_type != BOOL or right_type != BOOL:
                 operator = logical_operators[expression.operator]
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     f"operator {operator!r} requires 'bool' operands, "
-                    f"found {left_type!r} and {right_type!r}"
+                    f"found {format_type(left_type)!r} "
+                    f"and {format_type(right_type)!r}"
                 )
-            return _record_expression_type(analysis, expression, "bool")
+            return _record_expression_type(analysis, expression, BOOL)
         relational_operators = {
             BinaryOperator.LESS: "<",
             BinaryOperator.LESS_EQUAL: "<=",
@@ -877,15 +906,16 @@ def _analyze_expression(
             BinaryOperator.GREATER_EQUAL: ">=",
         }
         if expression.operator in relational_operators:
-            if left_type not in integer_types or right_type != left_type:
+            if not isinstance(left_type, IntegerType) or right_type != left_type:
                 operator = relational_operators[expression.operator]
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     f"operator {operator!r} requires operands "
                     "of the same integer type, "
-                    f"found {left_type!r} and {right_type!r}"
+                    f"found {format_type(left_type)!r} "
+                    f"and {format_type(right_type)!r}"
                 )
-            return _record_expression_type(analysis, expression, "bool")
+            return _record_expression_type(analysis, expression, BOOL)
         equality_operators = {
             BinaryOperator.EQUAL: "==",
             BinaryOperator.NOT_EQUAL: "!=",
@@ -897,24 +927,25 @@ def _analyze_expression(
                     f"{operator_location.line}:{operator_location.column}: "
                     f"operator {operator!r} requires operands "
                     "of the same type, "
-                    f"found {left_type!r} and {right_type!r}"
+                    f"found {format_type(left_type)!r} "
+                    f"and {format_type(right_type)!r}"
                 )
-            return _record_expression_type(analysis, expression, "bool")
+            return _record_expression_type(analysis, expression, BOOL)
 
     raise TypeError(f"unsupported expression: {type(expression).__name__}")
 
 
 def _resolve_contextual_integer(
     contextual: _ContextualInteger,
-    resolved_type: str,
+    resolved_type: IntegerType,
     analysis: Analysis,
-) -> str:
+) -> IntegerType:
     expression = contextual.expression
     is_negated = contextual.negated_expression is not None
     maximum_magnitude = (
-        -INTEGER_MINIMUMS[resolved_type]
-        if is_negated and INTEGER_MINIMUMS[resolved_type] < 0
-        else INTEGER_MAXIMUMS[resolved_type]
+        -resolved_type.minimum
+        if is_negated and resolved_type.minimum < 0
+        else resolved_type.maximum
     )
     if expression.value > maximum_magnitude:
         location = expression.location or contextual.error_location
@@ -924,7 +955,7 @@ def _resolve_contextual_integer(
         raise SemanticError(
             f"{location.line}:{location.column}: "
             f"integer literal {spelling} "
-            f"does not fit in type {resolved_type!r}"
+            f"does not fit in type {format_type(resolved_type)!r}"
         )
     _record_expression_type(analysis, expression, resolved_type)
     if contextual.negated_expression is not None:
@@ -939,16 +970,16 @@ def _resolve_contextual_integer(
 def _record_expression_type(
     analysis: Analysis,
     expression: Expression,
-    resolved_type: str,
-) -> str:
+    resolved_type: Type,
+) -> Type:
     analysis._expression_types[id(expression)] = resolved_type
     return resolved_type
 
 
 def _lookup_name(
     name: str,
-    scopes: list[dict[str, str]],
-) -> str | None:
+    scopes: list[dict[str, Type]],
+) -> Type | None:
     for scope in reversed(scopes):
         if name in scope:
             return scope[name]

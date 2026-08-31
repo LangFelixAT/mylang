@@ -55,6 +55,25 @@ class SourceLocation:
 
 
 @dataclass(frozen=True, slots=True)
+class NamedTypeSyntax:
+    """A named type as written in source code."""
+
+    name: str
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
+class PointerTypeSyntax:
+    """A pointer type as written in source code."""
+
+    pointee: TypeSyntax
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
+TypeSyntax: TypeAlias = NamedTypeSyntax | PointerTypeSyntax
+
+
+@dataclass(frozen=True, slots=True)
 class IntegerLiteral:
     value: int
     location: SourceLocation | None = field(default=None, compare=False)
@@ -97,7 +116,7 @@ class UnaryExpression:
 @dataclass(frozen=True, slots=True)
 class ConversionExpression:
     operator: ConversionOperator
-    target_type: str
+    target_type_syntax: TypeSyntax
     operand: Expression
     location: SourceLocation | None = field(default=None, compare=False)
 
@@ -145,7 +164,7 @@ class AssignmentStatement:
 @dataclass(frozen=True, slots=True)
 class VariableDeclaration:
     name: str
-    type_name: str
+    type_syntax: TypeSyntax
     initializer: Expression
     location: SourceLocation
 
@@ -192,14 +211,14 @@ class Block:
 @dataclass(frozen=True, slots=True)
 class Parameter:
     name: str
-    type_name: str
+    type_syntax: TypeSyntax
     location: SourceLocation
 
 
 @dataclass(frozen=True, slots=True)
 class Function:
     name: str
-    return_type: str
+    return_type_syntax: TypeSyntax
     parameters: tuple[Parameter, ...]
     body: Block
     location: SourceLocation

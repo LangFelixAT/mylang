@@ -813,3 +813,21 @@ These guide the language's long-term design; some are already implemented:
 - Raw pointers and explicit volatile memory operations.
 - Interoperation with external functions and assembly.
 - A freestanding mode with no dependency on Windows or a standard library.
+
+## Version 20: structured compiler type model
+
+Version 20 changes the compiler's representation of types without changing
+source syntax or language semantics. The parser now preserves a type as recursive
+syntax: i64 is a named type node, *i64 is a pointer node containing it, and
+**i64 adds another pointer node.
+
+Semantic analysis resolves that syntax to canonical type objects. Integer types
+carry width and signedness directly, Boolean is distinct, and pointer types carry
+their resolved pointee. Scopes, function signatures, expression-type results,
+integer range checks, memory-width selection, and signed/unsigned code-generation
+choices all consume those objects. Type strings are now produced only when a
+diagnostic needs the canonical source spelling.
+
+This is a behavior-preserving foundation for arrays, structs, layout, and future
+type qualifiers: those features can extend the type tree rather than introducing
+more string parsing throughout the compiler.

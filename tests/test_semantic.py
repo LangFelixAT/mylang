@@ -3,6 +3,28 @@ import pytest
 from compiler.lexer import tokenize
 from compiler.parser import parse
 from compiler.semantic import SemanticError, analyze
+from compiler.types import I64, PointerType
+
+
+def test_analysis_exposes_resolved_nested_pointer_types() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 42;
+    *i64 pointer = &value;
+    **i64 pointer_to_pointer = &pointer;
+    return **pointer_to_pointer;
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    pointer_initializer = program.functions[0].body.statements[2].initializer
+    return_expression = program.functions[0].body.statements[3].expression
+
+    assert analysis.type_of(pointer_initializer) == PointerType(PointerType(I64))
+    assert analysis.type_of(return_expression) == I64
 
 
 def test_reports_an_unknown_variable() -> None:

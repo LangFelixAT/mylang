@@ -20,13 +20,16 @@ from compiler.ast import (
     IntegerLiteral,
     IfStatement,
     NameExpression,
+    NamedTypeSyntax,
     Parameter,
+    PointerTypeSyntax,
     Program,
     ReturnStatement,
     SourceLocation,
     Statement,
     UnaryExpression,
     UnaryOperator,
+    TypeSyntax,
     VariableDeclaration,
     WhileStatement,
 )
@@ -129,7 +132,7 @@ class _Parser:
                 parameters.append(
                     Parameter(
                         name=parameter_name.lexeme,
-                        type_name=parameter_type,
+                        type_syntax=parameter_type,
                         location=SourceLocation(
                             line=parameter_name.line,
                             column=parameter_name.column,
@@ -143,7 +146,7 @@ class _Parser:
         body = self._parse_block()
         return Function(
             name=name.lexeme,
-            return_type=return_type,
+            return_type_syntax=return_type,
             parameters=tuple(parameters),
             body=body,
             location=SourceLocation(line=name.line, column=name.column),
@@ -157,21 +160,33 @@ class _Parser:
         self._consume(TokenKind.SEMICOLON)
         return VariableDeclaration(
             name=name.lexeme,
-            type_name=type_name,
+            type_syntax=type_name,
             initializer=initializer,
             location=SourceLocation(line=name.line, column=name.column),
         )
 
-    def _parse_type(self) -> str:
-        pointer_depth = 0
+    def _parse_type(self) -> TypeSyntax:
+        pointer_tokens = []
         while self._check(TokenKind.STAR):
-            self._advance()
-            pointer_depth += 1
-        if self._peek().kind in _TYPE_KINDS:
-            return "*" * pointer_depth + self._advance().lexeme
-        token = self._peek()
-        found = repr(token.lexeme) if token.lexeme else "end of file"
-        self._error(token, f"expected type, found {found}")
+            pointer_tokens.append(self._advance())
+        if self._peek().kind not in _TYPE_KINDS:
+            token = self._peek()
+            found = repr(token.lexeme) if token.lexeme else "end of file"
+            self._error(token, f"expected type, found {found}")
+        name_token = self._advance()
+        type_syntax: TypeSyntax = NamedTypeSyntax(
+            name=name_token.lexeme,
+            location=SourceLocation(line=name_token.line, column=name_token.column),
+        )
+        for pointer_token in reversed(pointer_tokens):
+            type_syntax = PointerTypeSyntax(
+                pointee=type_syntax,
+                location=SourceLocation(
+                    line=pointer_token.line,
+                    column=pointer_token.column,
+                ),
+            )
+        return type_syntax
 
     def _starts_type(self) -> bool:
         index = self._current
@@ -576,7 +591,7 @@ class _Parser:
         self._consume(TokenKind.RIGHT_PAREN)
         return ConversionExpression(
             operator=operator,
-            target_type=target_type,
+            target_type_syntax=target_type,
             operand=operand,
             location=SourceLocation(
                 line=operator_token.line,

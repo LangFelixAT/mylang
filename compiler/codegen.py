@@ -28,26 +28,29 @@ from compiler.ast import (
     VariableDeclaration,
     WhileStatement,
 )
-from compiler.integer_types import INTEGER_WIDTHS, is_unsigned_integer
+from compiler.types import BoolType, I64, IntegerType, PointerType, Type
 from compiler.semantic import Analysis, analyze
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
 
 
-def _integer_normalization(type_name: str) -> list[str]:
-    width = INTEGER_WIDTHS.get(type_name)
-    if width in {None, 64}:
+def _is_unsigned_integer(type_: Type) -> bool:
+    return isinstance(type_, IntegerType) and not type_.signed
+
+
+def _integer_normalization(type_: Type) -> list[str]:
+    if not isinstance(type_, IntegerType) or type_.width == 64:
         return []
-    if width == 32:
-        if is_unsigned_integer(type_name):
+    if type_.width == 32:
+        if _is_unsigned_integer(type_):
             return ["mov eax, eax"]
         return ["movsxd rax, eax"]
     source_registers = {8: "al", 16: "ax"}
     try:
-        source_register = source_registers[width]
+        source_register = source_registers[type_.width]
     except KeyError as error:
-        raise TypeError(f"unsupported integer width: {width}") from error
-    instruction = "movzx" if is_unsigned_integer(type_name) else "movsx"
+        raise TypeError(f"unsupported integer width: {type_.width}") from error
+    instruction = "movzx" if _is_unsigned_integer(type_) else "movsx"
     return [f"{instruction} rax, {source_register}"]
 
 
@@ -281,23 +284,22 @@ def _expression_contains_call(expression: Expression) -> bool:
     return False
 
 
-def _memory_width(type_name: str) -> int:
-    if type_name.startswith("*"):
+def _memory_width(type_: Type) -> int:
+    if isinstance(type_, PointerType):
         return 64
-    if type_name == "bool":
+    if isinstance(type_, BoolType):
         return 8
-    try:
-        return INTEGER_WIDTHS[type_name]
-    except KeyError as error:
-        raise TypeError(f"unsupported memory type: {type_name}") from error
+    if isinstance(type_, IntegerType):
+        return type_.width
+    raise TypeError(f"unsupported memory type: {type(type_).__name__}")
 
 
-def _load_from_address(type_name: str) -> list[str]:
-    width = _memory_width(type_name)
+def _load_from_address(type_: Type) -> list[str]:
+    width = _memory_width(type_)
     if width == 64:
         return ["mov rax, qword ptr [rax]"]
     if width == 32:
-        if is_unsigned_integer(type_name):
+        if _is_unsigned_integer(type_):
             return ["mov eax, dword ptr [rax]"]
         return ["movsxd rax, dword ptr [rax]"]
     size_names = {8: "byte", 16: "word"}
@@ -306,13 +308,15 @@ def _load_from_address(type_name: str) -> list[str]:
     except KeyError as error:
         raise TypeError(f"unsupported memory width: {width}") from error
     instruction = (
-        "movzx" if type_name == "bool" or is_unsigned_integer(type_name) else "movsx"
+        "movzx"
+        if isinstance(type_, BoolType) or _is_unsigned_integer(type_)
+        else "movsx"
     )
     return [f"{instruction} rax, {size_name} ptr [rax]"]
 
 
-def _store_to_address(type_name: str) -> str:
-    width = _memory_width(type_name)
+def _store_to_address(type_: Type) -> str:
+    width = _memory_width(type_)
     sizes_and_registers = {
         8: ("byte", "al"),
         16: ("word", "ax"),
@@ -855,7 +859,9 @@ def _generate_expression(
             "pop rax",
         ]
         result_type = analysis.type_of(expression)
-        width = INTEGER_WIDTHS[result_type]
+        if not isinstance(result_type, IntegerType):
+            raise TypeError("shift expression must have an integer type")
+        width = result_type.width
         normalization = _integer_normalization(result_type)
         if expression.operator is BinaryOperator.SHIFT_LEFT:
             return [
@@ -866,7 +872,7 @@ def _generate_expression(
                 f"cmp rcx, {width}",
                 "cmovae rax, rdx",
             ]
-        if is_unsigned_integer(result_type):
+        if _is_unsigned_integer(result_type):
             return [
                 *instructions,
                 "shr rax, cl",
@@ -1031,7 +1037,7 @@ def _generate_expression(
         wants_remainder = expression.operator is BinaryOperator.REMAINDER
         result_move = ["mov rax, rdx"] if wants_remainder else []
         normalization = _integer_normalization(result_type)
-        if is_unsigned_integer(result_type):
+        if _is_unsigned_integer(result_type):
             return [
                 *instructions,
                 "xor rdx, rdx",
@@ -1039,7 +1045,7 @@ def _generate_expression(
                 *result_move,
                 *normalization,
             ]
-        if result_type != "i64":
+        if result_type != I64:
             return [
                 *instructions,
                 "cqo",
@@ -1085,7 +1091,7 @@ def _generate_expression(
     ):
         instructions = (
             unsigned_relational_instructions
-            if is_unsigned_integer(analysis.type_of(expression.left))
+            if _is_unsigned_integer(analysis.type_of(expression.left))
             else signed_relational_instructions
         )
         return [

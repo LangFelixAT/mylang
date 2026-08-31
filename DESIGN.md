@@ -126,6 +126,20 @@ pointer arithmetic, null literal, integer-pointer conversion, volatile access,
 or atomic access yet. Whether raw pointer operations must appear in an `unsafe`
 region remains open.
 
+### Compiler types are structural
+
+Parsed type syntax and resolved semantic types are separate compiler concepts.
+The parser builds recursive syntax nodes such as a named i64 nested beneath one
+or more pointer nodes. Semantic analysis resolves those nodes to canonical
+integer, Boolean, and pointer type objects. Later passes inspect properties such
+as width, signedness, and pointee type rather than parsing type-name strings.
+Canonical spellings are produced only at user-facing boundaries such as
+diagnostics.
+
+This is an implementation invariant rather than a new source-language feature.
+It prevents increasingly fragile string manipulation as arrays, structs,
+qualifiers, and target-dependent types are introduced.
+
 ### Layout and machine-facing access are explicit
 
 Struct size, alignment, padding, and field offsets will have documented rules.

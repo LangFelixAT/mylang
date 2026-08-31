@@ -17,7 +17,9 @@ from compiler.ast import (
     IfStatement,
     IntegerLiteral,
     NameExpression,
+    NamedTypeSyntax,
     Parameter,
+    PointerTypeSyntax,
     Program,
     ReturnStatement,
     SourceLocation,
@@ -30,6 +32,15 @@ from compiler.lexer import tokenize
 from compiler.parser import ParserError, parse
 
 
+def _type_syntax(spelling: str) -> NamedTypeSyntax | PointerTypeSyntax:
+    result: NamedTypeSyntax | PointerTypeSyntax = NamedTypeSyntax(
+        name=spelling.lstrip("*")
+    )
+    for _ in range(len(spelling) - len(spelling.lstrip("*"))):
+        result = PointerTypeSyntax(pointee=result)
+    return result
+
+
 def test_parses_complete_program() -> None:
     source = "i64 main() { return 6 * 7; }"
 
@@ -37,7 +48,7 @@ def test_parses_complete_program() -> None:
         functions=(
             Function(
                 name="main",
-                return_type="i64",
+                return_type_syntax=_type_syntax("i64"),
                 parameters=(),
                 body=Block(
                     statements=(
@@ -68,13 +79,13 @@ def test_parses_a_variable_declaration_and_name_use() -> None:
         functions=(
             Function(
                 name="main",
-                return_type="i64",
+                return_type_syntax=_type_syntax("i64"),
                 parameters=(),
                 body=Block(
                     statements=(
                         VariableDeclaration(
                             name="x",
-                            type_name="i64",
+                            type_syntax=_type_syntax("i64"),
                             initializer=IntegerLiteral(value=20),
                             location=SourceLocation(line=2, column=9),
                         ),
@@ -110,13 +121,13 @@ def test_parses_boolean_type_and_literals() -> None:
     assert statements[:2] == (
         VariableDeclaration(
             name="enabled",
-            type_name="bool",
+            type_syntax=_type_syntax("bool"),
             initializer=BooleanLiteral(value=True),
             location=SourceLocation(line=2, column=10),
         ),
         VariableDeclaration(
             name="disabled",
-            type_name="bool",
+            type_syntax=_type_syntax("bool"),
             initializer=BooleanLiteral(value=False),
             location=SourceLocation(line=3, column=10),
         ),
@@ -138,11 +149,15 @@ i64 main() {
 
     function = parse(tokenize(source)).functions[0]
 
-    assert function.return_type == "i16"
-    assert function.parameters[0].type_name == "i16"
+    assert function.return_type_syntax == _type_syntax("i16")
+    assert function.parameters[0].type_syntax == _type_syntax("i16")
     declarations = function.body.statements[:3]
     assert all(isinstance(statement, VariableDeclaration) for statement in declarations)
-    assert [statement.type_name for statement in declarations] == ["u16", "i32", "u32"]
+    assert [statement.type_syntax for statement in declarations] == [
+        _type_syntax("u16"),
+        _type_syntax("i32"),
+        _type_syntax("u32"),
+    ]
 
 
 def test_parses_eight_bit_function_parameter_and_variable_types() -> None:
@@ -159,14 +174,14 @@ i64 main() {
 
     function = parse(tokenize(source)).functions[0]
 
-    assert function.return_type == "u8"
-    assert function.parameters[0].type_name == "u8"
+    assert function.return_type_syntax == _type_syntax("u8")
+    assert function.parameters[0].type_syntax == _type_syntax("u8")
     first_declaration = function.body.statements[0]
     second_declaration = function.body.statements[1]
     assert isinstance(first_declaration, VariableDeclaration)
     assert isinstance(second_declaration, VariableDeclaration)
-    assert first_declaration.type_name == "i8"
-    assert second_declaration.type_name == "u8"
+    assert first_declaration.type_syntax == _type_syntax("i8")
+    assert second_declaration.type_syntax == _type_syntax("u8")
 
 
 def test_parses_u64_function_parameter_and_variable_types() -> None:
@@ -182,11 +197,11 @@ i64 main() {
 
     program = parse(tokenize(source))
 
-    assert program.functions[0].return_type == "u64"
-    assert program.functions[0].parameters[0].type_name == "u64"
+    assert program.functions[0].return_type_syntax == _type_syntax("u64")
+    assert program.functions[0].parameters[0].type_syntax == _type_syntax("u64")
     declaration = program.functions[0].body.statements[0]
     assert isinstance(declaration, VariableDeclaration)
-    assert declaration.type_name == "u64"
+    assert declaration.type_syntax == _type_syntax("u64")
 
 
 def test_comparisons_have_lower_precedence_than_arithmetic() -> None:
@@ -526,7 +541,7 @@ i64 main() {
 
     assert return_statement.expression == ConversionExpression(
         operator=ConversionOperator.BITCAST,
-        target_type="u64",
+        target_type_syntax=_type_syntax("u64"),
         operand=NameExpression(
             name="value",
             location=SourceLocation(line=2, column=25),
@@ -556,7 +571,7 @@ i64 main() {
 
     assert widen_return.expression == ConversionExpression(
         operator=ConversionOperator.WIDEN,
-        target_type="u64",
+        target_type_syntax=_type_syntax("u64"),
         operand=NameExpression(
             name="value",
             location=SourceLocation(line=2, column=23),
@@ -564,7 +579,7 @@ i64 main() {
     )
     assert truncate_return.expression == ConversionExpression(
         operator=ConversionOperator.TRUNCATE,
-        target_type="u8",
+        target_type_syntax=_type_syntax("u8"),
         operand=NameExpression(
             name="value",
             location=SourceLocation(line=6, column=25),
@@ -739,12 +754,12 @@ i64 main() {
     assert program.functions[0].parameters == (
         Parameter(
             name="left",
-            type_name="i64",
+            type_syntax=_type_syntax("i64"),
             location=SourceLocation(line=1, column=13),
         ),
         Parameter(
             name="right",
-            type_name="i64",
+            type_syntax=_type_syntax("i64"),
             location=SourceLocation(line=1, column=23),
         ),
     )
@@ -874,8 +889,8 @@ i64 main() {
 
     program = parse(tokenize(source))
 
-    assert program.functions[0].return_type == "bool"
-    assert program.functions[0].parameters[0].type_name == "bool"
+    assert program.functions[0].return_type_syntax == _type_syntax("bool")
+    assert program.functions[0].parameters[0].type_syntax == _type_syntax("bool")
 
 
 def test_reports_a_missing_closing_brace_at_end_of_file() -> None:
@@ -1026,10 +1041,10 @@ i64 main() {
     pointer_declaration = main.body.statements[1]
     return_statement = main.body.statements[2]
 
-    assert identity.return_type == "*i64"
-    assert identity.parameters[0].type_name == "*i64"
+    assert identity.return_type_syntax == _type_syntax("*i64")
+    assert identity.parameters[0].type_syntax == _type_syntax("*i64")
     assert isinstance(pointer_declaration, VariableDeclaration)
-    assert pointer_declaration.type_name == "*i64"
+    assert pointer_declaration.type_syntax == _type_syntax("*i64")
     assert pointer_declaration.initializer == UnaryExpression(
         operator=UnaryOperator.ADDRESS_OF,
         operand=NameExpression(
@@ -1104,3 +1119,30 @@ def test_reports_truncated_pointer_syntax(source: str, message: str) -> None:
         parse(tokenize(source))
 
     assert str(error.value) == message
+
+
+def test_parses_structured_nested_pointer_type_syntax() -> None:
+    program = parse(
+        tokenize(
+            """**i64 identity(**i64 pointer) {
+    **i64 copy = pointer;
+    return copy;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    function = program.functions[0]
+    expected_type = PointerTypeSyntax(
+        pointee=PointerTypeSyntax(pointee=NamedTypeSyntax(name="i64"))
+    )
+
+    assert function.return_type_syntax == expected_type
+    assert function.parameters[0].type_syntax == expected_type
+    declaration = function.body.statements[0]
+    assert isinstance(declaration, VariableDeclaration)
+    assert declaration.type_syntax == expected_type
