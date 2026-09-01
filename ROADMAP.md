@@ -51,7 +51,9 @@ edge cases listed there as open remain to be decided at the relevant milestone.
   (complete)
 - Structured compiler type model: recursive parsed type syntax and canonical
   resolved types for integers, Boolean values, and nested pointers. (complete)
-- Memory values: fixed-size arrays and structs with predictable layout.
+- Nominal structs: mandatory named initialization, natural layout, nested
+  field places, complete value copies, and by-value calls. (complete)
+- Fixed-size arrays: value semantics, predictable layout, literals, and indexing.
 - Address operations: pointer-sized integers, explicit pointer offsets, and
   explicit integer-pointer conversions.
 - Machine-facing access: separate volatile and atomic operations.

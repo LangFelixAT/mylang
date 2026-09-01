@@ -20,8 +20,10 @@ ordinary `if`/`else if` and `while` control flow, early returns, `break`,
 `continue`, and line comments.
 Programs can define functions with typed register and stack parameters, use
 standalone lexical blocks, and work with raw prefix pointer types, address-of,
-typed dereference loads and stores, nested pointers, and pointer equality before
-being translated into textual x86-64 assembly:
+typed dereference loads and stores, nested pointers, and pointer equality.
+Nominal structs add deterministic natural layout, mandatory named initialization,
+nested field places, complete value copies, and by-value parameters and returns
+before programs are translated into textual x86-64 assembly:
 
 ```text
 i64 add(i64 left, i64 right) {
@@ -73,7 +75,8 @@ python -m pytest
 
 The completed scalar-language feature coverage is mapped in
 [tests/SCALAR_FOUNDATION.md](tests/SCALAR_FOUNDATION.md), and the raw-pointer
-foundation is mapped in [tests/POINTER_FOUNDATION.md](tests/POINTER_FOUNDATION.md).
+foundation is mapped in [tests/POINTER_FOUNDATION.md](tests/POINTER_FOUNDATION.md),
+and structs are mapped in [tests/STRUCT_FOUNDATION.md](tests/STRUCT_FOUNDATION.md).
 
 ## Project principles
 

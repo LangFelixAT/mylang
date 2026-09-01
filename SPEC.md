@@ -12,8 +12,8 @@ insignificant. `//` begins a comment that continues through the end of the line.
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
-`else`, `while`, `break`, `continue`, `return`, `bitcast`, `widen`, and
-`truncate`.
+`else`, `while`, `break`, `continue`, `return`, `struct`, `bitcast`,
+`widen`, and `truncate`.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -26,10 +26,14 @@ diagnostics, while its concrete type is determined during semantic analysis.
 ## Grammar
 
 ```text
-program              = function, { function }, EOF;
+program              = { top_level }, EOF;
+top_level            = struct_definition | function;
+struct_definition    = "struct", IDENTIFIER, "{",
+                       { struct_field }, "}";
+struct_field         = type, IDENTIFIER, ";";
 function             = type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
-type                 = { "*" }, scalar_type;
+type                 = { "*" }, (scalar_type | IDENTIFIER);
 scalar_type          = "i8" | "u8" | "i16" | "u16"
                      | "i32" | "u32" | "i64" | "u64" | "bool";
 parameter_list       = parameter, { ",", parameter };
@@ -42,8 +46,9 @@ statement            = variable_declaration | assignment_statement
                      | break_statement | continue_statement;
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
 assignment_statement = place_expression, "=", expression, ";";
-place_expression      = IDENTIFIER | "*", unary
-                      | "(", place_expression, ")";
+place_expression     = IDENTIFIER | "*", unary
+                     | place_expression, ".", IDENTIFIER
+                     | "(", place_expression, ")";
 call_statement       = call_expression, ";";
 if_statement         = "if", "(", expression, ")", block,
                        [ "else", (if_statement | block) ];
@@ -63,11 +68,16 @@ comparison           = shift, { ("<" | "<=" | ">" | ">="), shift };
 shift                = additive, { ("<<" | ">>"), additive };
 additive             = term, { ("+" | "-"), term };
 term                 = unary, { ("*" | "/" | "%"), unary };
-unary                = ("-" | "~" | "!" | "&" | "*"), unary | primary;
+unary                = ("-" | "~" | "!" | "&" | "*"), unary | postfix;
+postfix              = primary, { ".", IDENTIFIER };
 primary              = INTEGER | "true" | "false" | IDENTIFIER
-                     | call_expression | conversion_expression
-                     | "(", expression, ")";
+                     | call_expression | struct_literal
+                     | conversion_expression | "(", expression, ")";
 call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
+struct_literal       = IDENTIFIER, "{", [ field_initializer_list ], "}";
+field_initializer_list = field_initializer, { ",", field_initializer },
+                         [ "," ];
+field_initializer    = IDENTIFIER, ":", expression;
 conversion_expression = ("bitcast" | "widen" | "truncate"),
                         "<", type, ">", "(", expression, ")";
 argument_list        = expression, { ",", expression };
@@ -149,10 +159,48 @@ implicit conversion between `bool` and an integer type. Unary `!` requires
 `&&` skips its right operand when the left is `false`, while `||` skips it when
 the left is `true`.
 
-`==` and `!=` require operands of the same type and produce `bool`. This includes
-pointers of the same pointer type. Variable initializers, assignments, arguments,
-and returned values must match their destination type exactly.
+`==` and `!=` require matching integer, Boolean, or pointer operands and produce
+`bool`. Structure equality is deliberately not implicit. Variable initializers,
+assignments, arguments, and returned values must match their destination type
+exactly.
 
+## Structures and layout
+
+A `struct` declaration introduces a nominal type. Two separately declared
+structures are different types even when they contain identically named and
+typed fields. Structure names may be used anywhere a type is accepted, and
+definitions may refer to structures declared elsewhere in the same source file.
+
+A structure must contain at least one field, and field names are unique within
+the structure. A structure may contain another structure by value. Direct or
+indirect recursive containment by value is rejected because it would have no
+finite size; recursion through a pointer is permitted.
+
+A structure literal names every field:
+
+```text
+Pair pair = Pair { left: 20, right: 22 };
+```
+
+Initializers may appear in any order and are evaluated from left to right in
+source order. Every declared field must appear exactly once, and each value must
+exactly match its field type.
+
+Field access uses postfix `.` and may chain. If the base is a place, the field
+is also a place, so it may be assigned or addressed. Parentheses make pointer
+field access explicit: `(*pointer).field` is supported, while `->` is not
+currently separate syntax.
+
+Structures have value semantics. Declaration, assignment, argument passing, and
+returning a structure copy its complete value; mutating the destination does not
+mutate the source. Structure equality is not defined.
+
+Fields are laid out in declaration order. Each field begins at the next offset
+satisfying that field type's natural alignment. Padding may therefore occur
+between fields, and the final size is rounded up to the structure's maximum
+field alignment so arrays can later place consecutive elements correctly.
+Nested structures use their own completed size and alignment. This natural
+x86-64 layout is deterministic but is not yet a stable foreign or packed layout.
 ## Raw pointers and storage locations
 
 `*T` is a raw pointer to `T`; pointer types may nest, as in `**i64`. On the
@@ -163,7 +211,8 @@ relational pointer comparison, a null literal, and integer-pointer conversions
 are not currently available.
 
 A storage location, or place, is an expression that identifies writable storage.
-A variable name is a place, and dereferencing a pointer produces a place. Unary
+A variable name is a place, dereferencing a pointer produces a place, and
+selecting a field from a structure place produces a place. Unary
 `&` accepts only a place of type `T` and produces `*T`; it rejects temporary
 values such as arithmetic results and function-call results. Unary `*` accepts
 `*T` and loads a `T` value when used as an expression. Because the dereference is
@@ -227,7 +276,8 @@ Unreachable source is still parsed and checked for name and type errors.
 
 Function names are unique and cannot be overloaded. Calls may refer to functions
 defined later in the same program, and recursion is permitted. A call supplies
-exactly one correctly typed argument per parameter. Calls are expressions; a call
+exactly one correctly typed argument per parameter. Structure arguments and return
+values have the same by-value semantics as structure assignment. Calls are expressions; a call
 may also be used as a statement when its result is intentionally ignored. Other
 expressions cannot be statements.
 

@@ -13,6 +13,8 @@ from compiler.ast import (
     ConversionExpression,
     ConversionOperator,
     ExpressionStatement,
+    FieldAccessExpression,
+    FieldInitializer,
     Function,
     IfStatement,
     IntegerLiteral,
@@ -23,6 +25,9 @@ from compiler.ast import (
     Program,
     ReturnStatement,
     SourceLocation,
+    StructDefinition,
+    StructFieldDeclaration,
+    StructLiteralExpression,
     UnaryExpression,
     UnaryOperator,
     VariableDeclaration,
@@ -39,6 +44,78 @@ def _type_syntax(spelling: str) -> NamedTypeSyntax | PointerTypeSyntax:
     for _ in range(len(spelling) - len(spelling.lstrip("*"))):
         result = PointerTypeSyntax(pointee=result)
     return result
+
+
+def test_parses_struct_definition_literal_and_field_access() -> None:
+    program = parse(
+        tokenize(
+            """struct Pair {
+    i64 left;
+    i64 right;
+}
+
+i64 main() {
+    Pair pair = Pair { left: 20, right: 22 };
+    return pair.left + pair.right;
+}
+"""
+        )
+    )
+
+    assert program.structs == (
+        StructDefinition(
+            name="Pair",
+            fields=(
+                StructFieldDeclaration(
+                    name="left",
+                    type_syntax=_type_syntax("i64"),
+                    location=SourceLocation(line=2, column=9),
+                ),
+                StructFieldDeclaration(
+                    name="right",
+                    type_syntax=_type_syntax("i64"),
+                    location=SourceLocation(line=3, column=9),
+                ),
+            ),
+            location=SourceLocation(line=1, column=8),
+        ),
+    )
+    declaration = program.functions[0].body.statements[0]
+    assert isinstance(declaration, VariableDeclaration)
+    assert declaration.initializer == StructLiteralExpression(
+        type_syntax=NamedTypeSyntax(name="Pair"),
+        fields=(
+            FieldInitializer(
+                name="left",
+                expression=IntegerLiteral(value=20),
+                location=SourceLocation(line=7, column=24),
+            ),
+            FieldInitializer(
+                name="right",
+                expression=IntegerLiteral(value=22),
+                location=SourceLocation(line=7, column=34),
+            ),
+        ),
+    )
+    return_statement = program.functions[0].body.statements[1]
+    assert isinstance(return_statement, ReturnStatement)
+    assert return_statement.expression == BinaryExpression(
+        left=FieldAccessExpression(
+            base=NameExpression(
+                name="pair", location=SourceLocation(line=8, column=12)
+            ),
+            field="left",
+            location=SourceLocation(line=8, column=17),
+        ),
+        operator=BinaryOperator.ADD,
+        right=FieldAccessExpression(
+            base=NameExpression(
+                name="pair", location=SourceLocation(line=8, column=24)
+            ),
+            field="right",
+            location=SourceLocation(line=8, column=29),
+        ),
+    )
 
 
 def test_parses_complete_program() -> None:
@@ -1146,3 +1223,38 @@ i64 main() {
     declaration = function.body.statements[0]
     assert isinstance(declaration, VariableDeclaration)
     assert declaration.type_syntax == expected_type
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("struct Pair {", "expected type, found end of file"),
+        (
+            "struct Pair { i64 value } i64 main() { return 42; }",
+            "expected ';', found '}'",
+        ),
+        (
+            """struct Pair { i64 value; }
+i64 main() { Pair pair = Pair { value 42 }; return 42; }
+""",
+            "expected ':', found '42'",
+        ),
+        (
+            """struct Pair { i64 value; }
+i64 main() { Pair pair = Pair { value: 42; }
+""",
+            "expected '}', found ';'",
+        ),
+        (
+            """struct Pair { i64 value; }
+i64 main() { Pair pair = Pair { value: 42 }; return pair.; }
+""",
+            "expected identifier, found ';'",
+        ),
+    ],
+)
+def test_reports_malformed_struct_syntax(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)

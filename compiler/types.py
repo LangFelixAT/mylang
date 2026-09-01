@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import TypeAlias
 
 from compiler.ast import NamedTypeSyntax, PointerTypeSyntax, TypeSyntax
@@ -41,7 +42,39 @@ class PointerType:
     pointee: Type
 
 
-Type: TypeAlias = IntegerType | BoolType | PointerType
+@dataclass(frozen=True, slots=True)
+class StructType:
+    """A nominal structure type."""
+
+    name: str
+
+
+Type: TypeAlias = IntegerType | BoolType | PointerType | StructType
+
+
+@dataclass(frozen=True, slots=True)
+class StructField:
+    """A resolved structure field and its byte offset."""
+
+    name: str
+    type: Type
+    offset: int
+
+
+@dataclass(frozen=True, slots=True)
+class StructLayout:
+    """The resolved natural layout of a structure."""
+
+    type: StructType
+    fields: tuple[StructField, ...]
+    size: int
+    alignment: int
+
+    def field(self, name: str) -> StructField | None:
+        """Return a field by name, if it exists."""
+
+        return next((field for field in self.fields if field.name == name), None)
+
 
 I8 = IntegerType(width=8, signed=True)
 U8 = IntegerType(width=8, signed=False)
@@ -76,17 +109,23 @@ def format_type(type_: Type) -> str:
         return "bool"
     if isinstance(type_, PointerType):
         return f"*{format_type(type_.pointee)}"
+    if isinstance(type_, StructType):
+        return type_.name
     raise TypeError(f"unsupported resolved type: {type(type_).__name__}")
 
 
-def resolve_type_syntax(type_syntax: TypeSyntax) -> Type:
+def resolve_type_syntax(
+    type_syntax: TypeSyntax,
+    named_types: Mapping[str, Type] | None = None,
+) -> Type:
     """Resolve parsed type syntax to the corresponding semantic type."""
 
     if isinstance(type_syntax, NamedTypeSyntax):
-        try:
+        if type_syntax.name in BUILTIN_TYPES:
             return BUILTIN_TYPES[type_syntax.name]
-        except KeyError as error:
-            raise TypeError(f"unknown type name: {type_syntax.name}") from error
+        if named_types is not None and type_syntax.name in named_types:
+            return named_types[type_syntax.name]
+        raise TypeError(f"unknown type name: {type_syntax.name}")
     if isinstance(type_syntax, PointerTypeSyntax):
-        return PointerType(resolve_type_syntax(type_syntax.pointee))
+        return PointerType(resolve_type_syntax(type_syntax.pointee, named_types))
     raise TypeError(f"unsupported type syntax: {type(type_syntax).__name__}")

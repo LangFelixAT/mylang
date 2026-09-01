@@ -17,21 +17,89 @@ from compiler.ast import (
     ConversionOperator,
     Expression,
     ExpressionStatement,
+    FieldAccessExpression,
     Function,
     IfStatement,
     IntegerLiteral,
     NameExpression,
     Program,
     ReturnStatement,
+    StructLiteralExpression,
     UnaryExpression,
     UnaryOperator,
     VariableDeclaration,
     WhileStatement,
 )
-from compiler.types import BoolType, I64, IntegerType, PointerType, Type
+from compiler.types import BoolType, I64, IntegerType, PointerType, StructType, Type
 from compiler.semantic import Analysis, analyze
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
+_RETURN_POINTER_KEY = object()
+
+
+class _StackAllocator:
+    def __init__(self, analysis: Analysis) -> None:
+        self._analysis = analysis
+        self.size = 0
+
+    def allocate(self, type_: Type) -> int:
+        size = max(8, self._analysis.size_of(type_))
+        alignment = max(8, self._analysis.alignment_of(type_))
+        self.size = (self.size + alignment - 1) // alignment * alignment
+        self.size += size
+        return self.size
+
+
+def _variable_declarations(block: Block) -> Iterator[VariableDeclaration]:
+    for statement in block.statements:
+        if isinstance(statement, VariableDeclaration):
+            yield statement
+        elif isinstance(statement, BlockStatement):
+            yield from _variable_declarations(statement.body)
+        elif isinstance(statement, IfStatement):
+            yield from _variable_declarations(statement.then_body)
+            if statement.else_body is not None:
+                yield from _variable_declarations(statement.else_body)
+        elif isinstance(statement, WhileStatement):
+            yield from _variable_declarations(statement.body)
+
+
+def _expression_tree(expression: Expression) -> Iterator[Expression]:
+    yield expression
+    if isinstance(expression, BinaryExpression):
+        yield from _expression_tree(expression.left)
+        yield from _expression_tree(expression.right)
+    elif isinstance(expression, UnaryExpression | ConversionExpression):
+        yield from _expression_tree(expression.operand)
+    elif isinstance(expression, CallExpression):
+        for argument in expression.arguments:
+            yield from _expression_tree(argument)
+    elif isinstance(expression, StructLiteralExpression):
+        for initializer in expression.fields:
+            yield from _expression_tree(initializer.expression)
+    elif isinstance(expression, FieldAccessExpression):
+        yield from _expression_tree(expression.base)
+
+
+def _block_expressions(block: Block) -> Iterator[Expression]:
+    for statement in block.statements:
+        if isinstance(statement, VariableDeclaration):
+            yield from _expression_tree(statement.initializer)
+        elif isinstance(statement, AssignmentStatement):
+            yield from _expression_tree(statement.target)
+            yield from _expression_tree(statement.expression)
+        elif isinstance(statement, ExpressionStatement | ReturnStatement):
+            yield from _expression_tree(statement.expression)
+        elif isinstance(statement, BlockStatement):
+            yield from _block_expressions(statement.body)
+        elif isinstance(statement, IfStatement):
+            yield from _expression_tree(statement.condition)
+            yield from _block_expressions(statement.then_body)
+            if statement.else_body is not None:
+                yield from _block_expressions(statement.else_body)
+        elif isinstance(statement, WhileStatement):
+            yield from _expression_tree(statement.condition)
+            yield from _block_expressions(statement.body)
 
 
 def _is_unsigned_integer(type_: Type) -> bool:
@@ -89,15 +157,32 @@ def _generate_function(
     analysis: Analysis,
 ) -> str:
     statements = function.body.statements
-    local_count = _count_variable_declarations(function.body)
-    stack_slot_count = len(function.parameters) + local_count
-    local_offsets = {
-        parameter.name: (index + 1) * 8
-        for index, parameter in enumerate(function.parameters)
+    allocator = _StackAllocator(analysis)
+    return_type = analysis.resolve(function.return_type_syntax)
+    hidden_return_offset = (
+        allocator.allocate(PointerType(return_type))
+        if isinstance(return_type, StructType)
+        else None
+    )
+    local_offsets: dict[object, int] = {
+        parameter.name: allocator.allocate(analysis.resolve(parameter.type_syntax))
+        for parameter in function.parameters
     }
-    slot_offsets = count(start=(len(function.parameters) + 1) * 8, step=8)
+    if hidden_return_offset is not None:
+        local_offsets[_RETURN_POINTER_KEY] = hidden_return_offset
+    declaration_offsets = [
+        allocator.allocate(analysis.resolve(declaration.type_syntax))
+        for declaration in _variable_declarations(function.body)
+    ]
+    for expression in _block_expressions(function.body):
+        expression_type = analysis.type_of(expression)
+        if isinstance(expression_type, StructType) and isinstance(
+            expression, StructLiteralExpression | CallExpression
+        ):
+            local_offsets[id(expression)] = allocator.allocate(expression_type)
+    slot_offsets = iter(declaration_offsets)
     instructions: list[str] = []
-    needs_frame = bool(stack_slot_count) or _block_contains_call(function.body)
+    needs_frame = bool(allocator.size) or _block_contains_call(function.body)
 
     if needs_frame:
         instructions.extend(
@@ -106,32 +191,57 @@ def _generate_function(
                 "mov rbp, rsp",
             ]
         )
-        if stack_slot_count:
-            stack_size = ((stack_slot_count * 8 + 15) // 16) * 16
+        if allocator.size:
+            stack_size = ((allocator.size + 15) // 16) * 16
             instructions.append(f"sub rsp, {stack_size}")
+        argument_shift = int(hidden_return_offset is not None)
+        if hidden_return_offset is not None:
+            instructions.append(f"mov qword ptr [rbp - {hidden_return_offset}], rdi")
         for index, parameter in enumerate(function.parameters):
             offset = local_offsets[parameter.name]
-            if index < len(_ARGUMENT_REGISTERS):
-                register = _ARGUMENT_REGISTERS[index]
+            argument_index = index + argument_shift
+            if argument_index < len(_ARGUMENT_REGISTERS):
+                register = _ARGUMENT_REGISTERS[argument_index]
                 instructions.append(f"mov qword ptr [rbp - {offset}], {register}")
             else:
-                incoming_offset = 16 + (index - len(_ARGUMENT_REGISTERS)) * 8
+                incoming_offset = 16 + (argument_index - len(_ARGUMENT_REGISTERS)) * 8
                 instructions.extend(
                     [
                         f"mov rax, qword ptr [rbp + {incoming_offset}]",
                         f"mov qword ptr [rbp - {offset}], rax",
                     ]
                 )
+        for parameter in function.parameters:
+            parameter_type = analysis.resolve(parameter.type_syntax)
+            if not isinstance(parameter_type, StructType):
+                continue
+            offset = local_offsets[parameter.name]
+            instructions.extend(
+                [
+                    f"mov rax, qword ptr [rbp - {offset}]",
+                    _local_address(offset, register="rcx"),
+                    *_copy_struct_value(analysis.size_of(parameter_type)),
+                ]
+            )
 
     for statement in statements:
         if isinstance(statement, VariableDeclaration):
+            offset = next(slot_offsets)
+            declared_type = analysis.resolve(statement.type_syntax)
             instructions.extend(
                 _generate_expression(
                     statement.initializer, local_offsets, analysis, label_ids
                 )
             )
-            offset = next(slot_offsets)
-            instructions.append(f"mov qword ptr [rbp - {offset}], rax")
+            if isinstance(declared_type, StructType):
+                instructions.extend(
+                    [
+                        _local_address(offset, register="rcx"),
+                        *_copy_struct_value(analysis.size_of(declared_type)),
+                    ]
+                )
+            else:
+                instructions.append(f"mov qword ptr [rbp - {offset}], rax")
             local_offsets[statement.name] = offset
             continue
 
@@ -254,22 +364,6 @@ def _block_contains_call(block: Block) -> bool:
     return False
 
 
-def _count_variable_declarations(block: Block) -> int:
-    count_in_block = 0
-    for statement in block.statements:
-        if isinstance(statement, VariableDeclaration):
-            count_in_block += 1
-        elif isinstance(statement, BlockStatement):
-            count_in_block += _count_variable_declarations(statement.body)
-        elif isinstance(statement, IfStatement):
-            count_in_block += _count_variable_declarations(statement.then_body)
-            if statement.else_body is not None:
-                count_in_block += _count_variable_declarations(statement.else_body)
-        elif isinstance(statement, WhileStatement):
-            count_in_block += _count_variable_declarations(statement.body)
-    return count_in_block
-
-
 def _expression_contains_call(expression: Expression) -> bool:
     if isinstance(expression, CallExpression):
         return True
@@ -277,10 +371,15 @@ def _expression_contains_call(expression: Expression) -> bool:
         return _expression_contains_call(expression.left) or _expression_contains_call(
             expression.right
         )
-    if isinstance(expression, ConversionExpression):
+    if isinstance(expression, ConversionExpression | UnaryExpression):
         return _expression_contains_call(expression.operand)
-    if isinstance(expression, UnaryExpression):
-        return _expression_contains_call(expression.operand)
+    if isinstance(expression, FieldAccessExpression):
+        return _expression_contains_call(expression.base)
+    if isinstance(expression, StructLiteralExpression):
+        return any(
+            _expression_contains_call(initializer.expression)
+            for initializer in expression.fields
+        )
     return False
 
 
@@ -330,9 +429,100 @@ def _store_to_address(type_: Type) -> str:
     return f"mov {size_name} ptr [rcx], {source_register}"
 
 
+def _local_address(
+    offset: int,
+    field_offset: int = 0,
+    register: str = "rax",
+) -> str:
+    displacement = field_offset - offset
+    if displacement == 0:
+        return f"lea {register}, [rbp]"
+    operator = "+" if displacement > 0 else "-"
+    return f"lea {register}, [rbp {operator} {abs(displacement)}]"
+
+
+def _copy_struct_value(size: int) -> list[str]:
+    instructions: list[str] = []
+    offset = 0
+    widths = (
+        (8, "qword", "r10"),
+        (4, "dword", "r10d"),
+        (2, "word", "r10w"),
+        (1, "byte", "r10b"),
+    )
+    for width, size_name, register in widths:
+        while size - offset >= width:
+            suffix = "" if offset == 0 else f" + {offset}"
+            instructions.extend(
+                [
+                    f"mov {register}, {size_name} ptr [rax{suffix}]",
+                    f"mov {size_name} ptr [rcx{suffix}], {register}",
+                ]
+            )
+            offset += width
+    return instructions
+
+
+def _generate_struct_literal_into_local(
+    expression: Expression,
+    offset: int,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    field_base: int = 0,
+) -> list[str]:
+    if not isinstance(expression, StructLiteralExpression):
+        raise TypeError("struct values currently require a struct literal initializer")
+    struct_type = analysis.type_of(expression)
+    if not isinstance(struct_type, StructType):
+        raise TypeError("struct literal must have a struct type")
+    layout = analysis.layout_of(struct_type)
+    instructions: list[str] = []
+    for initializer in expression.fields:
+        field = layout.field(initializer.name)
+        if field is None:
+            raise TypeError(f"unknown struct field: {initializer.name}")
+        destination_offset = field_base + field.offset
+        if isinstance(field.type, StructType):
+            instructions.extend(
+                [
+                    *_generate_expression(
+                        initializer.expression,
+                        local_offsets,
+                        analysis,
+                        label_ids,
+                    ),
+                    _local_address(
+                        offset,
+                        destination_offset,
+                        register="rcx",
+                    ),
+                    *_copy_struct_value(analysis.size_of(field.type)),
+                ]
+            )
+            continue
+        instructions.extend(
+            [
+                _local_address(offset, destination_offset),
+                "push rax",
+                *_generate_expression(
+                    initializer.expression,
+                    local_offsets,
+                    analysis,
+                    label_ids,
+                    stack_depth=1,
+                ),
+                "pop rcx",
+                _store_to_address(field.type),
+            ]
+        )
+    instructions.append(_local_address(offset, field_base))
+    return instructions
+
+
 def _generate_place_address(
     expression: Expression,
-    local_offsets: dict[str, int],
+    local_offsets: dict[object, int],
     analysis: Analysis,
     label_ids: Iterator[int],
     stack_depth: int = 0,
@@ -342,7 +532,24 @@ def _generate_place_address(
             offset = local_offsets[expression.name]
         except KeyError as error:
             raise TypeError(f"unknown variable: {expression.name}") from error
-        return [f"lea rax, [rbp - {offset}]"]
+        return [_local_address(offset)]
+    if isinstance(expression, FieldAccessExpression):
+        base_type = analysis.type_of(expression.base)
+        if not isinstance(base_type, StructType):
+            raise TypeError("field base must have a struct type")
+        field = analysis.field_of(base_type, expression.field)
+        if field is None:
+            raise TypeError(f"unknown struct field: {expression.field}")
+        instructions = _generate_place_address(
+            expression.base,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+        if field.offset:
+            instructions.append(f"add rax, {field.offset}")
+        return instructions
     if (
         isinstance(expression, UnaryExpression)
         and expression.operator is UnaryOperator.DEREFERENCE
@@ -359,11 +566,14 @@ def _generate_place_address(
 
 def _generate_assignment(
     statement: AssignmentStatement,
-    local_offsets: dict[str, int],
+    local_offsets: dict[object, int],
     analysis: Analysis,
     label_ids: Iterator[int],
 ) -> list[str]:
-    if isinstance(statement.target, NameExpression):
+    target_type = analysis.type_of(statement.target)
+    if isinstance(statement.target, NameExpression) and not isinstance(
+        target_type, StructType
+    ):
         try:
             offset = local_offsets[statement.target.name]
         except KeyError as error:
@@ -377,11 +587,11 @@ def _generate_assignment(
             ),
             f"mov qword ptr [rbp - {offset}], rax",
         ]
-    if (
+    if isinstance(statement.target, NameExpression | FieldAccessExpression) or (
         isinstance(statement.target, UnaryExpression)
         and statement.target.operator is UnaryOperator.DEREFERENCE
     ):
-        return [
+        instructions = [
             *_generate_place_address(
                 statement.target,
                 local_offsets,
@@ -397,14 +607,19 @@ def _generate_assignment(
                 stack_depth=1,
             ),
             "pop rcx",
-            _store_to_address(analysis.type_of(statement.target)),
         ]
+        if isinstance(target_type, StructType):
+            return [
+                *instructions,
+                *_copy_struct_value(analysis.size_of(target_type)),
+            ]
+        return [*instructions, _store_to_address(target_type)]
     raise TypeError(f"unsupported assignment target: {type(statement.target).__name__}")
 
 
 def _generate_return(
     statement: ReturnStatement,
-    local_offsets: dict[str, int],
+    local_offsets: dict[object, int],
     needs_frame: bool,
     analysis: Analysis,
     label_ids: Iterator[int],
@@ -415,6 +630,19 @@ def _generate_return(
         analysis,
         label_ids,
     )
+    return_type = analysis.type_of(statement.expression)
+    if isinstance(return_type, StructType):
+        try:
+            return_pointer_offset = local_offsets[_RETURN_POINTER_KEY]
+        except KeyError as error:
+            raise TypeError("missing hidden struct return pointer") from error
+        instructions.extend(
+            [
+                f"mov rcx, qword ptr [rbp - {return_pointer_offset}]",
+                *_copy_struct_value(analysis.size_of(return_type)),
+                "mov rax, rcx",
+            ]
+        )
     if needs_frame:
         instructions.extend(
             [
@@ -428,7 +656,7 @@ def _generate_return(
 
 def _generate_control_flow_block(
     block: Block,
-    local_offsets: dict[str, int],
+    local_offsets: dict[object, int],
     label_ids: Iterator[int],
     slot_offsets: Iterator[int],
     needs_frame: bool,
@@ -440,13 +668,22 @@ def _generate_control_flow_block(
     instructions: list[str] = []
     for statement in block.statements:
         if isinstance(statement, VariableDeclaration):
+            offset = next(slot_offsets)
+            declared_type = analysis.resolve(statement.type_syntax)
             instructions.extend(
                 _generate_expression(
                     statement.initializer, block_offsets, analysis, label_ids
                 )
             )
-            offset = next(slot_offsets)
-            instructions.append(f"mov qword ptr [rbp - {offset}], rax")
+            if isinstance(declared_type, StructType):
+                instructions.extend(
+                    [
+                        _local_address(offset, register="rcx"),
+                        *_copy_struct_value(analysis.size_of(declared_type)),
+                    ]
+                )
+            else:
+                instructions.append(f"mov qword ptr [rbp - {offset}], rax")
             block_offsets[statement.name] = offset
             continue
         if isinstance(statement, AssignmentStatement):
@@ -530,7 +767,7 @@ def _generate_control_flow_block(
 
 def _generate_if_statement(
     statement: IfStatement,
-    local_offsets: dict[str, int],
+    local_offsets: dict[object, int],
     label_ids: Iterator[int],
     slot_offsets: Iterator[int],
     needs_frame: bool,
@@ -577,7 +814,7 @@ def _generate_if_statement(
 
 def _generate_while_statement(
     statement: WhileStatement,
-    local_offsets: dict[str, int],
+    local_offsets: dict[object, int],
     label_ids: Iterator[int],
     slot_offsets: Iterator[int],
     needs_frame: bool,
@@ -608,7 +845,7 @@ def _generate_while_statement(
 
 def _generate_expression(
     expression: Expression,
-    local_offsets: dict[str, int],
+    local_offsets: dict[object, int],
     analysis: Analysis,
     label_ids: Iterator[int],
     stack_depth: int = 0,
@@ -619,18 +856,63 @@ def _generate_expression(
     if isinstance(expression, BooleanLiteral):
         return [f"mov rax, {int(expression.value)}"]
 
+    if isinstance(expression, StructLiteralExpression):
+        try:
+            offset = local_offsets[id(expression)]
+        except KeyError as error:
+            raise TypeError("missing stack storage for struct literal") from error
+        return _generate_struct_literal_into_local(
+            expression,
+            offset,
+            local_offsets,
+            analysis,
+            label_ids,
+        )
+
     if isinstance(expression, NameExpression):
         try:
             offset = local_offsets[expression.name]
         except KeyError as error:
             raise TypeError(f"unknown variable: {expression.name}") from error
+        expression_type = analysis.type_of(expression)
+        if isinstance(expression_type, StructType):
+            return [_local_address(offset)]
         return [
             f"mov rax, qword ptr [rbp - {offset}]",
-            *_integer_normalization(analysis.type_of(expression)),
+            *_integer_normalization(expression_type),
         ]
+
+    if isinstance(expression, FieldAccessExpression):
+        field_type = analysis.type_of(expression)
+        instructions = _generate_expression(
+            expression.base,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+        base_type = analysis.type_of(expression.base)
+        if not isinstance(base_type, StructType):
+            raise TypeError("field base must have a struct type")
+        field = analysis.field_of(base_type, expression.field)
+        if field is None:
+            raise TypeError(f"unknown struct field: {expression.field}")
+        if field.offset:
+            instructions.append(f"add rax, {field.offset}")
+        if isinstance(field_type, StructType):
+            return instructions
+        return [*instructions, *_load_from_address(field_type)]
 
     if isinstance(expression, CallExpression):
         instructions = []
+        result_type = analysis.type_of(expression)
+        has_hidden_return = isinstance(result_type, StructType)
+        if has_hidden_return:
+            try:
+                result_offset = local_offsets[id(expression)]
+            except KeyError as error:
+                raise TypeError("missing stack storage for struct call") from error
+            instructions.extend([_local_address(result_offset), "push rax"])
         for index, argument in enumerate(expression.arguments):
             instructions.extend(
                 _generate_expression(
@@ -638,11 +920,11 @@ def _generate_expression(
                     local_offsets,
                     analysis,
                     label_ids,
-                    stack_depth + index,
+                    stack_depth + index + int(has_hidden_return),
                 )
             )
             instructions.append("push rax")
-        argument_count = len(expression.arguments)
+        argument_count = len(expression.arguments) + int(has_hidden_return)
         register_count = min(argument_count, len(_ARGUMENT_REGISTERS))
         if argument_count <= len(_ARGUMENT_REGISTERS):
             for register in reversed(_ARGUMENT_REGISTERS[:register_count]):
@@ -652,6 +934,8 @@ def _generate_expression(
             instructions.append(f"call {expression.name}")
             if stack_depth % 2:
                 instructions.append("add rsp, 8")
+            if has_hidden_return:
+                instructions.append(_local_address(result_offset))
             return instructions
 
         instructions.append("mov r10, rsp")
@@ -675,6 +959,8 @@ def _generate_expression(
         instructions.append(f"call {expression.name}")
         cleanup_size = (temporary_slot_count + needs_padding) * 8
         instructions.append(f"add rsp, {cleanup_size}")
+        if has_hidden_return:
+            instructions.append(_local_address(result_offset))
         return instructions
 
     if isinstance(expression, ConversionExpression) and expression.operator in {
@@ -710,16 +996,17 @@ def _generate_expression(
         isinstance(expression, UnaryExpression)
         and expression.operator is UnaryOperator.DEREFERENCE
     ):
-        return [
-            *_generate_expression(
-                expression.operand,
-                local_offsets,
-                analysis,
-                label_ids,
-                stack_depth,
-            ),
-            *_load_from_address(analysis.type_of(expression)),
-        ]
+        instructions = _generate_expression(
+            expression.operand,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+        result_type = analysis.type_of(expression)
+        if isinstance(result_type, StructType):
+            return instructions
+        return [*instructions, *_load_from_address(result_type)]
     if (
         isinstance(expression, UnaryExpression)
         and expression.operator is UnaryOperator.NEGATE

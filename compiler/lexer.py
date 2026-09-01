@@ -11,6 +11,7 @@ _HEXADECIMAL_DIGITS = frozenset("0123456789abcdefABCDEF")
 
 
 _KEYWORDS = {
+    "struct": TokenKind.STRUCT,
     "return": TokenKind.RETURN,
     "i8": TokenKind.I8,
     "u8": TokenKind.U8,
@@ -64,6 +65,8 @@ _SINGLE_CHARACTER_TOKENS = {
     "!": TokenKind.BANG,
     ",": TokenKind.COMMA,
     ";": TokenKind.SEMICOLON,
+    ":": TokenKind.COLON,
+    ".": TokenKind.DOT,
 }
 
 

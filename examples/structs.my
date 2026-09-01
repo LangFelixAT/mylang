@@ -1,0 +1,43 @@
+struct Inner {
+    u8 tag;
+    i64 value;
+}
+
+struct Record {
+    bool active;
+    Inner inner;
+    i64 extra;
+}
+
+Record make_record(Inner inner, i64 extra) {
+    return Record { active: true, inner: inner, extra: extra };
+}
+
+Record replace_value(Record record, *i64 replacement) {
+    record.inner.value = *replacement;
+    return record;
+}
+
+Record pass_many(
+    i64 one,
+    i64 two,
+    i64 three,
+    i64 four,
+    i64 five,
+    i64 six,
+    Record record
+) {
+    record.inner.value = one + two + three + four + five + six;
+    return record;
+}
+
+i64 main() {
+    i64 replacement = 20;
+    Inner inner = Inner { tag: 7, value: 1 };
+    Record original = make_record(inner, 22);
+    Record changed = replace_value(original, &replacement);
+    Record stacked = pass_many(1, 2, 3, 4, 5, 6, changed);
+    *Record pointer = &stacked;
+    (*pointer).active = true;
+    return (*pointer).inner.value + original.extra - 1;
+}

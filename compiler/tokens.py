@@ -9,6 +9,7 @@ from enum import Enum, auto
 class TokenKind(Enum):
     """Kinds of tokens recognized by MyLang."""
 
+    STRUCT = auto()
     RETURN = auto()
     I8 = auto()
     U8 = auto()
@@ -60,6 +61,8 @@ class TokenKind(Enum):
     BANG = auto()
     COMMA = auto()
     SEMICOLON = auto()
+    COLON = auto()
+    DOT = auto()
 
     EOF = auto()
 

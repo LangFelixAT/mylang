@@ -16,6 +16,8 @@ from compiler.ast import (
     ConversionOperator,
     Expression,
     ExpressionStatement,
+    FieldAccessExpression,
+    FieldInitializer,
     Function,
     IntegerLiteral,
     IfStatement,
@@ -27,6 +29,9 @@ from compiler.ast import (
     ReturnStatement,
     SourceLocation,
     Statement,
+    StructDefinition,
+    StructFieldDeclaration,
+    StructLiteralExpression,
     UnaryExpression,
     UnaryOperator,
     TypeSyntax,
@@ -36,6 +41,7 @@ from compiler.ast import (
 from compiler.tokens import Token, TokenKind
 
 _TOKEN_NAMES = {
+    TokenKind.STRUCT: "'struct'",
     TokenKind.RETURN: "'return'",
     TokenKind.I8: "'i8'",
     TokenKind.U8: "'u8'",
@@ -85,6 +91,8 @@ _TOKEN_NAMES = {
     TokenKind.BANG: "'!'",
     TokenKind.COMMA: "','",
     TokenKind.SEMICOLON: "';'",
+    TokenKind.COLON: "':'",
+    TokenKind.DOT: "'.'",
     TokenKind.EOF: "end of file",
 }
 
@@ -114,11 +122,45 @@ class _Parser:
         self._current = 0
 
     def parse_program(self) -> Program:
-        functions = [self._parse_function()]
-        while self._starts_type():
-            functions.append(self._parse_function())
+        structs = []
+        functions = []
+        while (
+            self._check(TokenKind.STRUCT)
+            or self._check(TokenKind.STAR)
+            or self._starts_type()
+        ):
+            if self._check(TokenKind.STRUCT):
+                structs.append(self._parse_struct_definition())
+            else:
+                functions.append(self._parse_function())
         self._consume(TokenKind.EOF)
-        return Program(functions=tuple(functions))
+        return Program(functions=tuple(functions), structs=tuple(structs))
+
+    def _parse_struct_definition(self) -> StructDefinition:
+        self._consume(TokenKind.STRUCT)
+        name = self._consume(TokenKind.IDENTIFIER)
+        self._consume(TokenKind.LEFT_BRACE)
+        fields = []
+        while not self._check(TokenKind.RIGHT_BRACE):
+            type_syntax = self._parse_type()
+            field_name = self._consume(TokenKind.IDENTIFIER)
+            self._consume(TokenKind.SEMICOLON)
+            fields.append(
+                StructFieldDeclaration(
+                    name=field_name.lexeme,
+                    type_syntax=type_syntax,
+                    location=SourceLocation(
+                        line=field_name.line,
+                        column=field_name.column,
+                    ),
+                )
+            )
+        self._consume(TokenKind.RIGHT_BRACE)
+        return StructDefinition(
+            name=name.lexeme,
+            fields=tuple(fields),
+            location=SourceLocation(line=name.line, column=name.column),
+        )
 
     def _parse_function(self) -> Function:
         return_type = self._parse_type()
@@ -169,7 +211,7 @@ class _Parser:
         pointer_tokens = []
         while self._check(TokenKind.STAR):
             pointer_tokens.append(self._advance())
-        if self._peek().kind not in _TYPE_KINDS:
+        if self._peek().kind not in _TYPE_KINDS | {TokenKind.IDENTIFIER}:
             token = self._peek()
             found = repr(token.lexeme) if token.lexeme else "end of file"
             self._error(token, f"expected type, found {found}")
@@ -192,7 +234,13 @@ class _Parser:
         index = self._current
         while self._tokens[index].kind is TokenKind.STAR:
             index += 1
-        return self._tokens[index].kind in _TYPE_KINDS
+        kind = self._tokens[index].kind
+        if kind in _TYPE_KINDS:
+            return True
+        return (
+            kind is TokenKind.IDENTIFIER
+            and self._tokens[index + 1].kind is TokenKind.IDENTIFIER
+        )
 
     def _parse_block(self) -> Block:
         self._consume(TokenKind.LEFT_BRACE)
@@ -520,7 +568,19 @@ class _Parser:
                     column=operator_token.column,
                 ),
             )
-        return self._parse_primary()
+        return self._parse_postfix()
+
+    def _parse_postfix(self) -> Expression:
+        expression = self._parse_primary()
+        while self._check(TokenKind.DOT):
+            self._advance()
+            field = self._consume(TokenKind.IDENTIFIER)
+            expression = FieldAccessExpression(
+                base=expression,
+                field=field.lexeme,
+                location=SourceLocation(line=field.line, column=field.column),
+            )
+        return expression
 
     def _parse_primary(self) -> Expression:
         if self._peek().kind in {
@@ -539,6 +599,34 @@ class _Parser:
         if self._check(TokenKind.IDENTIFIER):
             token = self._advance()
             location = SourceLocation(line=token.line, column=token.column)
+            if self._check(TokenKind.LEFT_BRACE):
+                self._advance()
+                fields = []
+                if not self._check(TokenKind.RIGHT_BRACE):
+                    while True:
+                        field = self._consume(TokenKind.IDENTIFIER)
+                        self._consume(TokenKind.COLON)
+                        fields.append(
+                            FieldInitializer(
+                                name=field.lexeme,
+                                expression=self._parse_expression(),
+                                location=SourceLocation(
+                                    line=field.line,
+                                    column=field.column,
+                                ),
+                            )
+                        )
+                        if not self._check(TokenKind.COMMA):
+                            break
+                        self._advance()
+                        if self._check(TokenKind.RIGHT_BRACE):
+                            break
+                self._consume(TokenKind.RIGHT_BRACE)
+                return StructLiteralExpression(
+                    type_syntax=NamedTypeSyntax(name=token.lexeme, location=location),
+                    fields=tuple(fields),
+                    location=location,
+                )
             if self._check(TokenKind.LEFT_PAREN):
                 self._advance()
                 arguments = []

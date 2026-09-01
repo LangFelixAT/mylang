@@ -142,8 +142,18 @@ qualifiers, and target-dependent types are introduced.
 
 ### Layout and machine-facing access are explicit
 
-Struct size, alignment, padding, and field offsets will have documented rules.
-Special layout modes such as C-compatible or packed layout will be requested
+Structs are nominal types and use their declared name directly, without C's
+separate `struct` tag spelling at every use. Every field is named exactly once
+during initialization. Ordinary struct values copy on declaration, assignment,
+argument passing, and return.
+
+The implemented natural x86-64 layout keeps fields in declaration order, aligns
+each field to its type's natural alignment, and rounds the completed size to the
+largest field alignment. Recursive containment by value is rejected, while
+recursion through a pointer is valid. Structure equality is not synthesized
+implicitly.
+
+Future layout modes such as C-compatible or packed layout will be requested
 explicitly rather than silently becoming the default for every struct.
 
 Ordinary, volatile, and atomic memory access are separate concepts. Volatile

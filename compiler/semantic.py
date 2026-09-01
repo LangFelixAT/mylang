@@ -5,10 +5,15 @@ from enum import Enum, auto
 
 from compiler.types import (
     BOOL,
+    BUILTIN_TYPES,
     I64,
     U64,
+    BoolType,
     IntegerType,
     PointerType,
+    StructField,
+    StructLayout,
+    StructType,
     Type,
     format_type,
     resolve_type_syntax,
@@ -28,6 +33,7 @@ from compiler.ast import (
     ConversionOperator,
     Expression,
     ExpressionStatement,
+    FieldAccessExpression,
     Function,
     IfStatement,
     IntegerLiteral,
@@ -35,6 +41,12 @@ from compiler.ast import (
     Program,
     ReturnStatement,
     SourceLocation,
+    NamedTypeSyntax,
+    PointerTypeSyntax,
+    StructDefinition,
+    StructFieldDeclaration,
+    StructLiteralExpression,
+    TypeSyntax,
     UnaryExpression,
     UnaryOperator,
     VariableDeclaration,
@@ -55,14 +67,58 @@ class _FunctionSignature:
 
 @dataclass(frozen=True, slots=True)
 class Analysis:
-    """Resolved type information produced by semantic analysis."""
+    """Resolved type and layout information produced by semantic analysis."""
 
     _functions: dict[str, _FunctionSignature]
     _expression_types: dict[int, Type]
+    _struct_types: dict[str, StructType]
+    _struct_layouts: dict[str, StructLayout]
 
     def type_of(self, expression: Expression) -> Type:
         """Return the concrete type resolved for an expression."""
+
         return self._expression_types[id(expression)]
+
+    def resolve(self, type_syntax: TypeSyntax) -> Type:
+        """Resolve parsed type syntax in this program."""
+
+        return resolve_type_syntax(type_syntax, self._struct_types)
+
+    def layout_of(self, type_: StructType) -> StructLayout:
+        """Return the natural layout of a nominal structure type."""
+
+        return self._struct_layouts[type_.name]
+
+    def size_of(self, type_: Type) -> int:
+        """Return the storage size of a resolved type in bytes."""
+
+        if isinstance(type_, IntegerType):
+            return type_.width // 8
+        if isinstance(type_, BoolType):
+            return 1
+        if isinstance(type_, PointerType):
+            return 8
+        if isinstance(type_, StructType):
+            return self.layout_of(type_).size
+        raise TypeError(f"unsupported type: {type(type_).__name__}")
+
+    def alignment_of(self, type_: Type) -> int:
+        """Return the natural alignment of a resolved type in bytes."""
+
+        if isinstance(type_, IntegerType):
+            return type_.width // 8
+        if isinstance(type_, BoolType):
+            return 1
+        if isinstance(type_, PointerType):
+            return 8
+        if isinstance(type_, StructType):
+            return self.layout_of(type_).alignment
+        raise TypeError(f"unsupported type: {type(type_).__name__}")
+
+    def field_of(self, type_: StructType, name: str) -> StructField | None:
+        """Return a resolved field from a structure."""
+
+        return self.layout_of(type_).field(name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,9 +135,135 @@ class _FlowOutcome(Enum):
     CONTINUE = auto()
 
 
+def _align_up(value: int, alignment: int) -> int:
+    return (value + alignment - 1) // alignment * alignment
+
+
+def _resolve_program_type(
+    type_syntax: TypeSyntax,
+    struct_types: dict[str, StructType],
+    fallback_location: SourceLocation,
+) -> Type:
+    try:
+        return resolve_type_syntax(type_syntax, struct_types)
+    except TypeError:
+        named_syntax = type_syntax
+        while isinstance(named_syntax, PointerTypeSyntax):
+            named_syntax = named_syntax.pointee
+        if not isinstance(named_syntax, NamedTypeSyntax):
+            raise
+        location = named_syntax.location or fallback_location
+        raise SemanticError(
+            f"{location.line}:{location.column}: unknown type {named_syntax.name!r}"
+        ) from None
+
+
+def _build_struct_types(
+    definitions: tuple[StructDefinition, ...],
+) -> tuple[dict[str, StructType], dict[str, StructLayout]]:
+    struct_types: dict[str, StructType] = {}
+    definitions_by_name: dict[str, StructDefinition] = {}
+    for definition in definitions:
+        if definition.name in BUILTIN_TYPES or definition.name in struct_types:
+            location = definition.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: duplicate type {definition.name!r}"
+            )
+        if not definition.fields:
+            location = definition.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"struct {definition.name!r} must declare at least one field"
+            )
+        struct_types[definition.name] = StructType(definition.name)
+        definitions_by_name[definition.name] = definition
+
+    resolved_fields: dict[str, tuple[tuple[StructFieldDeclaration, Type], ...]] = {}
+    for definition in definitions:
+        names: set[str] = set()
+        fields = []
+        for field in definition.fields:
+            if field.name in names:
+                location = field.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"duplicate field {field.name!r} "
+                    f"in struct {definition.name!r}"
+                )
+            names.add(field.name)
+            fields.append(
+                (
+                    field,
+                    _resolve_program_type(
+                        field.type_syntax,
+                        struct_types,
+                        field.location,
+                    ),
+                )
+            )
+        resolved_fields[definition.name] = tuple(fields)
+
+    layouts: dict[str, StructLayout] = {}
+    visiting: set[str] = set()
+
+    def size_and_alignment(type_: Type) -> tuple[int, int]:
+        if isinstance(type_, IntegerType):
+            size = type_.width // 8
+            return size, size
+        if isinstance(type_, BoolType):
+            return 1, 1
+        if isinstance(type_, PointerType):
+            return 8, 8
+        if isinstance(type_, StructType):
+            layout = build_layout(type_.name)
+            return layout.size, layout.alignment
+        raise TypeError(f"unsupported field type: {type(type_).__name__}")
+
+    def build_layout(name: str) -> StructLayout:
+        if name in layouts:
+            return layouts[name]
+        if name in visiting:
+            definition = definitions_by_name[name]
+            location = definition.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"struct {name!r} contains a recursive value"
+            )
+        visiting.add(name)
+        offset = 0
+        alignment = 1
+        fields = []
+        for declaration, field_type in resolved_fields[name]:
+            field_size, field_alignment = size_and_alignment(field_type)
+            offset = _align_up(offset, field_alignment)
+            fields.append(
+                StructField(
+                    name=declaration.name,
+                    type=field_type,
+                    offset=offset,
+                )
+            )
+            offset += field_size
+            alignment = max(alignment, field_alignment)
+        layout = StructLayout(
+            type=struct_types[name],
+            fields=tuple(fields),
+            size=_align_up(offset, alignment),
+            alignment=alignment,
+        )
+        layouts[name] = layout
+        visiting.remove(name)
+        return layout
+
+    for name in struct_types:
+        build_layout(name)
+    return struct_types, layouts
+
+
 def analyze(program: Program) -> Analysis:
     """Validate names and types in a complete program."""
 
+    struct_types, struct_layouts = _build_struct_types(program.structs)
     functions: dict[str, _FunctionSignature] = {}
     for function in program.functions:
         if function.name in functions:
@@ -92,9 +274,17 @@ def analyze(program: Program) -> Analysis:
             )
         signature = _FunctionSignature(
             declaration=function,
-            return_type=resolve_type_syntax(function.return_type_syntax),
+            return_type=_resolve_program_type(
+                function.return_type_syntax,
+                struct_types,
+                function.location,
+            ),
             parameter_types=tuple(
-                resolve_type_syntax(parameter.type_syntax)
+                _resolve_program_type(
+                    parameter.type_syntax,
+                    struct_types,
+                    parameter.location,
+                )
                 for parameter in function.parameters
             ),
         )
@@ -114,7 +304,12 @@ def analyze(program: Program) -> Analysis:
     if "main" not in functions:
         raise SemanticError("program must define a 'main' function")
 
-    analysis = Analysis(_functions=functions, _expression_types={})
+    analysis = Analysis(
+        _functions=functions,
+        _expression_types={},
+        _struct_types=struct_types,
+        _struct_layouts=struct_layouts,
+    )
     for signature in functions.values():
         _analyze_function(signature, analysis)
     return analysis
@@ -256,7 +451,7 @@ def _analyze_variable_declaration(
         raise SemanticError(
             f"{location.line}:{location.column}: duplicate variable {statement.name!r}"
         )
-    declared_type = resolve_type_syntax(statement.type_syntax)
+    declared_type = analysis.resolve(statement.type_syntax)
     initializer_type = _analyze_expression(
         statement.initializer,
         scopes,
@@ -344,6 +539,27 @@ def _analyze_place(
                 f"unknown variable {expression.name!r}"
             )
         return _record_expression_type(analysis, expression, variable_type)
+    if isinstance(expression, FieldAccessExpression):
+        base_type = _analyze_place(
+            expression.base,
+            scopes,
+            analysis,
+            error_location,
+        )
+        if not isinstance(base_type, StructType):
+            location = expression.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"field access requires a struct, found {format_type(base_type)!r}"
+            )
+        field = analysis.field_of(base_type, expression.field)
+        if field is None:
+            location = expression.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"struct {base_type.name!r} has no field {expression.field!r}"
+            )
+        return _record_expression_type(analysis, expression, field.type)
     if (
         isinstance(expression, UnaryExpression)
         and expression.operator is UnaryOperator.DEREFERENCE
@@ -565,6 +781,83 @@ def _analyze_expression(
             )
         return _record_expression_type(analysis, expression, variable_type)
 
+    if isinstance(expression, StructLiteralExpression):
+        struct_type = _resolve_program_type(
+            expression.type_syntax,
+            analysis._struct_types,
+            expression.location or error_location,
+        )
+        if not isinstance(struct_type, StructType):
+            location = expression.location or error_location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"{format_type(struct_type)!r} is not a struct type"
+            )
+        layout = analysis.layout_of(struct_type)
+        provided: set[str] = set()
+        for initializer in expression.fields:
+            if initializer.name in provided:
+                location = initializer.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"duplicate initializer for field {initializer.name!r}"
+                )
+            provided.add(initializer.name)
+            field = layout.field(initializer.name)
+            if field is None:
+                location = initializer.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"struct {struct_type.name!r} has no field {initializer.name!r}"
+                )
+            initializer_type = _analyze_expression(
+                initializer.expression,
+                scopes,
+                analysis,
+                initializer.location,
+                expected_type=field.type,
+            )
+            if initializer_type != field.type:
+                location = initializer.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"field {initializer.name!r} requires "
+                    f"{format_type(field.type)!r}, "
+                    f"found {format_type(initializer_type)!r}"
+                )
+        missing = [field.name for field in layout.fields if field.name not in provided]
+        if missing:
+            location = expression.location or error_location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"missing initializer for field {missing[0]!r}"
+            )
+        return _record_expression_type(analysis, expression, struct_type)
+
+    if isinstance(expression, FieldAccessExpression):
+        base_type = _analyze_expression(
+            expression.base,
+            scopes,
+            analysis,
+            error_location,
+        )
+        if isinstance(base_type, _ContextualInteger):
+            base_type = _resolve_contextual_integer(base_type, I64, analysis)
+        if not isinstance(base_type, StructType):
+            location = expression.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"field access requires a struct, found {format_type(base_type)!r}"
+            )
+        field = analysis.field_of(base_type, expression.field)
+        if field is None:
+            location = expression.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"struct {base_type.name!r} has no field {expression.field!r}"
+            )
+        return _record_expression_type(analysis, expression, field.type)
+
     if isinstance(expression, CallExpression):
         if expression.name not in analysis._functions:
             location = expression.location
@@ -627,7 +920,7 @@ def _analyze_expression(
                 I64,
                 analysis,
             )
-        target_type = resolve_type_syntax(expression.target_type_syntax)
+        target_type = analysis.resolve(expression.target_type_syntax)
         if expression.operator is ConversionOperator.BITCAST:
             if (
                 not isinstance(source_type, IntegerType)
@@ -680,10 +973,18 @@ def _analyze_expression(
     if isinstance(expression, UnaryExpression):
         operator_location = expression.location or error_location
         if expression.operator is UnaryOperator.ADDRESS_OF:
-            is_place = isinstance(expression.operand, NameExpression) or (
-                isinstance(expression.operand, UnaryExpression)
-                and expression.operand.operator is UnaryOperator.DEREFERENCE
-            )
+
+            def is_place_expression(candidate: Expression) -> bool:
+                if isinstance(candidate, NameExpression):
+                    return True
+                if isinstance(candidate, FieldAccessExpression):
+                    return is_place_expression(candidate.base)
+                return (
+                    isinstance(candidate, UnaryExpression)
+                    and candidate.operator is UnaryOperator.DEREFERENCE
+                )
+
+            is_place = is_place_expression(expression.operand)
             if not is_place:
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
@@ -921,6 +1222,13 @@ def _analyze_expression(
             BinaryOperator.NOT_EQUAL: "!=",
         }
         if expression.operator in equality_operators:
+            if isinstance(left_type, StructType) and right_type == left_type:
+                operator = equality_operators[expression.operator]
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    f"operator {operator!r} is not defined for "
+                    f"struct type {format_type(left_type)!r}"
+                )
             if left_type != right_type:
                 operator = equality_operators[expression.operator]
                 raise SemanticError(

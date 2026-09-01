@@ -831,3 +831,47 @@ diagnostic needs the canonical source spelling.
 This is a behavior-preserving foundation for arrays, structs, layout, and future
 type qualifiers: those features can extend the type tree rather than introducing
 more string parsing throughout the compiler.
+
+## Version 21: nominal structs
+
+Version 21 adds named structure definitions and complete value semantics:
+
+```text
+struct Pair {
+    i64 left;
+    i64 right;
+}
+
+Pair pair = Pair { left: 20, right: 22 };
+pair.right = 23;
+```
+
+Structure types are nominal: declarations with different names remain different
+types even if their fields match. Definitions may appear anywhere at top level
+and may reference other structures in the same source file. Direct or indirect
+recursive containment by value is rejected, while recursion through a pointer
+is valid.
+
+Initializers name every field exactly once, may use any field order, and evaluate
+values left to right in source order. Postfix `.` access composes across nested
+values and produces a writable place when its base is a place. Thus fields can
+be read, assigned, addressed, and reached through explicit pointer
+dereferencing such as `(*pointer).field`. Whole-structure equality is not
+implicitly defined.
+
+The x86-64 layout is declaration-order natural layout. Each field is aligned to
+its own natural alignment, internal padding is inserted as needed, and tail
+padding rounds the complete size to the maximum field alignment. Struct locals
+occupy their full aligned size rather than one scalar stack word.
+
+Declarations, assignments, parameters, and returns copy complete structure
+values. The internal calling convention transports a struct argument by address
+and immediately copies it into callee-owned storage. A struct return uses a
+hidden caller-provided destination pointer, preventing pointers into expired
+callee frames from escaping. This is an internal MyLang convention, not a
+foreign C or Windows aggregate ABI.
+
+The file-backed `examples/structs.my` acceptance program combines padded and
+nested structures, literals containing existing struct values, independent
+copies, pointers, chained fields, arguments, and returns before returning 42 as
+native code.

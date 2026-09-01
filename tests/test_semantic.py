@@ -3,7 +3,170 @@ import pytest
 from compiler.lexer import tokenize
 from compiler.parser import parse
 from compiler.semantic import SemanticError, analyze
-from compiler.types import I64, PointerType
+from compiler.types import BOOL, I64, U8, PointerType, StructType
+
+
+def test_analysis_resolves_struct_fields_and_natural_layout() -> None:
+    program = parse(
+        tokenize(
+            """struct Record {
+    u8 tag;
+    i64 value;
+    bool ready;
+}
+
+i64 main() {
+    Record record = Record { tag: 1, value: 42, ready: true };
+    return record.value;
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    struct_type = StructType(name="Record")
+    layout = analysis.layout_of(struct_type)
+    declaration = program.functions[0].body.statements[0]
+    return_statement = program.functions[0].body.statements[1]
+
+    assert layout.size == 24
+    assert layout.alignment == 8
+    assert [(field.name, field.type, field.offset) for field in layout.fields] == [
+        ("tag", U8, 0),
+        ("value", I64, 8),
+        ("ready", BOOL, 16),
+    ]
+    assert analysis.type_of(declaration.initializer) == struct_type
+    assert analysis.type_of(return_statement.expression) == I64
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            """struct Pair { i64 value; }
+struct Pair { i64 value; }
+i64 main() { return 42; }
+""",
+            "duplicate type 'Pair'",
+        ),
+        (
+            """struct Empty {}
+i64 main() { return 42; }
+""",
+            "struct 'Empty' must declare at least one field",
+        ),
+        (
+            """struct Pair { i64 value; i64 value; }
+i64 main() { return 42; }
+""",
+            "duplicate field 'value' in struct 'Pair'",
+        ),
+        (
+            """struct Wrapper { Missing value; }
+i64 main() { return 42; }
+""",
+            "unknown type 'Missing'",
+        ),
+        (
+            """struct Node { Node next; }
+i64 main() { return 42; }
+""",
+            "struct 'Node' contains a recursive value",
+        ),
+    ],
+)
+def test_rejects_invalid_struct_definitions(source: str, message: str) -> None:
+    with pytest.raises(SemanticError) as error:
+        analyze(parse(tokenize(source)))
+
+    assert message in str(error.value)
+
+
+def test_allows_recursive_structs_through_pointers() -> None:
+    program = parse(
+        tokenize(
+            """struct Node {
+    i64 value;
+    *Node next;
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    layout = analyze(program).layout_of(StructType("Node"))
+
+    assert layout.size == 16
+    assert layout.alignment == 8
+
+
+@pytest.mark.parametrize(
+    ("initializer", "message"),
+    [
+        ("Pair { left: 20 }", "missing initializer for field 'right'"),
+        (
+            "Pair { left: 20, left: 21, right: 22 }",
+            "duplicate initializer for field 'left'",
+        ),
+        (
+            "Pair { left: 20, middle: 21, right: 22 }",
+            "struct 'Pair' has no field 'middle'",
+        ),
+        (
+            "Pair { left: true, right: 22 }",
+            "field 'left' requires 'i64', found 'bool'",
+        ),
+    ],
+)
+def test_rejects_invalid_struct_initializers(
+    initializer: str,
+    message: str,
+) -> None:
+    source = f"""struct Pair {{
+    i64 left;
+    i64 right;
+}}
+
+i64 main() {{
+    Pair pair = {initializer};
+    return 42;
+}}
+"""
+
+    with pytest.raises(SemanticError) as error:
+        analyze(parse(tokenize(source)))
+
+    assert message in str(error.value)
+
+
+def test_rejects_unknown_fields_and_struct_equality() -> None:
+    unknown_field = """struct Pair { i64 value; }
+i64 main() {
+    Pair pair = Pair { value: 42 };
+    return pair.missing;
+}
+"""
+    with pytest.raises(SemanticError) as field_error:
+        analyze(parse(tokenize(unknown_field)))
+    assert "struct 'Pair' has no field 'missing'" in str(field_error.value)
+
+    equality = """struct Pair { i64 value; }
+i64 main() {
+    Pair left = Pair { value: 20 };
+    Pair right = Pair { value: 22 };
+    bool same = left == right;
+    return 42;
+}
+"""
+    with pytest.raises(SemanticError) as equality_error:
+        analyze(parse(tokenize(equality)))
+    assert "operator '==' is not defined for struct type 'Pair'" in str(
+        equality_error.value
+    )
 
 
 def test_analysis_exposes_resolved_nested_pointer_types() -> None:

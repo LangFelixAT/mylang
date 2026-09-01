@@ -1681,6 +1681,165 @@ def test_generated_complete_scalar_operators_return_expected_result(
     assert result.returncode == 42
 
 
+def test_generates_struct_initialization_field_reads_and_writes() -> None:
+    program = parse(
+        tokenize(
+            """struct Pair {
+    i64 left;
+    i64 right;
+}
+
+i64 main() {
+    Pair pair = Pair { left: 20, right: 0 };
+    pair.right = 22;
+    return pair.left + pair.right;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "lea rax, [rbp - 16]" in assembly
+    assert "add rax, 8" in assembly
+    assert "mov qword ptr [rcx], rax" in assembly
+
+
+def test_generated_struct_values_copy_independently(tmp_path: Path) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """struct Pair {
+    i64 left;
+    i64 right;
+}
+
+i64 main() {
+    Pair original = Pair { left: 20, right: 22 };
+    Pair copy = original;
+    copy.left = 40;
+    original = copy;
+    return original.left + original.right - 20;
+}
+"""
+        )
+    )
+    assembly_path = tmp_path / "struct_copy.s"
+    executable_path = tmp_path / "struct_copy.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_struct_parameters_and_returns_are_by_value(tmp_path: Path) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """struct Pair {
+    i64 left;
+    i64 right;
+}
+
+Pair make_pair(i64 left, i64 right) {
+    return Pair { left: left, right: right };
+}
+
+Pair replace_left(Pair pair, i64 left) {
+    pair.left = left;
+    pair.right = pair.right + 1;
+    return pair;
+}
+
+i64 main() {
+    Pair original = make_pair(20, 22);
+    Pair changed = replace_left(original, 0);
+    return original.left + changed.right - 1;
+}
+"""
+        )
+    )
+    assembly_path = tmp_path / "struct_functions.s"
+    executable_path = tmp_path / "struct_functions.exe"
+    assembly_path.write_text(generate(program), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_struct_program_returns_expected_result(tmp_path: Path) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "structs.my").read_text(encoding="utf-8")
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "structs.s"
+    executable_path = tmp_path / "structs.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
 def test_generates_pointer_addresses_loads_and_stores() -> None:
     program = parse(
         tokenize(

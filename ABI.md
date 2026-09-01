@@ -13,15 +13,20 @@ narrower than 64 bits are zero-extended through the word; signed narrow values
 are sign-extended. Boolean values are normalized to `0` or `1`. Call arguments,
 expression results, and function results use these canonical forms, with a
 function result returned in `rax`. This word-sized internal storage is an
-implementation and calling-convention choice, not a promise that future arrays
-or structs store narrow elements in eight bytes.
+implementation and calling-convention choice, not a promise that narrow fields
+inside aggregate values occupy eight bytes.
 
 When code dereferences a pointer, memory is accessed at the language-visible
 pointee width: one byte for 8-bit integers and `bool`, two for 16-bit integers,
 four for 32-bit integers, and eight for 64-bit integers and pointers. Narrow
 loads are sign- or zero-extended into the internal word form. Narrow stores write
-only their typed width. Every current local stack slot remains eight bytes, so
-taking the address of a narrow local points at its low-addressed value bytes.
+only their typed width. Scalar local stack slots remain eight bytes, so taking
+the address of a narrow local points at its low-addressed value bytes.
+
+A structure occupies its natural language-visible size and alignment in a stack
+frame. Struct expressions are lowered internally as addresses to stable stack
+storage. Copies move the complete structure representation, including padding;
+padding has no separately observable language value.
 
 ## Arguments
 
@@ -47,6 +52,18 @@ Every callee copies its incoming parameters into private stack slots. Parameters
 therefore behave like mutable local variables and recursive invocations do not
 share their storage.
 
+A structure argument occupies one argument position containing the address of
+the caller's structure value. Before executing the function body, the callee
+copies the complete structure into its own naturally aligned parameter storage.
+This address is an internal transport detail; the parameter retains by-value
+language semantics.
+
+A structure return uses a hidden destination pointer as the first argument
+position. User-written arguments shift right by one register or stack position.
+The callee copies its result to that destination and also leaves the destination
+address in `rax`. The caller owns the destination storage, so no address into a
+finished callee frame escapes.
+
 ## Stack and registers
 
 The stack grows toward lower addresses. The caller aligns `rsp` to a 16-byte
@@ -54,10 +71,10 @@ boundary immediately before executing `call`. A framed function saves and
 restores `rbp`; `rsp` is restored before every generated return.
 
 The current generator uses `rax` for expression results, `rcx` for binary-
-expression temporaries, `r10` while arranging stack arguments, and the six
-argument registers listed above. Generated callers must treat those registers as
-volatile. No broader register-preservation or aggregate-value contract is stable
-yet.
+expression temporaries, `r10` while arranging stack arguments and copying
+structures, and the six argument registers listed above. Generated callers must
+treat those registers as volatile. No broader register-preservation or foreign-
+ABI contract is stable yet.
 
 ## Hosted and freestanding boundaries
 
@@ -72,6 +89,7 @@ libraries or Windows APIs yet. Future external declarations will need an explici
 Windows ABI adapter or calling-convention annotation.
 
 The future freestanding target may retain this internal convention without any
-Windows dependency. Aggregate arguments, aggregate returns, variadic functions,
-floating-point values, and a stable external symbol contract are deliberately
-unspecified until those features exist.
+Windows dependency. Variadic functions, floating-point values, and a stable
+external symbol contract are deliberately unspecified until those features exist.
+The current
+structure convention is internal and is not a C or Windows aggregate ABI.

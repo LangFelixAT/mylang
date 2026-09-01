@@ -74,6 +74,20 @@ TypeSyntax: TypeAlias = NamedTypeSyntax | PointerTypeSyntax
 
 
 @dataclass(frozen=True, slots=True)
+class StructFieldDeclaration:
+    name: str
+    type_syntax: TypeSyntax
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class StructDefinition:
+    name: str
+    fields: tuple[StructFieldDeclaration, ...]
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class IntegerLiteral:
     value: int
     location: SourceLocation | None = field(default=None, compare=False)
@@ -95,6 +109,27 @@ class NameExpression:
 class CallExpression:
     name: str
     arguments: tuple[Expression, ...]
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class FieldInitializer:
+    name: str
+    expression: Expression
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class StructLiteralExpression:
+    type_syntax: NamedTypeSyntax
+    fields: tuple[FieldInitializer, ...]
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
+class FieldAccessExpression:
+    base: Expression
+    field: str
     location: SourceLocation
 
 
@@ -126,6 +161,8 @@ Expression: TypeAlias = (
     | BooleanLiteral
     | NameExpression
     | CallExpression
+    | StructLiteralExpression
+    | FieldAccessExpression
     | BinaryExpression
     | UnaryExpression
     | ConversionExpression
@@ -227,3 +264,4 @@ class Function:
 @dataclass(frozen=True, slots=True)
 class Program:
     functions: tuple[Function, ...]
+    structs: tuple[StructDefinition, ...] = ()
