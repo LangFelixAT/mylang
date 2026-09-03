@@ -875,3 +875,52 @@ The file-backed `examples/structs.my` acceptance program combines padded and
 nested structures, literals containing existing struct values, independent
 copies, pointers, chained fields, arguments, and returns before returning 42 as
 native code.
+
+## Version 22: fixed-size arrays and `usize`
+
+Version 22 adds recursive fixed-array types whose length remains part of the
+type rather than decorating a declaration name:
+
+```text
+[4]i64 values = [10, 20, 30, 40];
+[2][4]i64 rows = [[1, 2, 3, 4], [5, 6, 7, 8]];
+*[4]i64 pointer_to_array = &values;
+```
+
+This prefix construction composes predictably with pointers and avoids C's
+inside-out array declarators. Arrays never decay to pointers. They are complete
+values: declarations, assignments, parameters, and returns copy every element,
+and changing a copy does not affect its source. The internal aggregate ABI now
+uses its existing address transport and hidden return destination for both
+structs and arrays, including aggregate arguments passed on the stack.
+
+Explicit literals provide every element in left-to-right evaluation order.
+`[value; N]` evaluates `value` once and copies it into all `N` elements, which
+makes large zero-filled buffers concise without repeating side effects. Empty
+`[]` initializes a zero-length array. Such an array has size zero while retaining
+its element alignment, keeping nested and enclosing layouts deterministic.
+
+Postfix indexing produces a writable place when its base is a place, so nested
+indexing, assignment, address-of, and chained struct fields use one uniform
+model. Indices use the new `usize` type. On x86-64 it has the same 64-bit
+unsigned representation as `u64`, but it is a distinct language type and does
+not mix implicitly. This gives indices and future object sizes an explicit
+semantic role without reintroducing C's platform-dependent `int` rules.
+
+Bounds behavior is defined rather than inherited from unchecked address
+arithmetic. A constant out-of-range index is rejected during semantic analysis.
+Every dynamic index is checked before its address is formed; the current x86-64
+backend reaches a deliberate `ud2` trap when the check fails. Raw unchecked
+memory access remains available explicitly through pointers, while arrays keep
+the safer default. Whole-array equality is not synthesized.
+
+Array layout is contiguous: alignment equals element alignment and size is the
+length multiplied by the completed element size. This supports arrays of padded
+structs, structs containing arrays, nested arrays, arrays of pointers, and arrays
+of structs without special cases in source semantics.
+
+The file-backed `examples/arrays.my` acceptance program combines explicit and
+repetition literals, zero-length and nested arrays, arrays inside structs,
+arrays of structs, indexed places, pointers to elements, independent copies,
+dynamic indices, by-value parameters and returns, and stack-passed aggregate
+arguments before returning 42 as native code.

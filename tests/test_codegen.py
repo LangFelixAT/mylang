@@ -1966,3 +1966,137 @@ i64 main() {
     assert "mov word ptr [rcx], ax" in assembly
     assert "mov dword ptr [rcx], eax" in assembly
     assert "mov qword ptr [rcx], rax" in assembly
+
+
+def test_generated_array_index_assignment_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 main() {
+    [4]i64 values = [10, 20, 30, 40];
+    usize index = 1 + 1;
+    values[index] = 42;
+    return values[index];
+}
+"""
+        )
+    )
+    analysis = analyze(program)
+    assembly = generate(program, analysis)
+    assembly_path = tmp_path / "array_index.s"
+    executable_path = tmp_path / "array_index.exe"
+    assembly_path.write_text(assembly, encoding="utf-8")
+
+    assert "ud2" in assembly
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_arrays_copy_across_repetition_calls_and_returns(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    program = parse(
+        tokenize(
+            """i64 next(*i64 calls) {
+    *calls = *calls + 1;
+    return 7;
+}
+
+[3]i64 replace_first([3]i64 values) {
+    values[0] = 21;
+    return values;
+}
+
+i64 main() {
+    i64 calls = 0;
+    [3]i64 original = [next(&calls); 3];
+    [3]i64 changed = replace_first(original);
+    return original[0] + changed[0] + changed[1] + calls * 7;
+}
+"""
+        )
+    )
+    analysis = analyze(program)
+    assembly_path = tmp_path / "array_values.s"
+    executable_path = tmp_path / "array_values.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_array_program_returns_expected_result(tmp_path: Path) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "arrays.my").read_text(encoding="utf-8")
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "arrays.s"
+    executable_path = tmp_path / "arrays.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42

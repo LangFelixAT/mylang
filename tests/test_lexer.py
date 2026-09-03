@@ -76,6 +76,26 @@ def test_tokenizes_variable_initializer_operator() -> None:
     ]
 
 
+def test_tokenizes_array_punctuation_and_usize() -> None:
+    tokens = tokenize("[4]usize values = [0; 4];")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.LEFT_BRACKET,
+        TokenKind.INTEGER,
+        TokenKind.RIGHT_BRACKET,
+        TokenKind.USIZE,
+        TokenKind.IDENTIFIER,
+        TokenKind.EQUAL,
+        TokenKind.LEFT_BRACKET,
+        TokenKind.INTEGER,
+        TokenKind.SEMICOLON,
+        TokenKind.INTEGER,
+        TokenKind.RIGHT_BRACKET,
+        TokenKind.SEMICOLON,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     tokens = tokenize("bool flag = true == false != 1 < 2;")
 

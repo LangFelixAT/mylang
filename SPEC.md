@@ -11,7 +11,7 @@ insignificant. `//` begins a comment that continues through the end of the line.
 
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
-`i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
+`i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `usize`, `bool`, `true`, `false`, `if`,
 `else`, `while`, `break`, `continue`, `return`, `struct`, `bitcast`,
 `widen`, and `truncate`.
 
@@ -33,9 +33,10 @@ struct_definition    = "struct", IDENTIFIER, "{",
 struct_field         = type, IDENTIFIER, ";";
 function             = type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
-type                 = { "*" }, (scalar_type | IDENTIFIER);
+type                 = "*", type | array_type | scalar_type | IDENTIFIER;
+array_type           = "[", INTEGER, "]", type;
 scalar_type          = "i8" | "u8" | "i16" | "u16"
-                     | "i32" | "u32" | "i64" | "u64" | "bool";
+                     | "i32" | "u32" | "i64" | "u64" | "usize" | "bool";
 parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
 
@@ -47,6 +48,7 @@ statement            = variable_declaration | assignment_statement
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
 assignment_statement = place_expression, "=", expression, ";";
 place_expression     = IDENTIFIER | "*", unary
+                     | place_expression, "[", expression, "]"
                      | place_expression, ".", IDENTIFIER
                      | "(", place_expression, ")";
 call_statement       = call_expression, ";";
@@ -69,8 +71,10 @@ shift                = additive, { ("<<" | ">>"), additive };
 additive             = term, { ("+" | "-"), term };
 term                 = unary, { ("*" | "/" | "%"), unary };
 unary                = ("-" | "~" | "!" | "&" | "*"), unary | postfix;
-postfix              = primary, { ".", IDENTIFIER };
+postfix              = primary, { ".", IDENTIFIER
+                     | "[", expression, "]" };
 primary              = INTEGER | "true" | "false" | IDENTIFIER
+                     | array_literal
                      | call_expression | struct_literal
                      | conversion_expression | "(", expression, ")";
 call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
@@ -78,6 +82,9 @@ struct_literal       = IDENTIFIER, "{", [ field_initializer_list ], "}";
 field_initializer_list = field_initializer, { ",", field_initializer },
                          [ "," ];
 field_initializer    = IDENTIFIER, ":", expression;
+array_literal        = "[", [ array_elements | array_repetition ], "]";
+array_elements       = expression, { ",", expression }, [ "," ];
+array_repetition     = expression, ";", INTEGER;
 conversion_expression = ("bitcast" | "widen" | "truncate"),
                         "<", type, ">", "(", expression, ")";
 argument_list        = expression, { ",", expression };
@@ -105,6 +112,11 @@ a concrete integer context defaults to `i64`. A literal that does not fit its
 resolved type is an error. Unary `-` is part of a negative literal's expression,
 so a signed minimum such as `-128` is valid in `i8` context even though the
 positive magnitude `128` alone is not.
+
+`usize` is a distinct unsigned pointer-sized integer type used for object sizes
+and array indices. It is 64 bits on the x86-64 target but is not an alias for
+`u64`; mixing the two requires an explicit conversion. Integer literals receive
+`usize` from context in the same way as the fixed-width integer types.
 
 Binary `+`, `-`, `*`, `/`, and `%` require operands of the same integer type and
 produce that type. Unary `-` requires an integer, preserves its type, and wraps
@@ -160,8 +172,9 @@ implicit conversion between `bool` and an integer type. Unary `!` requires
 the left is `true`.
 
 `==` and `!=` require matching integer, Boolean, or pointer operands and produce
-`bool`. Structure equality is deliberately not implicit. Variable initializers,
-assignments, arguments, and returned values must match their destination type
+`bool`. Structure and array equality are deliberately not implicit. Variable
+initializers, assignments, arguments, and returned values must match their
+destination type
 exactly.
 
 ## Structures and layout
@@ -201,6 +214,66 @@ between fields, and the final size is rounded up to the structure's maximum
 field alignment so arrays can later place consecutive elements correctly.
 Nested structures use their own completed size and alignment. This natural
 x86-64 layout is deterministic but is not yet a stable foreign or packed layout.
+
+## Fixed-size arrays
+
+`[N]T` is an array containing exactly `N` values of type `T`. The length is part
+of the type, so `[2]i64` and `[3]i64` are different types. Array syntax is
+recursive and composes with pointers and other arrays:
+
+```text
+[4]i64 values = [0; 4];
+*[4]i64 pointer_to_array = &values;
+[4]*i64 array_of_pointers = [&values[0]; 4];
+[2][4]i64 rows = [[0; 4]; 2];
+```
+
+An explicit literal provides exactly one expression per element:
+
+```text
+[4]i64 values = [10, 20, 30, 40];
+```
+
+A repetition literal evaluates its expression exactly once and copies the
+result into every element:
+
+```text
+[128]u8 buffer = [0; 128];
+```
+
+The repetition count must equal the destination array length. Array literals
+receive their array and element types from their destination context; every
+element must exactly match the element type. Elements of an explicit literal
+are evaluated from left to right. Zero-length arrays are valid and use `[]` as
+their explicit literal. A repetition with count zero still evaluates its value
+once before performing zero copies.
+
+Arrays use value semantics. Declarations, assignments, arguments, and returns
+copy the complete array value, so later mutation of the destination does not
+affect the source. Arrays never decay implicitly to pointers. An element address
+must be requested explicitly, for example `&values[0]`.
+
+Indexing uses postfix brackets and requires a `usize` index:
+
+```text
+usize index = 2;
+i64 value = values[index];
+values[index] = 42;
+*i64 pointer = &values[index];
+```
+
+A constant index outside `0` through `N - 1` is rejected during semantic
+analysis. A dynamic out-of-bounds index traps before memory is accessed; the
+x86-64 backend currently emits `ud2` for that trap. If the array base is a
+place, indexing produces a place, allowing assignment, address-of, nested
+indexing, and chained struct-field access. Whole-array equality is not defined.
+
+Elements are contiguous in increasing index order. The array's alignment is its
+element type's alignment, and its size is `N` times the completed element size.
+This naturally preserves padding within struct elements while adding no padding
+between array elements. A zero-length array has size zero but retains its
+element alignment so enclosing layouts remain deterministic.
+
 ## Raw pointers and storage locations
 
 `*T` is a raw pointer to `T`; pointer types may nest, as in `**i64`. On the
@@ -212,7 +285,8 @@ are not currently available.
 
 A storage location, or place, is an expression that identifies writable storage.
 A variable name is a place, dereferencing a pointer produces a place, and
-selecting a field from a structure place produces a place. Unary
+selecting a field from a structure place or indexing an array place produces a
+place. Unary
 `&` accepts only a place of type `T` and produces `*T`; it rejects temporary
 values such as arithmetic results and function-call results. Unary `*` accepts
 `*T` and loads a `T` value when used as an expression. Because the dereference is
@@ -225,8 +299,9 @@ Taking the address of a parameter addresses the callee's private parameter copy,
 not the caller's original argument.
 
 The language-visible sizes of `i8`, `u8`, and `bool` are one byte; `i16` and
-`u16` are two bytes; `i32` and `u32` are four bytes; and `i64`, `u64`, and
-pointers are eight bytes. Their natural alignments equal those sizes on x86-64.
+`u16` are two bytes; `i32` and `u32` are four bytes; and `i64`, `u64`, `usize`,
+and pointers are eight bytes. Their natural alignments equal those sizes on
+x86-64.
 A typed pointer load or store accesses exactly the pointee width. Signed integer
 loads sign-extend into the internal word-sized value form; unsigned and Boolean
 loads zero-extend. Values written through `*bool` are the canonical bytes `0` or
@@ -276,8 +351,9 @@ Unreachable source is still parsed and checked for name and type errors.
 
 Function names are unique and cannot be overloaded. Calls may refer to functions
 defined later in the same program, and recursion is permitted. A call supplies
-exactly one correctly typed argument per parameter. Structure arguments and return
-values have the same by-value semantics as structure assignment. Calls are expressions; a call
+exactly one correctly typed argument per parameter. Structure and array arguments
+and return values have the same by-value semantics as aggregate assignment. Calls
+are expressions; a call
 may also be used as a statement when its result is intentionally ignored. Other
 expressions cannot be statements.
 

@@ -3,7 +3,7 @@ import pytest
 from compiler.lexer import tokenize
 from compiler.parser import parse
 from compiler.semantic import SemanticError, analyze
-from compiler.types import BOOL, I64, U8, PointerType, StructType
+from compiler.types import BOOL, I64, U8, USIZE, ArrayType, PointerType, StructType
 
 
 def test_analysis_resolves_struct_fields_and_natural_layout() -> None:
@@ -70,6 +70,12 @@ i64 main() { return 42; }
         ),
         (
             """struct Node { Node next; }
+i64 main() { return 42; }
+""",
+            "struct 'Node' contains a recursive value",
+        ),
+        (
+            """struct Node { [1]Node children; }
 i64 main() { return 42; }
 """,
             "struct 'Node' contains a recursive value",
@@ -1967,3 +1973,109 @@ i64 main() {
     assert str(error.value) == (
         "6:5: assignment target must be an assignable storage location"
     )
+
+
+def test_analyzes_array_layout_initialization_and_index_places() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    [4]i64 values = [10, 20, 30, 40];
+    usize index = 2;
+    values[index] = 42;
+    return values[index];
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    array_type = ArrayType(length=4, element_type=I64)
+    statements = program.functions[0].body.statements
+    declaration = statements[0]
+    index_declaration = statements[1]
+    assignment = statements[2]
+    return_statement = statements[3]
+
+    assert analysis.resolve(declaration.type_syntax) == array_type
+    assert analysis.size_of(array_type) == 32
+    assert analysis.alignment_of(array_type) == 8
+    assert analysis.type_of(declaration.initializer) == array_type
+    assert analysis.type_of(index_declaration.initializer) == USIZE
+    assert analysis.type_of(assignment.target) == I64
+    assert analysis.type_of(return_statement.expression) == I64
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "[2]i64 values = [1]; return 42;",
+            "array type '[2]i64' requires 2 elements, found 1",
+        ),
+        (
+            "[2]Missing values = []; return 42;",
+            "unknown type 'Missing'",
+        ),
+        (
+            "[2]i64 values = [1; 3]; return 42;",
+            "array repetition count 3 does not match expected length 2",
+        ),
+        (
+            "[2]i64 values = [1, true]; return 42;",
+            "array element requires 'i64', found 'bool'",
+        ),
+        (
+            "i64 value = 42; return value[0];",
+            "indexing requires an array, found 'i64'",
+        ),
+        (
+            "[2]i64 values = [1, 2]; i64 index = 0; return values[index];",
+            "array index must have type 'usize', found 'i64'",
+        ),
+        (
+            "[2]i64 values = [1, 2]; return values[2];",
+            "array index 2 is outside array type '[2]i64'",
+        ),
+        (
+            """[2]i64 left = [1, 2];
+    [2]i64 right = [1, 2];
+    bool equal = left == right;
+    return 42;""",
+            "operator '==' is not defined for array type '[2]i64'",
+        ),
+    ],
+)
+def test_rejects_invalid_array_operations(body: str, message: str) -> None:
+    program = parse(tokenize(f"i64 main() {{ {body} }}"))
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert message in str(error.value)
+
+
+def test_allows_zero_length_arrays() -> None:
+    program = parse(
+        tokenize(
+            """struct Marker {
+    [0]i64 empty;
+    u8 value;
+}
+
+i64 main() {
+    [0]i64 empty = [];
+    Marker marker = Marker { empty: empty, value: 42 };
+    return widen<i64>(marker.value);
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    empty_type = ArrayType(length=0, element_type=I64)
+    marker_layout = analysis.layout_of(StructType("Marker"))
+
+    assert analysis.size_of(empty_type) == 0
+    assert analysis.alignment_of(empty_type) == 8
+    assert marker_layout.size == 8
+    assert marker_layout.alignment == 8

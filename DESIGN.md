@@ -48,8 +48,9 @@ Exact syntax remains open where noted below.
 
 Integer types state both width and signedness. `i8`, `u8`, `i16`, `u16`, `i32`,
 `u32`, `i64`, and `u64` are implemented. The
-pointer-sized `isize` and `usize` types will describe signed offsets and object
-sizes whose width follows the target. Plain platform-dependent integer types
+pointer-sized unsigned `usize` type is implemented for array indices and object
+sizes; it is 64 bits on x86-64 but remains distinct from `u64`. The signed
+`isize` counterpart remains future work. Plain platform-dependent integer types
 such as C's `int` will not be added.
 
 Integer literals will be compile-time values whose concrete type is supplied by
@@ -107,9 +108,20 @@ future designs.
 
 ### Values, arrays, and pointers remain distinct
 
-A fixed-size array is a value with a known element count. It will not silently
-decay to a pointer when passed to a function. Raw pointers carry an address and
-element type but no implied length; a future slice will pair a pointer with a
+A fixed-size `[N]T` array is a value whose element count is part of its type. It
+does not silently decay to a pointer when passed to a function. Arrays use
+contiguous element layout and complete value copies. Explicit literals name
+every element; repetition literals evaluate one value once and copy it to all
+elements. Zero-length arrays are valid and retain their element alignment.
+
+Array indices have the distinct `usize` type. A constant out-of-bounds index is
+a compile-time error. A dynamic out-of-bounds index traps; the x86-64 backend
+uses `ud2`. Indexed elements are places when their array base is a place, so raw
+unchecked access remains available explicitly by taking an element address and
+using pointers. Whole-array equality is not synthesized.
+
+Raw pointers carry an address and element type but no implied length; a future
+slice will pair a pointer with a
 length. Moving among these representations requires an explicit operation.
 
 Raw memory access is available through prefix pointer types such as `*i64`,
@@ -191,7 +203,7 @@ implementation milestone:
   the failure contract for invalid or misaligned addresses;
 - the syntax and default layout policy for structs, packed data, and foreign
   representations;
-- the boundary between checked array or slice access and unchecked raw memory;
+- the boundary between checked slice access and unchecked raw memory;
 - the spelling of external ABI declarations and any future `unsafe` regions.
 
 ## Temporary implementation boundaries

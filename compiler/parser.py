@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from compiler.ast import (
+    ArrayLiteralExpression,
+    ArrayTypeSyntax,
     AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
@@ -19,6 +21,7 @@ from compiler.ast import (
     FieldAccessExpression,
     FieldInitializer,
     Function,
+    IndexExpression,
     IntegerLiteral,
     IfStatement,
     NameExpression,
@@ -51,6 +54,7 @@ _TOKEN_NAMES = {
     TokenKind.U32: "'u32'",
     TokenKind.I64: "'i64'",
     TokenKind.U64: "'u64'",
+    TokenKind.USIZE: "'usize'",
     TokenKind.BOOL: "'bool'",
     TokenKind.TRUE: "'true'",
     TokenKind.FALSE: "'false'",
@@ -68,6 +72,8 @@ _TOKEN_NAMES = {
     TokenKind.RIGHT_PAREN: "')'",
     TokenKind.LEFT_BRACE: "'{'",
     TokenKind.RIGHT_BRACE: "'}'",
+    TokenKind.LEFT_BRACKET: "'['",
+    TokenKind.RIGHT_BRACKET: "']'",
     TokenKind.PLUS: "'+'",
     TokenKind.MINUS: "'-'",
     TokenKind.STAR: "'*'",
@@ -107,6 +113,7 @@ _TYPE_KINDS = frozenset(
         TokenKind.U32,
         TokenKind.I64,
         TokenKind.U64,
+        TokenKind.USIZE,
         TokenKind.BOOL,
     }
 )
@@ -208,38 +215,58 @@ class _Parser:
         )
 
     def _parse_type(self) -> TypeSyntax:
-        pointer_tokens = []
-        while self._check(TokenKind.STAR):
-            pointer_tokens.append(self._advance())
-        if self._peek().kind not in _TYPE_KINDS | {TokenKind.IDENTIFIER}:
-            token = self._peek()
-            found = repr(token.lexeme) if token.lexeme else "end of file"
-            self._error(token, f"expected type, found {found}")
-        name_token = self._advance()
-        type_syntax: TypeSyntax = NamedTypeSyntax(
-            name=name_token.lexeme,
-            location=SourceLocation(line=name_token.line, column=name_token.column),
-        )
-        for pointer_token in reversed(pointer_tokens):
-            type_syntax = PointerTypeSyntax(
-                pointee=type_syntax,
+        if self._check(TokenKind.STAR):
+            pointer_token = self._advance()
+            return PointerTypeSyntax(
+                pointee=self._parse_type(),
                 location=SourceLocation(
                     line=pointer_token.line,
                     column=pointer_token.column,
                 ),
             )
-        return type_syntax
+        if self._check(TokenKind.LEFT_BRACKET):
+            bracket = self._advance()
+            length = self._consume(TokenKind.INTEGER)
+            self._consume(TokenKind.RIGHT_BRACKET)
+            assert length.value is not None
+            return ArrayTypeSyntax(
+                length=length.value,
+                element_type=self._parse_type(),
+                location=SourceLocation(line=bracket.line, column=bracket.column),
+            )
+        if self._peek().kind not in _TYPE_KINDS | {TokenKind.IDENTIFIER}:
+            token = self._peek()
+            found = repr(token.lexeme) if token.lexeme else "end of file"
+            self._error(token, f"expected type, found {found}")
+        name_token = self._advance()
+        return NamedTypeSyntax(
+            name=name_token.lexeme,
+            location=SourceLocation(line=name_token.line, column=name_token.column),
+        )
 
     def _starts_type(self) -> bool:
         index = self._current
-        while self._tokens[index].kind is TokenKind.STAR:
-            index += 1
+        has_array_constructor = False
+        while True:
+            if self._tokens[index].kind is TokenKind.STAR:
+                index += 1
+                continue
+            if self._tokens[index].kind is TokenKind.LEFT_BRACKET:
+                if (
+                    self._tokens[index + 1].kind is not TokenKind.INTEGER
+                    or self._tokens[index + 2].kind is not TokenKind.RIGHT_BRACKET
+                ):
+                    return True
+                has_array_constructor = True
+                index += 3
+                continue
+            break
         kind = self._tokens[index].kind
         if kind in _TYPE_KINDS:
             return True
-        return (
-            kind is TokenKind.IDENTIFIER
-            and self._tokens[index + 1].kind is TokenKind.IDENTIFIER
+        return kind is TokenKind.IDENTIFIER and (
+            has_array_constructor
+            or self._tokens[index + 1].kind is TokenKind.IDENTIFIER
         )
 
     def _parse_block(self) -> Block:
@@ -572,17 +599,51 @@ class _Parser:
 
     def _parse_postfix(self) -> Expression:
         expression = self._parse_primary()
-        while self._check(TokenKind.DOT):
-            self._advance()
-            field = self._consume(TokenKind.IDENTIFIER)
-            expression = FieldAccessExpression(
-                base=expression,
-                field=field.lexeme,
-                location=SourceLocation(line=field.line, column=field.column),
-            )
+        while self._check(TokenKind.DOT) or self._check(TokenKind.LEFT_BRACKET):
+            if self._check(TokenKind.DOT):
+                self._advance()
+                field = self._consume(TokenKind.IDENTIFIER)
+                expression = FieldAccessExpression(
+                    base=expression,
+                    field=field.lexeme,
+                    location=SourceLocation(line=field.line, column=field.column),
+                )
+            else:
+                bracket = self._advance()
+                index = self._parse_expression()
+                self._consume(TokenKind.RIGHT_BRACKET)
+                expression = IndexExpression(
+                    base=expression,
+                    index=index,
+                    location=SourceLocation(line=bracket.line, column=bracket.column),
+                )
         return expression
 
     def _parse_primary(self) -> Expression:
+        if self._check(TokenKind.LEFT_BRACKET):
+            bracket = self._advance()
+            elements = []
+            repeat_count = None
+            if not self._check(TokenKind.RIGHT_BRACKET):
+                elements.append(self._parse_expression())
+                if self._check(TokenKind.SEMICOLON):
+                    self._advance()
+                    count_token = self._consume(TokenKind.INTEGER)
+                    assert count_token.value is not None
+                    repeat_count = count_token.value
+                else:
+                    while self._check(TokenKind.COMMA):
+                        self._advance()
+                        if self._check(TokenKind.RIGHT_BRACKET):
+                            break
+                        elements.append(self._parse_expression())
+            self._consume(TokenKind.RIGHT_BRACKET)
+            return ArrayLiteralExpression(
+                elements=tuple(elements),
+                repeat_count=repeat_count,
+                location=SourceLocation(line=bracket.line, column=bracket.column),
+            )
+
         if self._peek().kind in {
             TokenKind.BITCAST,
             TokenKind.WIDEN,

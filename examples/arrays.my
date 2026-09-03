@@ -1,0 +1,49 @@
+struct Pair {
+    i64 left;
+    i64 right;
+}
+
+struct Matrix {
+    [2][2]i64 rows;
+}
+
+[3]i64 adjusted(
+    i64 a,
+    i64 b,
+    i64 c,
+    i64 d,
+    i64 e,
+    i64 f,
+    [3]i64 values
+) {
+    values[0] = values[0] + a + b + c + d + e + f;
+    return values;
+}
+
+i64 main() {
+    [0]u8 empty = [];
+    [3]i64 original = [7; 3];
+    *[3]i64 original_pointer = &original;
+    [3]i64 copied = [0; 3];
+    copied = original;
+    copied[0] = 100;
+
+    [3]i64 changed = adjusted(1, 1, 1, 1, 1, 1, original);
+    *i64 selected = &changed[0];
+
+    Matrix matrix = Matrix {
+        rows: [
+            [20, 21],
+            [30, 40],
+        ],
+    };
+
+    [2]Pair pairs = [
+        Pair { left: 10, right: 20 },
+        Pair { left: 30, right: 40 },
+    ];
+    usize pair_index = 1;
+    pairs[pair_index].left = 1;
+
+    return (*original_pointer)[0] + *selected + matrix.rows[0][1] + pairs[pair_index].left;
+}

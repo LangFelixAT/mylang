@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from itertools import count
 
 from compiler.ast import (
+    ArrayLiteralExpression,
     AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
@@ -20,6 +21,7 @@ from compiler.ast import (
     FieldAccessExpression,
     Function,
     IfStatement,
+    IndexExpression,
     IntegerLiteral,
     NameExpression,
     Program,
@@ -30,7 +32,15 @@ from compiler.ast import (
     VariableDeclaration,
     WhileStatement,
 )
-from compiler.types import BoolType, I64, IntegerType, PointerType, StructType, Type
+from compiler.types import (
+    ArrayType,
+    BoolType,
+    I64,
+    IntegerType,
+    PointerType,
+    StructType,
+    Type,
+)
 from compiler.semantic import Analysis, analyze
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
@@ -77,6 +87,12 @@ def _expression_tree(expression: Expression) -> Iterator[Expression]:
     elif isinstance(expression, StructLiteralExpression):
         for initializer in expression.fields:
             yield from _expression_tree(initializer.expression)
+    elif isinstance(expression, ArrayLiteralExpression):
+        for element in expression.elements:
+            yield from _expression_tree(element)
+    elif isinstance(expression, IndexExpression):
+        yield from _expression_tree(expression.base)
+        yield from _expression_tree(expression.index)
     elif isinstance(expression, FieldAccessExpression):
         yield from _expression_tree(expression.base)
 
@@ -104,6 +120,10 @@ def _block_expressions(block: Block) -> Iterator[Expression]:
 
 def _is_unsigned_integer(type_: Type) -> bool:
     return isinstance(type_, IntegerType) and not type_.signed
+
+
+def _is_aggregate_type(type_: Type) -> bool:
+    return isinstance(type_, StructType | ArrayType)
 
 
 def _integer_normalization(type_: Type) -> list[str]:
@@ -161,7 +181,7 @@ def _generate_function(
     return_type = analysis.resolve(function.return_type_syntax)
     hidden_return_offset = (
         allocator.allocate(PointerType(return_type))
-        if isinstance(return_type, StructType)
+        if _is_aggregate_type(return_type)
         else None
     )
     local_offsets: dict[object, int] = {
@@ -176,8 +196,9 @@ def _generate_function(
     ]
     for expression in _block_expressions(function.body):
         expression_type = analysis.type_of(expression)
-        if isinstance(expression_type, StructType) and isinstance(
-            expression, StructLiteralExpression | CallExpression
+        if _is_aggregate_type(expression_type) and isinstance(
+            expression,
+            StructLiteralExpression | ArrayLiteralExpression | CallExpression,
         ):
             local_offsets[id(expression)] = allocator.allocate(expression_type)
     slot_offsets = iter(declaration_offsets)
@@ -213,14 +234,14 @@ def _generate_function(
                 )
         for parameter in function.parameters:
             parameter_type = analysis.resolve(parameter.type_syntax)
-            if not isinstance(parameter_type, StructType):
+            if not _is_aggregate_type(parameter_type):
                 continue
             offset = local_offsets[parameter.name]
             instructions.extend(
                 [
                     f"mov rax, qword ptr [rbp - {offset}]",
                     _local_address(offset, register="rcx"),
-                    *_copy_struct_value(analysis.size_of(parameter_type)),
+                    *_copy_aggregate_value(analysis.size_of(parameter_type)),
                 ]
             )
 
@@ -233,11 +254,11 @@ def _generate_function(
                     statement.initializer, local_offsets, analysis, label_ids
                 )
             )
-            if isinstance(declared_type, StructType):
+            if _is_aggregate_type(declared_type):
                 instructions.extend(
                     [
                         _local_address(offset, register="rcx"),
-                        *_copy_struct_value(analysis.size_of(declared_type)),
+                        *_copy_aggregate_value(analysis.size_of(declared_type)),
                     ]
                 )
             else:
@@ -380,6 +401,14 @@ def _expression_contains_call(expression: Expression) -> bool:
             _expression_contains_call(initializer.expression)
             for initializer in expression.fields
         )
+    if isinstance(expression, ArrayLiteralExpression):
+        return any(
+            _expression_contains_call(element) for element in expression.elements
+        )
+    if isinstance(expression, IndexExpression):
+        return _expression_contains_call(expression.base) or _expression_contains_call(
+            expression.index
+        )
     return False
 
 
@@ -441,7 +470,7 @@ def _local_address(
     return f"lea {register}, [rbp {operator} {abs(displacement)}]"
 
 
-def _copy_struct_value(size: int) -> list[str]:
+def _copy_aggregate_value(size: int) -> list[str]:
     instructions: list[str] = []
     offset = 0
     widths = (
@@ -483,7 +512,7 @@ def _generate_struct_literal_into_local(
         if field is None:
             raise TypeError(f"unknown struct field: {initializer.name}")
         destination_offset = field_base + field.offset
-        if isinstance(field.type, StructType):
+        if _is_aggregate_type(field.type):
             instructions.extend(
                 [
                     *_generate_expression(
@@ -497,7 +526,7 @@ def _generate_struct_literal_into_local(
                         destination_offset,
                         register="rcx",
                     ),
-                    *_copy_struct_value(analysis.size_of(field.type)),
+                    *_copy_aggregate_value(analysis.size_of(field.type)),
                 ]
             )
             continue
@@ -520,6 +549,136 @@ def _generate_struct_literal_into_local(
     return instructions
 
 
+def _generate_array_literal_into_local(
+    expression: ArrayLiteralExpression,
+    offset: int,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int = 0,
+) -> list[str]:
+    array_type = analysis.type_of(expression)
+    if not isinstance(array_type, ArrayType):
+        raise TypeError("array literal must have an array type")
+    element_type = array_type.element_type
+    element_size = analysis.size_of(element_type)
+    instructions: list[str] = []
+
+    if expression.repeat_count is not None:
+        if len(expression.elements) != 1:
+            raise TypeError("array repetition must contain one element")
+        instructions.extend(
+            _generate_expression(
+                expression.elements[0],
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            )
+        )
+        instructions.append("push rax")
+        for index in range(array_type.length):
+            destination_offset = index * element_size
+            instructions.append("mov rax, qword ptr [rsp]")
+            if _is_aggregate_type(element_type):
+                instructions.extend(
+                    [
+                        _local_address(
+                            offset,
+                            destination_offset,
+                            register="rcx",
+                        ),
+                        *_copy_aggregate_value(element_size),
+                    ]
+                )
+            else:
+                instructions.extend(
+                    [
+                        _local_address(
+                            offset,
+                            destination_offset,
+                            register="rcx",
+                        ),
+                        _store_to_address(element_type),
+                    ]
+                )
+        instructions.append("add rsp, 8")
+        instructions.append(_local_address(offset))
+        return instructions
+
+    for index, element in enumerate(expression.elements):
+        destination_offset = index * element_size
+        instructions.extend(
+            _generate_expression(
+                element,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            )
+        )
+        if _is_aggregate_type(element_type):
+            instructions.extend(
+                [
+                    _local_address(
+                        offset,
+                        destination_offset,
+                        register="rcx",
+                    ),
+                    *_copy_aggregate_value(element_size),
+                ]
+            )
+        else:
+            instructions.extend(
+                [
+                    "push rax",
+                    _local_address(
+                        offset,
+                        destination_offset,
+                        register="rcx",
+                    ),
+                    "pop rax",
+                    _store_to_address(element_type),
+                ]
+            )
+    instructions.append(_local_address(offset))
+    return instructions
+
+
+def _generate_index_address(
+    expression: IndexExpression,
+    base_instructions: list[str],
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int,
+) -> list[str]:
+    base_type = analysis.type_of(expression.base)
+    if not isinstance(base_type, ArrayType):
+        raise TypeError("index base must have an array type")
+    in_bounds_label = f".Lindex_in_bounds{next(label_ids)}"
+    element_size = analysis.size_of(base_type.element_type)
+    scale = [] if element_size == 1 else [f"imul rax, {element_size}"]
+    return [
+        *base_instructions,
+        "push rax",
+        *_generate_expression(
+            expression.index,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth + 1,
+        ),
+        f"cmp rax, {base_type.length}",
+        f"jb {in_bounds_label}",
+        "ud2",
+        f"{in_bounds_label}:",
+        *scale,
+        "pop rcx",
+        "add rax, rcx",
+    ]
+
+
 def _generate_place_address(
     expression: Expression,
     local_offsets: dict[object, int],
@@ -533,6 +692,17 @@ def _generate_place_address(
         except KeyError as error:
             raise TypeError(f"unknown variable: {expression.name}") from error
         return [_local_address(offset)]
+    if isinstance(expression, IndexExpression):
+        return _generate_index_address(
+            expression,
+            _generate_place_address(
+                expression.base, local_offsets, analysis, label_ids, stack_depth
+            ),
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
     if isinstance(expression, FieldAccessExpression):
         base_type = analysis.type_of(expression.base)
         if not isinstance(base_type, StructType):
@@ -572,7 +742,7 @@ def _generate_assignment(
 ) -> list[str]:
     target_type = analysis.type_of(statement.target)
     if isinstance(statement.target, NameExpression) and not isinstance(
-        target_type, StructType
+        target_type, StructType | ArrayType
     ):
         try:
             offset = local_offsets[statement.target.name]
@@ -587,7 +757,9 @@ def _generate_assignment(
             ),
             f"mov qword ptr [rbp - {offset}], rax",
         ]
-    if isinstance(statement.target, NameExpression | FieldAccessExpression) or (
+    if isinstance(
+        statement.target, NameExpression | FieldAccessExpression | IndexExpression
+    ) or (
         isinstance(statement.target, UnaryExpression)
         and statement.target.operator is UnaryOperator.DEREFERENCE
     ):
@@ -608,10 +780,10 @@ def _generate_assignment(
             ),
             "pop rcx",
         ]
-        if isinstance(target_type, StructType):
+        if _is_aggregate_type(target_type):
             return [
                 *instructions,
-                *_copy_struct_value(analysis.size_of(target_type)),
+                *_copy_aggregate_value(analysis.size_of(target_type)),
             ]
         return [*instructions, _store_to_address(target_type)]
     raise TypeError(f"unsupported assignment target: {type(statement.target).__name__}")
@@ -631,15 +803,15 @@ def _generate_return(
         label_ids,
     )
     return_type = analysis.type_of(statement.expression)
-    if isinstance(return_type, StructType):
+    if _is_aggregate_type(return_type):
         try:
             return_pointer_offset = local_offsets[_RETURN_POINTER_KEY]
         except KeyError as error:
-            raise TypeError("missing hidden struct return pointer") from error
+            raise TypeError("missing hidden aggregate return pointer") from error
         instructions.extend(
             [
                 f"mov rcx, qword ptr [rbp - {return_pointer_offset}]",
-                *_copy_struct_value(analysis.size_of(return_type)),
+                *_copy_aggregate_value(analysis.size_of(return_type)),
                 "mov rax, rcx",
             ]
         )
@@ -675,11 +847,11 @@ def _generate_control_flow_block(
                     statement.initializer, block_offsets, analysis, label_ids
                 )
             )
-            if isinstance(declared_type, StructType):
+            if _is_aggregate_type(declared_type):
                 instructions.extend(
                     [
                         _local_address(offset, register="rcx"),
-                        *_copy_struct_value(analysis.size_of(declared_type)),
+                        *_copy_aggregate_value(analysis.size_of(declared_type)),
                     ]
                 )
             else:
@@ -856,6 +1028,20 @@ def _generate_expression(
     if isinstance(expression, BooleanLiteral):
         return [f"mov rax, {int(expression.value)}"]
 
+    if isinstance(expression, ArrayLiteralExpression):
+        try:
+            offset = local_offsets[id(expression)]
+        except KeyError as error:
+            raise TypeError("missing stack storage for array literal") from error
+        return _generate_array_literal_into_local(
+            expression,
+            offset,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+
     if isinstance(expression, StructLiteralExpression):
         try:
             offset = local_offsets[id(expression)]
@@ -875,12 +1061,32 @@ def _generate_expression(
         except KeyError as error:
             raise TypeError(f"unknown variable: {expression.name}") from error
         expression_type = analysis.type_of(expression)
-        if isinstance(expression_type, StructType):
+        if _is_aggregate_type(expression_type):
             return [_local_address(offset)]
         return [
             f"mov rax, qword ptr [rbp - {offset}]",
             *_integer_normalization(expression_type),
         ]
+
+    if isinstance(expression, IndexExpression):
+        element_type = analysis.type_of(expression)
+        instructions = _generate_index_address(
+            expression,
+            _generate_expression(
+                expression.base,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+        if _is_aggregate_type(element_type):
+            return instructions
+        return [*instructions, *_load_from_address(element_type)]
 
     if isinstance(expression, FieldAccessExpression):
         field_type = analysis.type_of(expression)
@@ -899,19 +1105,19 @@ def _generate_expression(
             raise TypeError(f"unknown struct field: {expression.field}")
         if field.offset:
             instructions.append(f"add rax, {field.offset}")
-        if isinstance(field_type, StructType):
+        if _is_aggregate_type(field_type):
             return instructions
         return [*instructions, *_load_from_address(field_type)]
 
     if isinstance(expression, CallExpression):
         instructions = []
         result_type = analysis.type_of(expression)
-        has_hidden_return = isinstance(result_type, StructType)
+        has_hidden_return = _is_aggregate_type(result_type)
         if has_hidden_return:
             try:
                 result_offset = local_offsets[id(expression)]
             except KeyError as error:
-                raise TypeError("missing stack storage for struct call") from error
+                raise TypeError("missing stack storage for aggregate call") from error
             instructions.extend([_local_address(result_offset), "push rax"])
         for index, argument in enumerate(expression.arguments):
             instructions.extend(
@@ -1004,7 +1210,7 @@ def _generate_expression(
             stack_depth,
         )
         result_type = analysis.type_of(expression)
-        if isinstance(result_type, StructType):
+        if _is_aggregate_type(result_type):
             return instructions
         return [*instructions, *_load_from_address(result_type)]
     if (

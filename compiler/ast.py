@@ -70,7 +70,16 @@ class PointerTypeSyntax:
     location: SourceLocation | None = field(default=None, compare=False)
 
 
-TypeSyntax: TypeAlias = NamedTypeSyntax | PointerTypeSyntax
+@dataclass(frozen=True, slots=True)
+class ArrayTypeSyntax:
+    """A fixed-size array type as written in source code."""
+
+    length: int
+    element_type: TypeSyntax
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
+TypeSyntax: TypeAlias = NamedTypeSyntax | PointerTypeSyntax | ArrayTypeSyntax
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +143,20 @@ class FieldAccessExpression:
 
 
 @dataclass(frozen=True, slots=True)
+class ArrayLiteralExpression:
+    elements: tuple[Expression, ...]
+    repeat_count: int | None
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
+class IndexExpression:
+    base: Expression
+    index: Expression
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class BinaryExpression:
     left: Expression
     operator: BinaryOperator
@@ -163,6 +186,8 @@ Expression: TypeAlias = (
     | CallExpression
     | StructLiteralExpression
     | FieldAccessExpression
+    | ArrayLiteralExpression
+    | IndexExpression
     | BinaryExpression
     | UnaryExpression
     | ConversionExpression

@@ -53,8 +53,10 @@ edge cases listed there as open remain to be decided at the relevant milestone.
   resolved types for integers, Boolean values, and nested pointers. (complete)
 - Nominal structs: mandatory named initialization, natural layout, nested
   field places, complete value copies, and by-value calls. (complete)
-- Fixed-size arrays: value semantics, predictable layout, literals, and indexing.
-- Address operations: pointer-sized integers, explicit pointer offsets, and
+- Fixed-size arrays: recursive `[N]T` types, complete and repetition literals,
+  `usize` indexing, value semantics, predictable layout, and bounds traps.
+  (complete)
+- Address operations: signed `isize`, explicit pointer offsets, and
   explicit integer-pointer conversions.
 - Machine-facing access: separate volatile and atomic operations.
 - External boundaries: explicit calling conventions, foreign layouts, external

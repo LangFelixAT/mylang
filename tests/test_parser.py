@@ -1,5 +1,6 @@
 import pytest
 
+from compiler import ast
 from compiler.ast import (
     AssignmentStatement,
     BinaryExpression,
@@ -1254,6 +1255,73 @@ i64 main() { Pair pair = Pair { value: 42 }; return pair.; }
     ],
 )
 def test_reports_malformed_struct_syntax(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)
+
+
+def test_parses_array_types_literals_and_indexing() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    [4]i64 values = [10, 20, 30, 40];
+    usize index = 2;
+    return values[index];
+}
+"""
+        )
+    )
+
+    declaration = program.functions[0].body.statements[0]
+    assert isinstance(declaration, VariableDeclaration)
+    assert declaration.type_syntax == ast.ArrayTypeSyntax(
+        length=4,
+        element_type=NamedTypeSyntax(name="i64"),
+    )
+    assert declaration.initializer == ast.ArrayLiteralExpression(
+        elements=(
+            IntegerLiteral(value=10),
+            IntegerLiteral(value=20),
+            IntegerLiteral(value=30),
+            IntegerLiteral(value=40),
+        ),
+        repeat_count=None,
+    )
+    return_statement = program.functions[0].body.statements[2]
+    assert isinstance(return_statement, ReturnStatement)
+    assert return_statement.expression == ast.IndexExpression(
+        base=NameExpression(name="values", location=SourceLocation(4, 12)),
+        index=NameExpression(name="index", location=SourceLocation(4, 19)),
+        location=SourceLocation(4, 18),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("i64 main() { [", "expected integer, found end of file"),
+        ("i64 main() { [4", "expected ']', found end of file"),
+        ("i64 main() { [4]", "expected ';', found end of file"),
+        (
+            "i64 main() { [2]i64 values = [1; }",
+            "expected integer, found '}'",
+        ),
+        (
+            "i64 main() { [2]i64 values = [1; 2, 3]; return 42; }",
+            "expected ']', found ','",
+        ),
+        (
+            "i64 main() { [1]i64 values = [42]; return values[",
+            "expected expression, found end of file",
+        ),
+        (
+            "i64 main() { [1]i64 values = [42]; return values[0",
+            "expected ']', found end of file",
+        ),
+    ],
+)
+def test_reports_malformed_array_syntax(source: str, message: str) -> None:
     with pytest.raises(ParserError) as error:
         parse(tokenize(source))
 

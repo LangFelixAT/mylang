@@ -8,6 +8,8 @@ from compiler.types import (
     BUILTIN_TYPES,
     I64,
     U64,
+    USIZE,
+    ArrayType,
     BoolType,
     IntegerType,
     PointerType,
@@ -20,6 +22,7 @@ from compiler.types import (
 )
 
 from compiler.ast import (
+    ArrayLiteralExpression,
     AssignmentStatement,
     BinaryExpression,
     BinaryOperator,
@@ -36,6 +39,7 @@ from compiler.ast import (
     FieldAccessExpression,
     Function,
     IfStatement,
+    IndexExpression,
     IntegerLiteral,
     NameExpression,
     Program,
@@ -43,6 +47,7 @@ from compiler.ast import (
     SourceLocation,
     NamedTypeSyntax,
     PointerTypeSyntax,
+    ArrayTypeSyntax,
     StructDefinition,
     StructFieldDeclaration,
     StructLiteralExpression,
@@ -98,6 +103,8 @@ class Analysis:
             return 1
         if isinstance(type_, PointerType):
             return 8
+        if isinstance(type_, ArrayType):
+            return type_.length * self.size_of(type_.element_type)
         if isinstance(type_, StructType):
             return self.layout_of(type_).size
         raise TypeError(f"unsupported type: {type(type_).__name__}")
@@ -111,6 +118,8 @@ class Analysis:
             return 1
         if isinstance(type_, PointerType):
             return 8
+        if isinstance(type_, ArrayType):
+            return self.alignment_of(type_.element_type)
         if isinstance(type_, StructType):
             return self.layout_of(type_).alignment
         raise TypeError(f"unsupported type: {type(type_).__name__}")
@@ -148,8 +157,11 @@ def _resolve_program_type(
         return resolve_type_syntax(type_syntax, struct_types)
     except TypeError:
         named_syntax = type_syntax
-        while isinstance(named_syntax, PointerTypeSyntax):
-            named_syntax = named_syntax.pointee
+        while isinstance(named_syntax, PointerTypeSyntax | ArrayTypeSyntax):
+            if isinstance(named_syntax, PointerTypeSyntax):
+                named_syntax = named_syntax.pointee
+            else:
+                named_syntax = named_syntax.element_type
         if not isinstance(named_syntax, NamedTypeSyntax):
             raise
         location = named_syntax.location or fallback_location
@@ -214,6 +226,9 @@ def _build_struct_types(
             return 1, 1
         if isinstance(type_, PointerType):
             return 8, 8
+        if isinstance(type_, ArrayType):
+            element_size, element_alignment = size_and_alignment(type_.element_type)
+            return type_.length * element_size, element_alignment
         if isinstance(type_, StructType):
             layout = build_layout(type_.name)
             return layout.size, layout.alignment
@@ -451,7 +466,11 @@ def _analyze_variable_declaration(
         raise SemanticError(
             f"{location.line}:{location.column}: duplicate variable {statement.name!r}"
         )
-    declared_type = analysis.resolve(statement.type_syntax)
+    declared_type = _resolve_program_type(
+        statement.type_syntax,
+        analysis._struct_types,
+        statement.location,
+    )
     initializer_type = _analyze_expression(
         statement.initializer,
         scopes,
@@ -524,6 +543,58 @@ def _analyze_loop_control(
         )
 
 
+def _analyze_index_expression(
+    expression: IndexExpression,
+    scopes: list[dict[str, Type]],
+    analysis: Analysis,
+    error_location: SourceLocation,
+    *,
+    base_must_be_place: bool,
+) -> Type:
+    analyze_base = _analyze_place if base_must_be_place else _analyze_expression
+    base_type = analyze_base(
+        expression.base,
+        scopes,
+        analysis,
+        error_location,
+    )
+    if isinstance(base_type, _ContextualInteger):
+        base_type = _resolve_contextual_integer(base_type, I64, analysis)
+    if not isinstance(base_type, ArrayType):
+        location = expression.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"indexing requires an array, found {format_type(base_type)!r}"
+        )
+    index_type = _analyze_expression(
+        expression.index,
+        scopes,
+        analysis,
+        expression.location,
+        expected_type=USIZE,
+    )
+    if isinstance(index_type, _ContextualInteger):
+        index_type = _resolve_contextual_integer(index_type, USIZE, analysis)
+    if index_type != USIZE:
+        location = expression.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"array index must have type 'usize', "
+            f"found {format_type(index_type)!r}"
+        )
+    if (
+        isinstance(expression.index, IntegerLiteral)
+        and expression.index.value >= base_type.length
+    ):
+        location = expression.index.location or expression.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: "
+            f"array index {expression.index.value} is outside "
+            f"array type {format_type(base_type)!r}"
+        )
+    return _record_expression_type(analysis, expression, base_type.element_type)
+
+
 def _analyze_place(
     expression: Expression,
     scopes: list[dict[str, Type]],
@@ -539,6 +610,14 @@ def _analyze_place(
                 f"unknown variable {expression.name!r}"
             )
         return _record_expression_type(analysis, expression, variable_type)
+    if isinstance(expression, IndexExpression):
+        return _analyze_index_expression(
+            expression,
+            scopes,
+            analysis,
+            error_location,
+            base_must_be_place=True,
+        )
     if isinstance(expression, FieldAccessExpression):
         base_type = _analyze_place(
             expression.base,
@@ -781,6 +860,56 @@ def _analyze_expression(
             )
         return _record_expression_type(analysis, expression, variable_type)
 
+    if isinstance(expression, ArrayLiteralExpression):
+        location = expression.location or error_location
+        if not isinstance(expected_type, ArrayType):
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                "array literal requires an expected array type"
+            )
+        if expression.repeat_count is None:
+            if len(expression.elements) != expected_type.length:
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"array type {format_type(expected_type)!r} requires "
+                    f"{expected_type.length} elements, "
+                    f"found {len(expression.elements)}"
+                )
+        else:
+            if expression.repeat_count != expected_type.length:
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"array repetition count {expression.repeat_count} "
+                    f"does not match expected length {expected_type.length}"
+                )
+            if len(expression.elements) != 1:
+                raise TypeError("array repetition must have one parsed element")
+        for element in expression.elements:
+            element_type = _analyze_expression(
+                element,
+                scopes,
+                analysis,
+                location,
+                expected_type=expected_type.element_type,
+            )
+            if element_type != expected_type.element_type:
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"array element requires "
+                    f"{format_type(expected_type.element_type)!r}, "
+                    f"found {format_type(element_type)!r}"
+                )
+        return _record_expression_type(analysis, expression, expected_type)
+
+    if isinstance(expression, IndexExpression):
+        return _analyze_index_expression(
+            expression,
+            scopes,
+            analysis,
+            error_location,
+            base_must_be_place=False,
+        )
+
     if isinstance(expression, StructLiteralExpression):
         struct_type = _resolve_program_type(
             expression.type_syntax,
@@ -920,7 +1049,11 @@ def _analyze_expression(
                 I64,
                 analysis,
             )
-        target_type = analysis.resolve(expression.target_type_syntax)
+        target_type = _resolve_program_type(
+            expression.target_type_syntax,
+            analysis._struct_types,
+            operator_location,
+        )
         if expression.operator is ConversionOperator.BITCAST:
             if (
                 not isinstance(source_type, IntegerType)
@@ -978,6 +1111,8 @@ def _analyze_expression(
                 if isinstance(candidate, NameExpression):
                     return True
                 if isinstance(candidate, FieldAccessExpression):
+                    return is_place_expression(candidate.base)
+                if isinstance(candidate, IndexExpression):
                     return is_place_expression(candidate.base)
                 return (
                     isinstance(candidate, UnaryExpression)
@@ -1222,12 +1357,18 @@ def _analyze_expression(
             BinaryOperator.NOT_EQUAL: "!=",
         }
         if expression.operator in equality_operators:
-            if isinstance(left_type, StructType) and right_type == left_type:
+            if (
+                isinstance(left_type, StructType | ArrayType)
+                and right_type == left_type
+            ):
                 operator = equality_operators[expression.operator]
+                aggregate_kind = (
+                    "struct" if isinstance(left_type, StructType) else "array"
+                )
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
                     f"operator {operator!r} is not defined for "
-                    f"struct type {format_type(left_type)!r}"
+                    f"{aggregate_kind} type {format_type(left_type)!r}"
                 )
             if left_type != right_type:
                 operator = equality_operators[expression.operator]
