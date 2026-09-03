@@ -11,7 +11,7 @@ insignificant. `//` begins a comment that continues through the end of the line.
 
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
-`i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `usize`, `bool`, `true`, `false`, `if`,
+`i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
 `else`, `while`, `break`, `continue`, `return`, `struct`, `bitcast`,
 `widen`, and `truncate`.
 
@@ -36,7 +36,7 @@ function             = type, IDENTIFIER, "(",
 type                 = "*", type | array_type | scalar_type | IDENTIFIER;
 array_type           = "[", INTEGER, "]", type;
 scalar_type          = "i8" | "u8" | "i16" | "u16"
-                     | "i32" | "u32" | "i64" | "u64" | "usize" | "bool";
+                     | "i32" | "u32" | "i64" | "u64" | "bool";
 parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
 
@@ -113,10 +113,10 @@ resolved type is an error. Unary `-` is part of a negative literal's expression,
 so a signed minimum such as `-128` is valid in `i8` context even though the
 positive magnitude `128` alone is not.
 
-`usize` is a distinct unsigned pointer-sized integer type used for object sizes
-and array indices. It is 64 bits on the x86-64 target but is not an alias for
-`u64`; mixing the two requires an explicit conversion. Integer literals receive
-`usize` from context in the same way as the fixed-width integer types.
+The current language has no target-sized integer aliases. On its sole x86-64
+target, object sizes, lengths, alignments, array indices, and numerical addresses
+use `u64`; signed address offsets use `i64`. A future target with another pointer
+width may motivate additional types, but does not change these fixed-width types.
 
 Binary `+`, `-`, `*`, `/`, and `%` require operands of the same integer type and
 produce that type. Unary `-` requires an integer, preserves its type, and wraps
@@ -253,10 +253,10 @@ copy the complete array value, so later mutation of the destination does not
 affect the source. Arrays never decay implicitly to pointers. An element address
 must be requested explicitly, for example `&values[0]`.
 
-Indexing uses postfix brackets and requires a `usize` index:
+Indexing uses postfix brackets and requires a `u64` index:
 
 ```text
-usize index = 2;
+u64 index = 2;
 i64 value = values[index];
 values[index] = 42;
 *i64 pointer = &values[index];
@@ -299,8 +299,8 @@ Taking the address of a parameter addresses the callee's private parameter copy,
 not the caller's original argument.
 
 The language-visible sizes of `i8`, `u8`, and `bool` are one byte; `i16` and
-`u16` are two bytes; `i32` and `u32` are four bytes; and `i64`, `u64`, `usize`,
-and pointers are eight bytes. Their natural alignments equal those sizes on
+`u16` are two bytes; `i32` and `u32` are four bytes; and `i64`, `u64`, and
+pointers are eight bytes. Their natural alignments equal those sizes on
 x86-64.
 A typed pointer load or store accesses exactly the pointee width. Signed integer
 loads sign-extend into the internal word-sized value form; unsigned and Boolean

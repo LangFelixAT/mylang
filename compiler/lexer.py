@@ -21,7 +21,6 @@ _KEYWORDS = {
     "u32": TokenKind.U32,
     "i64": TokenKind.I64,
     "u64": TokenKind.U64,
-    "usize": TokenKind.USIZE,
     "bool": TokenKind.BOOL,
     "true": TokenKind.TRUE,
     "false": TokenKind.FALSE,

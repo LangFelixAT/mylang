@@ -24,7 +24,7 @@ typed dereference loads and stores, nested pointers, and pointer equality.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
-literals, bounds-checked `usize` indexing, nested element places, zero-length
+literals, bounds-checked `u64` indexing, nested element places, zero-length
 arrays, and the same complete by-value behavior before programs are translated
 into textual x86-64 assembly:
 

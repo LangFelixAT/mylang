@@ -54,7 +54,6 @@ _TOKEN_NAMES = {
     TokenKind.U32: "'u32'",
     TokenKind.I64: "'i64'",
     TokenKind.U64: "'u64'",
-    TokenKind.USIZE: "'usize'",
     TokenKind.BOOL: "'bool'",
     TokenKind.TRUE: "'true'",
     TokenKind.FALSE: "'false'",
@@ -113,7 +112,6 @@ _TYPE_KINDS = frozenset(
         TokenKind.U32,
         TokenKind.I64,
         TokenKind.U64,
-        TokenKind.USIZE,
         TokenKind.BOOL,
     }
 )

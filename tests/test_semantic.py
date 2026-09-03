@@ -3,7 +3,7 @@ import pytest
 from compiler.lexer import tokenize
 from compiler.parser import parse
 from compiler.semantic import SemanticError, analyze
-from compiler.types import BOOL, I64, U8, USIZE, ArrayType, PointerType, StructType
+from compiler.types import BOOL, I64, U8, U64, ArrayType, PointerType, StructType
 
 
 def test_analysis_resolves_struct_fields_and_natural_layout() -> None:
@@ -1980,7 +1980,8 @@ def test_analyzes_array_layout_initialization_and_index_places() -> None:
         tokenize(
             """i64 main() {
     [4]i64 values = [10, 20, 30, 40];
-    usize index = 2;
+    u32 small_index = 2;
+    u64 index = widen<u64>(small_index);
     values[index] = 42;
     return values[index];
 }
@@ -1992,15 +1993,15 @@ def test_analyzes_array_layout_initialization_and_index_places() -> None:
     array_type = ArrayType(length=4, element_type=I64)
     statements = program.functions[0].body.statements
     declaration = statements[0]
-    index_declaration = statements[1]
-    assignment = statements[2]
-    return_statement = statements[3]
+    index_declaration = statements[2]
+    assignment = statements[3]
+    return_statement = statements[4]
 
     assert analysis.resolve(declaration.type_syntax) == array_type
     assert analysis.size_of(array_type) == 32
     assert analysis.alignment_of(array_type) == 8
     assert analysis.type_of(declaration.initializer) == array_type
-    assert analysis.type_of(index_declaration.initializer) == USIZE
+    assert analysis.type_of(index_declaration.initializer) == U64
     assert analysis.type_of(assignment.target) == I64
     assert analysis.type_of(return_statement.expression) == I64
 
@@ -2030,7 +2031,15 @@ def test_analyzes_array_layout_initialization_and_index_places() -> None:
         ),
         (
             "[2]i64 values = [1, 2]; i64 index = 0; return values[index];",
-            "array index must have type 'usize', found 'i64'",
+            "array index must have type 'u64', found 'i64'",
+        ),
+        (
+            "[2]i64 values = [1, 2]; u32 index = 0; return values[index];",
+            "array index must have type 'u64', found 'u32'",
+        ),
+        (
+            "[2]i64 values = [1, 2]; usize index = 0; return values[index];",
+            "unknown type 'usize'",
         ),
         (
             "[2]i64 values = [1, 2]; return values[2];",

@@ -6,7 +6,7 @@ foreign-function interface.
 
 ## Values and return results
 
-Every integer type (including `usize`), `bool`, and raw pointer occupies one
+Every integer type, `bool`, and raw pointer occupies one
 eight-byte machine word
 in the current internal convention and stack-frame implementation. Pointer
 values are passed and returned like other 64-bit scalar values. Unsigned values

@@ -54,9 +54,9 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Nominal structs: mandatory named initialization, natural layout, nested
   field places, complete value copies, and by-value calls. (complete)
 - Fixed-size arrays: recursive `[N]T` types, complete and repetition literals,
-  `usize` indexing, value semantics, predictable layout, and bounds traps.
+  `u64` indexing, value semantics, predictable layout, and bounds traps.
   (complete)
-- Address operations: signed `isize`, explicit pointer offsets, and
+- Address operations: signed `i64` offsets, explicit pointer offsets, and
   explicit integer-pointer conversions.
 - Machine-facing access: separate volatile and atomic operations.
 - External boundaries: explicit calling conventions, foreign layouts, external

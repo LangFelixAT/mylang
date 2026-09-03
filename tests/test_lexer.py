@@ -76,14 +76,14 @@ def test_tokenizes_variable_initializer_operator() -> None:
     ]
 
 
-def test_tokenizes_array_punctuation_and_usize() -> None:
-    tokens = tokenize("[4]usize values = [0; 4];")
+def test_tokenizes_array_punctuation() -> None:
+    tokens = tokenize("[4]u64 values = [0; 4];")
 
     assert [token.kind for token in tokens] == [
         TokenKind.LEFT_BRACKET,
         TokenKind.INTEGER,
         TokenKind.RIGHT_BRACKET,
-        TokenKind.USIZE,
+        TokenKind.U64,
         TokenKind.IDENTIFIER,
         TokenKind.EQUAL,
         TokenKind.LEFT_BRACKET,
@@ -92,6 +92,15 @@ def test_tokenizes_array_punctuation_and_usize() -> None:
         TokenKind.INTEGER,
         TokenKind.RIGHT_BRACKET,
         TokenKind.SEMICOLON,
+        TokenKind.EOF,
+    ]
+
+
+def test_usize_is_not_a_reserved_primitive_type() -> None:
+    tokens = tokenize("usize")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.IDENTIFIER,
         TokenKind.EOF,
     ]
 

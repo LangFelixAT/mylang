@@ -47,11 +47,13 @@ Exact syntax remains open where noted below.
 ### Machine integers have exact widths
 
 Integer types state both width and signedness. `i8`, `u8`, `i16`, `u16`, `i32`,
-`u32`, `i64`, and `u64` are implemented. The
-pointer-sized unsigned `usize` type is implemented for array indices and object
-sizes; it is 64 bits on x86-64 but remains distinct from `u64`. The signed
-`isize` counterpart remains future work. Plain platform-dependent integer types
-such as C's `int` will not be added.
+`u32`, `i64`, and `u64` are implemented. Because the sole target is currently
+x86-64, sizes, lengths, indices, alignments, and numerical addresses use `u64`,
+while signed address offsets use `i64`. MyLang does not add distinct `usize` or
+`isize` primitives that would have the same representations. If architectures
+with another pointer width are added later, target-sized types can be designed
+when they solve a concrete portability need. Plain platform-dependent integer
+types such as C's `int` will not be added.
 
 Integer literals will be compile-time values whose concrete type is supplied by
 their context when possible. This allows `u64 flags = 42;` without treating an
@@ -114,8 +116,8 @@ contiguous element layout and complete value copies. Explicit literals name
 every element; repetition literals evaluate one value once and copy it to all
 elements. Zero-length arrays are valid and retain their element alignment.
 
-Array indices have the distinct `usize` type. A constant out-of-bounds index is
-a compile-time error. A dynamic out-of-bounds index traps; the x86-64 backend
+Array indices have type `u64`. A constant out-of-bounds index is a compile-time
+error. A dynamic out-of-bounds index traps; the x86-64 backend
 uses `ud2`. Indexed elements are places when their array base is a place, so raw
 unchecked access remains available explicitly by taking an element address and
 using pointers. Whole-array equality is not synthesized.

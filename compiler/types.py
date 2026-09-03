@@ -93,7 +93,6 @@ I32 = IntegerType(width=32, signed=True, spelling="i32")
 U32 = IntegerType(width=32, signed=False, spelling="u32")
 I64 = IntegerType(width=64, signed=True, spelling="i64")
 U64 = IntegerType(width=64, signed=False, spelling="u64")
-USIZE = IntegerType(width=64, signed=False, spelling="usize")
 BOOL = BoolType()
 
 BUILTIN_TYPES: dict[str, Type] = {
@@ -106,7 +105,6 @@ BUILTIN_TYPES: dict[str, Type] = {
     "i64": I64,
     "u64": U64,
     "bool": BOOL,
-    "usize": USIZE,
 }
 
 

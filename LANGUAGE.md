@@ -876,7 +876,7 @@ nested structures, literals containing existing struct values, independent
 copies, pointers, chained fields, arguments, and returns before returning 42 as
 native code.
 
-## Version 22: fixed-size arrays and `usize`
+## Version 22: fixed-size arrays and `usize` (partly superseded)
 
 Version 22 adds recursive fixed-array types whose length remains part of the
 type rather than decorating a declaration name:
@@ -924,3 +924,22 @@ repetition literals, zero-length and nested arrays, arrays inside structs,
 arrays of structs, indexed places, pointers to elements, independent copies,
 dynamic indices, by-value parameters and returns, and stack-passed aggregate
 arguments before returning 42 as native code.
+
+## Version 23: fixed-width sizes and indices
+
+Version 23 removes the distinct `usize` primitive introduced with arrays. The
+language currently targets only x86-64, where `usize` had exactly the same
+width and machine representation as `u64`. Keeping it distinct introduced
+conversion rules and another primitive without providing additional range or
+code-generation capability for the target we actually support.
+
+Array indices now use `u64`. Future object sizes, lengths, alignments, and
+numerical addresses will also use `u64`, while signed pointer offsets will use
+`i64`. This keeps the core integer model entirely fixed-width and makes the
+x86-64 assumption explicit. If a target with another pointer width is added,
+target-sized integer types can be designed then from concrete requirements
+rather than complicating the initial language in advance.
+
+The change does not alter array layout, bounds checking, value semantics, or
+generated x86-64 instructions. Contextual index literals resolve to `u64`, and
+narrower unsigned indices must be widened explicitly before indexing.

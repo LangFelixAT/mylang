@@ -4,13 +4,13 @@ This checklist maps the initial fixed-array contract to permanent tests. The
 file-backed native acceptance program is `examples/arrays.my` and must compile,
 link, execute, and return `42`.
 
-- [x] The lexer recognizes `[`, `]`, and the `usize` keyword:
-  `test_tokenizes_array_punctuation_and_usize`.
+- [x] The lexer recognizes `[` and `]`, while `usize` is not reserved as a
+  primitive type: `test_tokenizes_array_punctuation` and
+  `test_usize_is_not_a_reserved_primitive_type`.
 - [x] Recursive `[N]T` types, explicit literals, and postfix indexing parse into
   structured syntax nodes: `test_parses_array_types_literals_and_indexing`.
-- [x] Resolved array types retain their element type and length, while `usize`
-  remains distinct from representation-compatible `u64`:
-  `test_formats_arrays_and_keeps_usize_distinct_from_u64`.
+- [x] Resolved array types retain their element type and length recursively:
+  `test_formats_recursive_array_types`.
 - [x] Arrays use contiguous element layout, element alignment, and lengths that
   participate in type identity: `test_analyzes_array_layout_initialization_and_index_places`.
 - [x] Zero-length arrays are valid, have zero size, retain element alignment, and
@@ -19,9 +19,10 @@ link, execute, and return `42`.
   literals require the declared length: `test_rejects_invalid_array_operations`.
 - [x] `[value; N]` evaluates `value` once and then copies it into all elements:
   `test_generated_arrays_copy_across_repetition_calls_and_returns`.
-- [x] Indices have type `usize`; constant out-of-bounds indices are rejected and
-  dynamic out-of-bounds indices reach an explicit trap path:
-  semantic diagnostics and `test_generated_array_index_assignment_returns_expected_result`.
+- [x] Indices have type `u64`; narrower unsigned values require explicit
+  widening, constant out-of-bounds indices are rejected, and dynamic
+  out-of-bounds indices reach an explicit trap path: semantic diagnostics and
+  `test_generated_array_index_assignment_returns_expected_result`.
 - [x] Indexing is a place when its base is a place, supporting reads, writes,
   address-of, nested indexing, and chained struct fields: the semantic tracer
   and `examples/arrays.my`.

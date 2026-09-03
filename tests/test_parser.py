@@ -1266,7 +1266,7 @@ def test_parses_array_types_literals_and_indexing() -> None:
         tokenize(
             """i64 main() {
     [4]i64 values = [10, 20, 30, 40];
-    usize index = 2;
+    u64 index = 2;
     return values[index];
 }
 """

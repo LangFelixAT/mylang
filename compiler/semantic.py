@@ -8,7 +8,6 @@ from compiler.types import (
     BUILTIN_TYPES,
     I64,
     U64,
-    USIZE,
     ArrayType,
     BoolType,
     IntegerType,
@@ -571,15 +570,15 @@ def _analyze_index_expression(
         scopes,
         analysis,
         expression.location,
-        expected_type=USIZE,
+        expected_type=U64,
     )
     if isinstance(index_type, _ContextualInteger):
-        index_type = _resolve_contextual_integer(index_type, USIZE, analysis)
-    if index_type != USIZE:
+        index_type = _resolve_contextual_integer(index_type, U64, analysis)
+    if index_type != U64:
         location = expression.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            f"array index must have type 'usize', "
+            f"array index must have type 'u64', "
             f"found {format_type(index_type)!r}"
         )
     if (

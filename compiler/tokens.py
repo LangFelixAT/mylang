@@ -19,7 +19,6 @@ class TokenKind(Enum):
     U32 = auto()
     I64 = auto()
     U64 = auto()
-    USIZE = auto()
     BOOL = auto()
     TRUE = auto()
     FALSE = auto()

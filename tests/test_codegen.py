@@ -1978,7 +1978,7 @@ def test_generated_array_index_assignment_returns_expected_result(
         tokenize(
             """i64 main() {
     [4]i64 values = [10, 20, 30, 40];
-    usize index = 1 + 1;
+    u64 index = 1 + 1;
     values[index] = 42;
     return values[index];
 }
