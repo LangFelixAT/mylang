@@ -402,6 +402,15 @@ class Function:
 
 
 @dataclass(frozen=True, slots=True)
+class ExternalFunctionDeclaration:
+    abi: str
+    name: str
+    return_type_syntax: TypeSyntax
+    parameters: tuple[Parameter, ...]
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class Program:
-    functions: tuple[Function, ...]
+    functions: tuple[Function | ExternalFunctionDeclaration, ...]
     structs: tuple[StructDefinition, ...] = ()

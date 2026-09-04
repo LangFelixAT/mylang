@@ -1085,3 +1085,33 @@ atomicity and ordering, `xchg` for exchange and sequentially consistent stores,
 fetch-add/subtract. The file-backed `examples/atomic_access.my` program
 exercises every operation family and memory order before returning 42 as
 native code.
+
+## Version 28: external MyLang-ABI functions
+
+Version 28 creates the first separately compiled boundary:
+
+```text
+extern "mylang" i64 external_add(i64 left, i64 right);
+
+i64 main() {
+    return external_add(20, 22);
+}
+```
+
+An external declaration has a normal typed function signature but no body.
+`"mylang"` explicitly selects the compiler's documented internal calling
+convention. Calls receive ordinary argument-count and type checking, while code
+generation emits an unresolved `.extern` symbol and no duplicate function
+body. The linker must receive a separately assembled or compiled definition
+whose unmangled symbol name and implementation obey that convention.
+
+Quoted ABI names are deliberately restricted syntax rather than general string
+values. Only `"mylang"` is accepted in this first slice; `"win64"`, C ABI
+support, symbol exports, and foreign data layout remain later milestones. An
+external declaration also cannot stand in for the required MyLang-defined
+`i64 main()` entry point.
+
+`examples/external_function.my` calls `external_add` from
+`examples/external_function.s`. The native acceptance test separately
+assembles both files, links them into one executable, and observes exit status
+42.

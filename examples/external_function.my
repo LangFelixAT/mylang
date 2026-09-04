@@ -1,0 +1,5 @@
+extern "mylang" i64 external_add(i64 left, i64 right);
+
+i64 main() {
+    return external_add(20, 22);
+}

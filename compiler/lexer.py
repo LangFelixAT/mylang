@@ -12,6 +12,7 @@ _HEXADECIMAL_DIGITS = frozenset("0123456789abcdefABCDEF")
 
 _KEYWORDS = {
     "struct": TokenKind.STRUCT,
+    "extern": TokenKind.EXTERN,
     "return": TokenKind.RETURN,
     "i8": TokenKind.I8,
     "u8": TokenKind.U8,
@@ -185,6 +186,33 @@ def tokenize(source: str) -> list[Token]:
         start_index = index
         start_line = line
         start_column = column
+
+        if character == '"':
+            advance()
+            while index < len(source) and source[index] != '"':
+                if source[index] == "\n":
+                    raise LexerError(
+                        f"{start_line}:{start_column}: unterminated string literal"
+                    )
+                if source[index] == "\\":
+                    raise LexerError(
+                        f"{line}:{column}: string escape sequences are not supported"
+                    )
+                advance()
+            if index == len(source):
+                raise LexerError(
+                    f"{start_line}:{start_column}: unterminated string literal"
+                )
+            advance()
+            tokens.append(
+                Token(
+                    TokenKind.STRING,
+                    source[start_index:index],
+                    start_line,
+                    start_column,
+                )
+            )
+            continue
 
         if source[index : index + 2].lower() == "0x":
             advance()

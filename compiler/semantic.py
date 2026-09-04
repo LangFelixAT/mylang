@@ -41,6 +41,7 @@ from compiler.ast import (
     ConversionOperator,
     Expression,
     ExpressionStatement,
+    ExternalFunctionDeclaration,
     FieldAccessExpression,
     FenceStatement,
     Function,
@@ -76,7 +77,7 @@ class SemanticError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class _FunctionSignature:
-    declaration: Function
+    declaration: Function | ExternalFunctionDeclaration
     return_type: Type
     parameter_types: tuple[Type, ...]
 
@@ -298,6 +299,23 @@ def analyze(program: Program) -> Analysis:
                 f"{location.line}:{location.column}: "
                 f"duplicate function {function.name!r}"
             )
+        if isinstance(function, ExternalFunctionDeclaration):
+            if function.abi != "mylang":
+                location = function.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"unsupported external ABI {function.abi!r}; "
+                    "only 'mylang' is currently supported"
+                )
+            parameter_names: set[str] = set()
+            for parameter in function.parameters:
+                if parameter.name in parameter_names:
+                    location = parameter.location
+                    raise SemanticError(
+                        f"{location.line}:{location.column}: "
+                        f"duplicate parameter {parameter.name!r}"
+                    )
+                parameter_names.add(parameter.name)
         signature = _FunctionSignature(
             declaration=function,
             return_type=_resolve_program_type(
@@ -314,20 +332,30 @@ def analyze(program: Program) -> Analysis:
                 for parameter in function.parameters
             ),
         )
-        if function.name == "main" and function.parameters:
+        if (
+            isinstance(function, Function)
+            and function.name == "main"
+            and function.parameters
+        ):
             location = function.location
             raise SemanticError(
                 f"{location.line}:{location.column}: "
                 "main function cannot have parameters"
             )
-        if function.name == "main" and signature.return_type != I64:
+        if (
+            isinstance(function, Function)
+            and function.name == "main"
+            and signature.return_type != I64
+        ):
             location = function.location
             raise SemanticError(
                 f"{location.line}:{location.column}: main function must return 'i64'"
             )
         functions[function.name] = signature
 
-    if "main" not in functions:
+    if "main" not in functions or isinstance(
+        functions["main"].declaration, ExternalFunctionDeclaration
+    ):
         raise SemanticError("program must define a 'main' function")
 
     analysis = Analysis(
@@ -337,7 +365,8 @@ def analyze(program: Program) -> Analysis:
         _struct_layouts=struct_layouts,
     )
     for signature in functions.values():
-        _analyze_function(signature, analysis)
+        if isinstance(signature.declaration, Function):
+            _analyze_function(signature, analysis)
     return analysis
 
 
@@ -346,6 +375,8 @@ def _analyze_function(
     analysis: Analysis,
 ) -> None:
     function = signature.declaration
+    if not isinstance(function, Function):
+        raise TypeError("cannot analyze a bodyless external function")
     scopes: list[dict[str, Type]] = [{}]
     for parameter, parameter_type in zip(
         function.parameters,

@@ -117,6 +117,20 @@ aggregates, and the six argument registers listed above. Generated callers must
 treat those registers as volatile. No broader register-preservation or foreign-
 ABI contract is stable yet.
 
+## External MyLang symbols
+
+`extern "mylang" T name(parameters);` imports a linker symbol without generating
+a function body. The assembly output emits `.extern name`, preserves the exact
+source identifier without mangling, and lowers the call exactly like a call to
+a MyLang-defined function. Scalar and aggregate argument/return rules, register
+assignments, stack alignment, and the hidden aggregate-return pointer therefore
+remain those documented above.
+
+The separately assembled provider must export that exact symbol and obey this
+internal convention. The compiler does not verify an external implementation
+or supply an adapter. MyLang definitions other than `main` are not yet exported
+for calls originating in separate files.
+
 ## Hosted and freestanding boundaries
 
 Hosted builds currently emit Intel-syntax assembly and use Clang/LLD to produce a
@@ -125,9 +139,9 @@ Internal calls remain consistent because every MyLang caller and callee follows
 this document.
 
 This convention is not the Windows x64 ABI: Windows uses a different register
-order and requires shadow space. Generated code therefore cannot directly call C
-libraries or Windows APIs yet. Future external declarations will need an explicit
-Windows ABI adapter or calling-convention annotation.
+order and requires shadow space. An `extern "mylang"` declaration therefore
+cannot directly describe a C library or Windows API function. Those calls will
+need an explicit Windows ABI implementation and declaration.
 
 The future freestanding target may retain this internal convention without any
 Windows dependency. Variadic functions, floating-point values, and a stable

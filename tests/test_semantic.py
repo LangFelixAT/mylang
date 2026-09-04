@@ -1430,6 +1430,121 @@ i64 answer() {
     analyze(program)
 
 
+def test_external_mylang_function_uses_normal_signature_checks() -> None:
+    program = parse(
+        tokenize(
+            """extern "mylang" i64 external_add(i64 left, i64 right);
+
+i64 main() {
+    return external_add(20, 22);
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (
+            "external_add(20)",
+            "function 'external_add' expects 2 arguments, found 1",
+        ),
+        (
+            "external_add(true, 22)",
+            "argument 1 to function 'external_add' must have type 'i64', found 'bool'",
+        ),
+    ],
+)
+def test_external_calls_reject_invalid_arguments(call: str, message: str) -> None:
+    program = parse(
+        tokenize(
+            f"""extern "mylang" i64 external_add(i64 left, i64 right);
+
+i64 main() {{
+    return {call};
+}}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert message in str(error.value)
+
+
+def test_external_declaration_and_definition_cannot_share_a_name() -> None:
+    program = parse(
+        tokenize(
+            """extern "mylang" i64 answer();
+
+i64 answer() {
+    return 42;
+}
+
+i64 main() {
+    return answer();
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "3:5: duplicate function 'answer'"
+
+
+def test_reports_an_unsupported_external_abi() -> None:
+    program = parse(
+        tokenize(
+            """extern "win64" i64 answer();
+
+i64 main() {
+    return answer();
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == (
+        "1:20: unsupported external ABI 'win64'; only 'mylang' is currently supported"
+    )
+
+
+def test_external_declaration_cannot_replace_the_main_definition() -> None:
+    program = parse(tokenize('extern "mylang" i64 main();'))
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "program must define a 'main' function"
+
+
+def test_reports_duplicate_parameters_in_an_external_declaration() -> None:
+    program = parse(
+        tokenize(
+            """extern "mylang" i64 add(i64 value, i64 value);
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert str(error.value) == "1:40: duplicate parameter 'value'"
+
+
 def test_reports_a_call_to_an_unknown_function() -> None:
     program = parse(
         tokenize(

@@ -24,6 +24,7 @@ from compiler.ast import (
     ConversionOperator,
     Expression,
     ExpressionStatement,
+    ExternalFunctionDeclaration,
     FieldAccessExpression,
     FenceKind,
     FenceStatement,
@@ -192,12 +193,19 @@ def generate(program: Program, analysis: Analysis | None = None) -> str:
     functions = [
         _generate_function(function, label_ids, analysis)
         for function in program.functions
+        if isinstance(function, Function)
+    ]
+    externals = [
+        f".extern {function.name}"
+        for function in program.functions
+        if isinstance(function, ExternalFunctionDeclaration)
     ]
     return "\n".join(
         [
             ".intel_syntax noprefix",
             ".text",
             ".globl main",
+            *externals,
             *functions,
             "",
         ]

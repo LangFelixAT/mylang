@@ -494,6 +494,41 @@ main:
     )
 
 
+def test_generates_an_external_symbol_call_without_a_body() -> None:
+    program = parse(
+        tokenize(
+            """extern "mylang" i64 external_add(i64 left, i64 right);
+
+i64 main() {
+    return external_add(20, 22);
+}
+"""
+        )
+    )
+
+    assert (
+        generate(program)
+        == """.intel_syntax noprefix
+.text
+.globl main
+.extern external_add
+main:
+    push rbp
+    mov rbp, rsp
+    mov rax, 20
+    push rax
+    mov rax, 22
+    push rax
+    pop rsi
+    pop rdi
+    call external_add
+    mov rsp, rbp
+    pop rbp
+    ret
+"""
+    )
+
+
 def test_generates_parameter_storage_and_register_arguments() -> None:
     program = parse(
         tokenize(
@@ -1221,6 +1256,44 @@ i64 main() {
             "-Wl,/entry:main",
             "-Wl,/subsystem:console",
             str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_external_function_program_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "external_function.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "external_function_program.s"
+    executable_path = tmp_path / "external_function.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            str(PROJECT_ROOT / "examples" / "external_function.s"),
             "-o",
             str(executable_path),
         ],

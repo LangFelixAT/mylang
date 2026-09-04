@@ -165,6 +165,37 @@ def test_tokenizes_atomic_access_and_order_keywords() -> None:
     ]
 
 
+def test_tokenizes_external_declaration_abi_string() -> None:
+    tokens = tokenize('extern "mylang" i64 answer();')
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.EXTERN,
+        TokenKind.STRING,
+        TokenKind.I64,
+        TokenKind.IDENTIFIER,
+        TokenKind.LEFT_PAREN,
+        TokenKind.RIGHT_PAREN,
+        TokenKind.SEMICOLON,
+        TokenKind.EOF,
+    ]
+    assert tokens[1].lexeme == '"mylang"'
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ('extern "mylang', "1:8: unterminated string literal"),
+        ('extern "my\\lang"', "1:11: string escape sequences are not supported"),
+        ('extern "my\nlang"', "1:8: unterminated string literal"),
+    ],
+)
+def test_rejects_invalid_abi_strings(source: str, message: str) -> None:
+    with pytest.raises(LexerError) as error:
+        tokenize(source)
+
+    assert str(error.value) == message
+
+
 def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     tokens = tokenize("bool flag = true == false != 1 < 2;")
 

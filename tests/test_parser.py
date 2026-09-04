@@ -14,6 +14,7 @@ from compiler.ast import (
     ConversionExpression,
     ConversionOperator,
     ExpressionStatement,
+    ExternalFunctionDeclaration,
     FieldAccessExpression,
     FieldInitializer,
     Function,
@@ -144,6 +145,64 @@ def test_parses_complete_program() -> None:
             ),
         )
     )
+
+
+def test_parses_external_mylang_function_declaration() -> None:
+    program = parse(
+        tokenize(
+            """extern "mylang" i64 external_add(i64 left, i64 right);
+
+i64 main() {
+    return external_add(20, 22);
+}
+"""
+        )
+    )
+
+    declaration = program.functions[0]
+    assert declaration == ExternalFunctionDeclaration(
+        abi="mylang",
+        name="external_add",
+        return_type_syntax=_type_syntax("i64"),
+        parameters=(
+            Parameter(
+                name="left",
+                type_syntax=_type_syntax("i64"),
+                location=SourceLocation(line=1, column=38),
+            ),
+            Parameter(
+                name="right",
+                type_syntax=_type_syntax("i64"),
+                location=SourceLocation(line=1, column=48),
+            ),
+        ),
+        location=SourceLocation(line=1, column=21),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("extern", "expected string, found end of file"),
+        (
+            'extern "mylang" i64 answer(',
+            "expected type, found end of file",
+        ),
+        (
+            'extern "mylang" i64 answer()',
+            "expected ';', found end of file",
+        ),
+        (
+            'extern "mylang" i64 answer() {}',
+            "expected ';', found '{'",
+        ),
+    ],
+)
+def test_reports_malformed_external_declarations(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)
 
 
 def test_parses_a_variable_declaration_and_name_use() -> None:

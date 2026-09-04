@@ -220,8 +220,13 @@ whether it constrains only optimization or also machine-visible ordering.
 
 ### External boundaries declare their ABI
 
-MyLang code may use its own documented internal calling convention. Calls into
-platform code, C libraries, or assembly will name the required external ABI, and
+MyLang code may use its own documented internal calling convention. The first
+external boundary is `extern "mylang"`: a bodyless, type-checked function
+declaration resolved by the linker and called with that same convention. This
+already permits small assembly helpers without giving them special status in
+the compiler.
+
+Future calls into platform code or C libraries will name a distinct ABI, and
 foreign data structures will request a compatible layout explicitly. External
 compatibility will not force every internal language rule to imitate C.
 
@@ -247,13 +252,14 @@ implementation milestone:
 - dedicated null syntax and pointer-difference semantics;
 - the syntax and layout policy for packed data and foreign representations;
 - the boundary between checked slice access and unchecked raw memory;
-- the spelling of external ABI declarations and any future `unsafe` regions.
+- the spelling and scope of any future `unsafe` regions.
 
 ## Temporary implementation boundaries
 
-- The compiler accepts one source file containing the complete program.
-- Functions have definitions only; external declarations and separate
-  compilation are not implemented.
+- The compiler accepts one MyLang source file; separately assembled code can
+  satisfy `extern "mylang"` declarations at link time.
+- Platform/C ABIs, exported MyLang definitions, and separate MyLang compilation
+  are not implemented.
 - Hosted output relies on Clang/LLD to assemble and link textual assembly.
 - The internal calling convention is not a Windows foreign-function interface.
 - Diagnostics stop after the first error and do not yet display source excerpts.

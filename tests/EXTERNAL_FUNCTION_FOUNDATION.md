@@ -1,0 +1,31 @@
+# External-function acceptance checklist
+
+This checklist maps the first external MyLang-ABI boundary to permanent tests.
+The file-backed MyLang source is `examples/external_function.my`, its separately
+assembled implementation is `examples/external_function.s`, and the linked
+program must return `42`.
+
+- [x] The lexer reserves `extern` and recognizes a same-line quoted ABI name:
+  `test_tokenizes_external_declaration_abi_string`.
+- [x] Unterminated ABI names and unsupported escape syntax receive precise
+  lexer diagnostics: `test_rejects_invalid_abi_strings`.
+- [x] A bodyless external signature parses as a dedicated AST declaration:
+  `test_parses_external_mylang_function_declaration`.
+- [x] Truncated declarations, missing semicolons, and accidental bodies receive
+  parser diagnostics: `test_reports_malformed_external_declarations`.
+- [x] External functions enter the ordinary signature table and reject wrong
+  argument counts and types:
+  `test_external_mylang_function_uses_normal_signature_checks` and
+  `test_external_calls_reject_invalid_arguments`.
+- [x] Unsupported ABIs, duplicate parameters, collisions with definitions, and
+  an external-only `main` are rejected:
+  `test_reports_an_unsupported_external_abi`,
+  `test_reports_duplicate_parameters_in_an_external_declaration`,
+  `test_external_declaration_and_definition_cannot_share_a_name`, and
+  `test_external_declaration_cannot_replace_the_main_definition`.
+- [x] Code generation emits an unmangled `.extern` plus a normal MyLang call,
+  without generating a body:
+  `test_generates_an_external_symbol_call_without_a_body`.
+- [x] Clang/LLD separately assemble the generated MyLang assembly and the
+  hand-written provider, link both, and execute a result of `42`:
+  `test_generated_external_function_program_returns_expected_result`.

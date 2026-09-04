@@ -27,6 +27,8 @@ round-trips, explicit pointer reinterpretation, and exact-width
 Explicit lock-free atomic loads, stores, exchanges, compare-exchanges, integer
 fetch operations, five memory orders, and separate compiler/thread fences
 provide the first concurrency-facing machine primitives.
+Bodyless `extern "mylang"` declarations can call separately assembled symbols
+through the documented internal ABI while retaining normal signature checks.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -94,6 +96,8 @@ mapped in [tests/LAYOUT_FOUNDATION.md](tests/LAYOUT_FOUNDATION.md), and volatile
 access is mapped in [tests/VOLATILE_FOUNDATION.md](tests/VOLATILE_FOUNDATION.md).
 Atomic access and fences are mapped in
 [tests/ATOMIC_FOUNDATION.md](tests/ATOMIC_FOUNDATION.md).
+External MyLang-ABI functions are mapped in
+[tests/EXTERNAL_FUNCTION_FOUNDATION.md](tests/EXTERNAL_FUNCTION_FOUNDATION.md).
 
 ## Project principles
 

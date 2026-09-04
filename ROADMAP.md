@@ -64,8 +64,10 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Volatile memory access: explicit exact-width integer and pointer loads/stores
   with observable source-ordered semantics. (complete)
 - Atomic memory access and explicit compiler/CPU fences. (complete)
-- External boundaries: explicit calling conventions, foreign layouts, external
-  functions, and assembly interoperability.
+- External MyLang-ABI function declarations and separately assembled
+  implementations. (complete)
+- Platform calling conventions, foreign layouts, exported symbols, and broader
+  assembly interoperability.
 
 ## 3. Freestanding target
 

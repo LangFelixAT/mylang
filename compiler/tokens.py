@@ -10,6 +10,7 @@ class TokenKind(Enum):
     """Kinds of tokens recognized by MyLang."""
 
     STRUCT = auto()
+    EXTERN = auto()
     RETURN = auto()
     I8 = auto()
     U8 = auto()
@@ -56,6 +57,7 @@ class TokenKind(Enum):
 
     IDENTIFIER = auto()
     INTEGER = auto()
+    STRING = auto()
 
     LEFT_PAREN = auto()
     RIGHT_PAREN = auto()

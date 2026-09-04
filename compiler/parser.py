@@ -24,6 +24,7 @@ from compiler.ast import (
     ConversionOperator,
     Expression,
     ExpressionStatement,
+    ExternalFunctionDeclaration,
     FieldAccessExpression,
     FieldInitializer,
     FenceKind,
@@ -58,6 +59,7 @@ from compiler.tokens import Token, TokenKind
 
 _TOKEN_NAMES = {
     TokenKind.STRUCT: "'struct'",
+    TokenKind.EXTERN: "'extern'",
     TokenKind.RETURN: "'return'",
     TokenKind.I8: "'i8'",
     TokenKind.U8: "'u8'",
@@ -103,6 +105,7 @@ _TOKEN_NAMES = {
     TokenKind.SEQ_CST: "'seq_cst'",
     TokenKind.IDENTIFIER: "identifier",
     TokenKind.INTEGER: "integer",
+    TokenKind.STRING: "string",
     TokenKind.LEFT_PAREN: "'('",
     TokenKind.RIGHT_PAREN: "')'",
     TokenKind.LEFT_BRACE: "'{'",
@@ -183,11 +186,14 @@ class _Parser:
         functions = []
         while (
             self._check(TokenKind.STRUCT)
+            or self._check(TokenKind.EXTERN)
             or self._check(TokenKind.STAR)
             or self._starts_type()
         ):
             if self._check(TokenKind.STRUCT):
                 structs.append(self._parse_struct_definition())
+            elif self._check(TokenKind.EXTERN):
+                functions.append(self._parse_external_function_declaration())
             else:
                 functions.append(self._parse_function())
         self._consume(TokenKind.EOF)
@@ -222,6 +228,34 @@ class _Parser:
     def _parse_function(self) -> Function:
         return_type = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
+        parameters = self._parse_parameters()
+        body = self._parse_block()
+        return Function(
+            name=name.lexeme,
+            return_type_syntax=return_type,
+            parameters=parameters,
+            body=body,
+            location=SourceLocation(line=name.line, column=name.column),
+        )
+
+    def _parse_external_function_declaration(
+        self,
+    ) -> ExternalFunctionDeclaration:
+        self._consume(TokenKind.EXTERN)
+        abi = self._consume(TokenKind.STRING)
+        return_type = self._parse_type()
+        name = self._consume(TokenKind.IDENTIFIER)
+        parameters = self._parse_parameters()
+        self._consume(TokenKind.SEMICOLON)
+        return ExternalFunctionDeclaration(
+            abi=abi.lexeme[1:-1],
+            name=name.lexeme,
+            return_type_syntax=return_type,
+            parameters=parameters,
+            location=SourceLocation(line=name.line, column=name.column),
+        )
+
+    def _parse_parameters(self) -> tuple[Parameter, ...]:
         self._consume(TokenKind.LEFT_PAREN)
         parameters = []
         if not self._check(TokenKind.RIGHT_PAREN):
@@ -242,14 +276,7 @@ class _Parser:
                     break
                 self._advance()
         self._consume(TokenKind.RIGHT_PAREN)
-        body = self._parse_block()
-        return Function(
-            name=name.lexeme,
-            return_type_syntax=return_type,
-            parameters=tuple(parameters),
-            body=body,
-            location=SourceLocation(line=name.line, column=name.column),
-        )
+        return tuple(parameters)
 
     def _parse_variable_declaration(self) -> VariableDeclaration:
         type_name = self._parse_type()

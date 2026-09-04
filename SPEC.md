@@ -12,13 +12,17 @@ insignificant. `//` begins a comment that continues through the end of the line.
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
-`else`, `while`, `break`, `continue`, `return`, `struct`, `bitcast`,
+`else`, `while`, `break`, `continue`, `return`, `struct`, `extern`, `bitcast`,
 `widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`,
 `alignof`, `volatile_load`, `volatile_store`, `atomic_load`, `atomic_store`,
 `atomic_exchange`, `atomic_compare_exchange`, `atomic_fetch_add`,
 `atomic_fetch_sub`, `atomic_fetch_and`, `atomic_fetch_or`, `atomic_fetch_xor`,
 `compiler_fence`, `thread_fence`, `relaxed`, `acquire`, `release`, `acq_rel`,
 and `seq_cst`.
+
+Quoted text currently exists only for an external declaration's ABI name. It
+begins and ends on the same line with `"` and supports no escape sequences.
+Quoted text is not a general expression or runtime string value.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -32,12 +36,16 @@ diagnostics, while its concrete type is determined during semantic analysis.
 
 ```text
 program              = { top_level }, EOF;
-top_level            = struct_definition | function;
+top_level            = struct_definition | function
+                     | external_function_declaration;
 struct_definition    = "struct", IDENTIFIER, "{",
                        { struct_field }, "}";
 struct_field         = type, IDENTIFIER, ";";
 function             = type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
+external_function_declaration =
+                       "extern", STRING, type, IDENTIFIER, "(",
+                       [ parameter_list ], ")", ";";
 type                 = "*", type | array_type | scalar_type | IDENTIFIER;
 array_type           = "[", INTEGER, "]", type;
 scalar_type          = "i8" | "u8" | "i16" | "u16"
@@ -517,13 +525,21 @@ Unreachable source is still parsed and checked for name and type errors.
 ## Functions and programs
 
 Function names are unique and cannot be overloaded. Calls may refer to functions
-defined later in the same program, and recursion is permitted. A call supplies
-exactly one correctly typed argument per parameter. Structure and array arguments
-and return values have the same by-value semantics as aggregate assignment. Calls
+defined or declared later, and recursion is permitted. A call supplies exactly
+one correctly typed argument per parameter. Structure and array arguments and
+return values have the same by-value semantics as aggregate assignment. Calls
 are expressions; a call may also be used as a statement when its result is
 intentionally ignored. A volatile load or value-returning atomic operation may
 likewise be a statement because the access itself is observable. Other
 expressions cannot be statements.
+
+`extern "mylang"` declares a function whose body is supplied as a linker symbol
+by separately assembled or compiled code. Its symbol name is the source
+identifier without mangling, and its caller follows the internal MyLang calling
+convention documented in `ABI.md`. The declaration participates in the same
+function namespace and type checking as a definition; a declaration and
+definition cannot share a name. `"mylang"` is the only supported external ABI.
+An external declaration cannot provide the hosted `main` definition.
 
 A hosted program defines exactly one parameterless function named `main` with
 return type `i64`:
@@ -535,7 +551,8 @@ i64 main() {
 ```
 
 Its result becomes the hosted process exit status. The current command-line
-compiler accepts one source file containing the complete program.
+compiler accepts one MyLang source file; unresolved external declarations may
+be satisfied by additional object or assembly inputs passed to the linker.
 
 ## Diagnostics
 
