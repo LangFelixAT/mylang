@@ -533,13 +533,18 @@ intentionally ignored. A volatile load or value-returning atomic operation may
 likewise be a statement because the access itself is observable. Other
 expressions cannot be statements.
 
-`extern "mylang"` declares a function whose body is supplied as a linker symbol
-by separately assembled or compiled code. Its symbol name is the source
-identifier without mangling, and its caller follows the internal MyLang calling
-convention documented in `ABI.md`. The declaration participates in the same
-function namespace and type checking as a definition; a declaration and
-definition cannot share a name. `"mylang"` is the only supported external ABI.
-An external declaration cannot provide the hosted `main` definition.
+An external declaration names a function whose body is supplied as a linker
+symbol by separately assembled or compiled code. Its symbol name is the source
+identifier without mangling. `extern "mylang"` selects the internal MyLang
+calling convention, while `extern "win64"` selects the Windows x64 calling
+convention documented in `ABI.md`.
+
+Both forms participate in the same function namespace and type checking as a
+definition; a declaration and definition cannot share a name. Win64 signatures
+currently support fixed-width integers, `bool`, and raw pointers. Structures
+and arrays are rejected as Win64 parameters and returns until their platform
+ABI classification is implemented. An external declaration cannot provide the
+hosted `main` definition.
 
 A hosted program defines exactly one parameterless function named `main` with
 return type `i64`:

@@ -66,8 +66,10 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Atomic memory access and explicit compiler/CPU fences. (complete)
 - External MyLang-ABI function declarations and separately assembled
   implementations. (complete)
-- Platform calling conventions, foreign layouts, exported symbols, and broader
-  assembly interoperability.
+- Win64 external calls for scalar register and stack arguments, shadow space,
+  alignment, and narrow results. (complete)
+- Foreign aggregate layouts and ABI classification, exported symbols, and
+  broader assembly interoperability.
 
 ## 3. Freestanding target
 

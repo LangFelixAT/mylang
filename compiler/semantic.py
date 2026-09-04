@@ -101,6 +101,14 @@ class Analysis:
 
         return resolve_type_syntax(type_syntax, self._struct_types)
 
+    def function_abi(self, name: str) -> str:
+        """Return the calling convention used to call a known function."""
+
+        declaration = self._functions[name].declaration
+        if isinstance(declaration, ExternalFunctionDeclaration):
+            return declaration.abi
+        return "mylang"
+
     def layout_of(self, type_: StructType) -> StructLayout:
         """Return the natural layout of a nominal structure type."""
 
@@ -300,12 +308,12 @@ def analyze(program: Program) -> Analysis:
                 f"duplicate function {function.name!r}"
             )
         if isinstance(function, ExternalFunctionDeclaration):
-            if function.abi != "mylang":
+            if function.abi not in {"mylang", "win64"}:
                 location = function.location
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
                     f"unsupported external ABI {function.abi!r}; "
-                    "only 'mylang' is currently supported"
+                    "expected 'mylang' or 'win64'"
                 )
             parameter_names: set[str] = set()
             for parameter in function.parameters:
@@ -332,6 +340,32 @@ def analyze(program: Program) -> Analysis:
                 for parameter in function.parameters
             ),
         )
+        if (
+            isinstance(function, ExternalFunctionDeclaration)
+            and function.abi == "win64"
+        ):
+            if isinstance(signature.return_type, StructType | ArrayType):
+                location = function.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: external ABI 'win64' "
+                    "does not yet support aggregate return type "
+                    f"{format_type(signature.return_type)!r}"
+                )
+            for index, (parameter, parameter_type) in enumerate(
+                zip(
+                    function.parameters,
+                    signature.parameter_types,
+                    strict=True,
+                ),
+                start=1,
+            ):
+                if isinstance(parameter_type, StructType | ArrayType):
+                    location = parameter.location
+                    raise SemanticError(
+                        f"{location.line}:{location.column}: external ABI 'win64' "
+                        f"does not yet support aggregate parameter {index} type "
+                        f"{format_type(parameter_type)!r}"
+                    )
         if (
             isinstance(function, Function)
             and function.name == "main"

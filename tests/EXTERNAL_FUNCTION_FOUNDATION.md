@@ -1,6 +1,6 @@
 # External-function acceptance checklist
 
-This checklist maps the first external MyLang-ABI boundary to permanent tests.
+This checklist maps the external MyLang and Win64 boundaries to permanent tests.
 The file-backed MyLang source is `examples/external_function.my`, its separately
 assembled implementation is `examples/external_function.s`, and the linked
 program must return `42`.
@@ -23,9 +23,19 @@ program must return `42`.
   `test_reports_duplicate_parameters_in_an_external_declaration`,
   `test_external_declaration_and_definition_cannot_share_a_name`, and
   `test_external_declaration_cannot_replace_the_main_definition`.
+- [x] Win64 declarations accept integer, Boolean, and pointer signatures while
+  rejecting aggregate parameters and results:
+  `test_external_win64_function_accepts_scalar_signatures` and
+  `test_external_win64_function_rejects_aggregate_signatures`.
 - [x] Code generation emits an unmangled `.extern` plus a normal MyLang call,
   without generating a body:
   `test_generates_an_external_symbol_call_without_a_body`.
 - [x] Clang/LLD separately assemble the generated MyLang assembly and the
   hand-written provider, link both, and execute a result of `42`:
   `test_generated_external_function_program_returns_expected_result`.
+- [x] Win64 lowering provides four register arguments, later stack arguments,
+  32-byte shadow space, nested-call alignment, and narrow result normalization:
+  `test_generates_win64_register_stack_shadow_and_result_rules`.
+- [x] The six-argument file-backed Win64 program links to its hand-written
+  provider and returns `42`:
+  `test_generated_win64_external_program_returns_expected_result`.

@@ -529,6 +529,64 @@ main:
     )
 
 
+def test_generates_win64_register_stack_shadow_and_result_rules() -> None:
+    program = parse(
+        tokenize(
+            """extern "win64" i64 win64_zero();
+extern "win64" i64 win64_six(
+    i64 a, i64 b, i64 c, i64 d, i64 e, i64 f
+);
+extern "win64" i8 win64_i8();
+extern "win64" bool win64_bool();
+
+i64 call_zero() {
+    return win64_zero();
+}
+
+i64 call_six() {
+    return win64_six(1, 2, 3, 4, 10, 22);
+}
+
+i8 call_i8() {
+    return win64_i8();
+}
+
+bool call_bool() {
+    return win64_bool();
+}
+
+i64 nested() {
+    return 1 + win64_zero();
+}
+
+i64 main() {
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+    zero_assembly = assembly[assembly.index("call_zero:") : assembly.index("call_six:")]
+    six_assembly = assembly[assembly.index("call_six:") : assembly.index("call_i8:")]
+    i8_assembly = assembly[assembly.index("call_i8:") : assembly.index("call_bool:")]
+    bool_assembly = assembly[assembly.index("call_bool:") : assembly.index("nested:")]
+    nested_assembly = assembly[assembly.index("nested:") : assembly.index("main:")]
+
+    assert "sub rsp, 32\n    call win64_zero\n    add rsp, 32" in zero_assembly
+    assert "mov rcx, qword ptr [r10 + 40]" in six_assembly
+    assert "mov rdx, qword ptr [r10 + 32]" in six_assembly
+    assert "mov r8, qword ptr [r10 + 24]" in six_assembly
+    assert "mov r9, qword ptr [r10 + 16]" in six_assembly
+    assert "sub rsp, 48" in six_assembly
+    assert "mov qword ptr [rsp + 32], rax" in six_assembly
+    assert "mov qword ptr [rsp + 40], rax" in six_assembly
+    assert "call win64_six\n    add rsp, 96" in six_assembly
+    assert "call win64_i8\n    add rsp, 32\n    movsx rax, al" in i8_assembly
+    assert "call win64_bool\n    add rsp, 32\n    movzx rax, al" in bool_assembly
+    assert "sub rsp, 40\n    call win64_zero\n    add rsp, 40" in nested_assembly
+
+
 def test_generates_parameter_storage_and_register_arguments() -> None:
     program = parse(
         tokenize(
@@ -1294,6 +1352,44 @@ def test_generated_external_function_program_returns_expected_result(
             "-Wl,/subsystem:console",
             str(assembly_path),
             str(PROJECT_ROOT / "examples" / "external_function.s"),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_win64_external_program_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "external_win64.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "external_win64_program.s"
+    executable_path = tmp_path / "external_win64.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            str(PROJECT_ROOT / "examples" / "external_win64.s"),
             "-o",
             str(executable_path),
         ],

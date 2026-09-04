@@ -1115,3 +1115,28 @@ external declaration also cannot stand in for the required MyLang-defined
 `examples/external_function.s`. The native acceptance test separately
 assembles both files, links them into one executable, and observes exit status
 42.
+
+## Version 29: Win64 scalar external calls
+
+Version 29 gives an external declaration its first platform calling convention:
+
+```text
+extern "win64" i64 win64_sum_six(
+    i64 a, i64 b, i64 c, i64 d, i64 e, i64 f
+);
+```
+
+The Win64 lowering evaluates arguments left to right, places the first four in
+`rcx`, `rdx`, `r8`, and `r9`, writes later arguments to their platform stack
+slots, reserves the mandatory 32-byte shadow space, and maintains 16-byte
+pre-call stack alignment even when nested inside another expression. Narrow
+integer and Boolean results are normalized after returning.
+
+This first platform boundary supports fixed-width integers, `bool`, and raw
+pointers. Aggregate parameters and returns are rejected deliberately: their
+Win64 classification belongs with the later foreign-layout milestone.
+Floating-point and variadic calls likewise remain future capabilities.
+
+`examples/external_win64.my` calls the separately assembled
+`examples/external_win64.s` implementation with six arguments. That provider
+reads both register and stack arguments according to Win64 and returns 42.

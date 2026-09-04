@@ -226,9 +226,15 @@ declaration resolved by the linker and called with that same convention. This
 already permits small assembly helpers without giving them special status in
 the compiler.
 
-Future calls into platform code or C libraries will name a distinct ABI, and
-foreign data structures will request a compatible layout explicitly. External
-compatibility will not force every internal language rule to imitate C.
+`extern "win64"` is the first platform boundary. It deliberately begins with
+integer, Boolean, and pointer signatures, where the Windows rules are compact
+and deterministic. Aggregates wait for explicit foreign-layout and ABI
+classification work instead of accidentally inheriting MyLang's internal
+representation.
+
+Future foreign data structures will request a compatible layout explicitly.
+External compatibility will not force every internal language rule to imitate
+C.
 
 ### Low-level execution has no hidden runtime work
 
@@ -258,8 +264,9 @@ implementation milestone:
 
 - The compiler accepts one MyLang source file; separately assembled code can
   satisfy `extern "mylang"` declarations at link time.
-- Platform/C ABIs, exported MyLang definitions, and separate MyLang compilation
-  are not implemented.
+- Win64 imports support scalar signatures only. Foreign aggregate ABI rules,
+  exported MyLang definitions, and separate MyLang compilation are not
+  implemented.
 - Hosted output relies on Clang/LLD to assemble and link textual assembly.
 - The internal calling convention is not a Windows foreign-function interface.
 - Diagnostics stop after the first error and do not yet display source excerpts.

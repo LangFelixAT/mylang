@@ -58,6 +58,7 @@ from compiler.types import (
 from compiler.semantic import Analysis, analyze
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
+_WIN64_ARGUMENT_REGISTERS = ("rcx", "rdx", "r8", "r9")
 _RETURN_POINTER_KEY = object()
 
 
@@ -1450,6 +1451,75 @@ def _generate_while_statement(
     ]
 
 
+def _generate_win64_call(
+    expression: CallExpression,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int,
+) -> list[str]:
+    result_type = analysis.type_of(expression)
+    if _is_aggregate_type(result_type):
+        raise TypeError("Win64 aggregate returns are not supported")
+
+    instructions: list[str] = []
+    for index, argument in enumerate(expression.arguments):
+        instructions.extend(
+            _generate_expression(
+                argument,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth + index,
+            )
+        )
+        instructions.append("push rax")
+
+    argument_count = len(expression.arguments)
+    if argument_count:
+        instructions.append("mov r10, rsp")
+    for index, register in enumerate(
+        _WIN64_ARGUMENT_REGISTERS[: min(argument_count, 4)]
+    ):
+        source_offset = (argument_count - 1 - index) * 8
+        source = (
+            "qword ptr [r10]"
+            if source_offset == 0
+            else f"qword ptr [r10 + {source_offset}]"
+        )
+        instructions.append(f"mov {register}, {source}")
+
+    stack_argument_count = max(0, argument_count - 4)
+    call_slot_count = 4 + stack_argument_count
+    needs_padding = (stack_depth + argument_count + call_slot_count) % 2
+    call_space = (call_slot_count + needs_padding) * 8
+    instructions.append(f"sub rsp, {call_space}")
+
+    for index in range(4, argument_count):
+        source_offset = (argument_count - 1 - index) * 8
+        source = (
+            "qword ptr [r10]"
+            if source_offset == 0
+            else f"qword ptr [r10 + {source_offset}]"
+        )
+        destination_offset = 32 + (index - 4) * 8
+        instructions.extend(
+            [
+                f"mov rax, {source}",
+                f"mov qword ptr [rsp + {destination_offset}], rax",
+            ]
+        )
+
+    instructions.append(f"call {expression.name}")
+    cleanup_size = argument_count * 8 + call_space
+    instructions.append(f"add rsp, {cleanup_size}")
+    if isinstance(result_type, BoolType):
+        instructions.append("movzx rax, al")
+    else:
+        instructions.extend(_integer_normalization(result_type))
+    return instructions
+
+
 def _generate_expression(
     expression: Expression,
     local_offsets: dict[object, int],
@@ -1605,6 +1675,14 @@ def _generate_expression(
         return [*instructions, *_load_from_address(field_type)]
 
     if isinstance(expression, CallExpression):
+        if analysis.function_abi(expression.name) == "win64":
+            return _generate_win64_call(
+                expression,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            )
         instructions = []
         result_type = analysis.type_of(expression)
         has_hidden_return = _is_aggregate_type(result_type)

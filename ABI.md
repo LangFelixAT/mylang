@@ -131,6 +131,28 @@ internal convention. The compiler does not verify an external implementation
 or supply an adapter. MyLang definitions other than `main` are not yet exported
 for calls originating in separate files.
 
+## External Win64 symbols
+
+`extern "win64" T name(parameters);` imports an unmangled symbol using the
+Windows x64 calling convention. It currently accepts fixed-width integer,
+Boolean, and raw-pointer parameters and results. Structures and arrays are
+rejected until their Win64 classification and foreign layout are implemented.
+
+Arguments are evaluated from left to right and retained in canonical MyLang
+word form while the call is arranged. The first four arguments are placed in
+`rcx`, `rdx`, `r8`, and `r9`. Each later argument occupies an eight-byte stack
+slot in source order. Immediately before `call`, the caller allocates the
+mandatory 32-byte register home area followed by those stack arguments and any
+padding needed to keep `rsp` 16-byte aligned. Consequently, on callee entry the
+fifth argument is at `[rsp + 40]`, the sixth at `[rsp + 48]`, and so on.
+
+Integer and pointer results arrive in `rax`. The caller sign- or zero-extends
+narrow integer results into MyLang's canonical internal word form; a Boolean
+result is zero-extended from `al`. A Win64 implementation must preserve that
+ABI's nonvolatile registers, including `rbx`, `rbp`, `rdi`, `rsi`, `rsp`, and
+`r12` through `r15`. Floating-point, vector, variadic, and aggregate rules are
+not yet supported.
+
 ## Hosted and freestanding boundaries
 
 Hosted builds currently emit Intel-syntax assembly and use Clang/LLD to produce a
@@ -138,10 +160,10 @@ Windows executable whose linker entry point is the parameterless MyLang `main`.
 Internal calls remain consistent because every MyLang caller and callee follows
 this document.
 
-This convention is not the Windows x64 ABI: Windows uses a different register
-order and requires shadow space. An `extern "mylang"` declaration therefore
-cannot directly describe a C library or Windows API function. Those calls will
-need an explicit Windows ABI implementation and declaration.
+The internal MyLang convention is not the Windows x64 ABI: Windows uses a
+different register order and requires shadow space. `extern "win64"` now
+provides that call boundary for scalar signatures; `extern "mylang"` continues
+to mean the internal convention.
 
 The future freestanding target may retain this internal convention without any
 Windows dependency. Variadic functions, floating-point values, and a stable

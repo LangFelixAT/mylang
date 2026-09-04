@@ -1445,6 +1445,75 @@ i64 main() {
     analyze(program)
 
 
+def test_external_win64_function_accepts_scalar_signatures() -> None:
+    program = parse(
+        tokenize(
+            """struct Value {
+    i64 field;
+}
+
+extern "win64" bool scalar_values(
+    i8 a, u16 b, i32 c, u64 d, bool flag, *Value pointer
+);
+
+i64 main() {
+    Value value = Value { field: 42 };
+    if (scalar_values(-1, 2, -3, 4, true, &value)) {
+        return 42;
+    }
+    return 1;
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message"),
+    [
+        (
+            'extern "win64" Pair make_pair();',
+            "external ABI 'win64' does not yet support aggregate return type 'Pair'",
+        ),
+        (
+            'extern "win64" i64 consume(Pair value);',
+            "external ABI 'win64' does not yet support aggregate parameter 1 "
+            "type 'Pair'",
+        ),
+        (
+            'extern "win64" i64 consume([2]i64 value);',
+            "external ABI 'win64' does not yet support aggregate parameter 1 "
+            "type '[2]i64'",
+        ),
+    ],
+)
+def test_external_win64_function_rejects_aggregate_signatures(
+    declaration: str, message: str
+) -> None:
+    program = parse(
+        tokenize(
+            f"""struct Pair {{
+    i64 left;
+    i64 right;
+}}
+
+{declaration}
+
+i64 main() {{
+    return 42;
+}}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert message in str(error.value)
+
+
 @pytest.mark.parametrize(
     ("call", "message"),
     [
@@ -1501,7 +1570,7 @@ i64 main() {
 def test_reports_an_unsupported_external_abi() -> None:
     program = parse(
         tokenize(
-            """extern "win64" i64 answer();
+            """extern "unknown" i64 answer();
 
 i64 main() {
     return answer();
@@ -1514,7 +1583,7 @@ i64 main() {
         analyze(program)
 
     assert str(error.value) == (
-        "1:20: unsupported external ABI 'win64'; only 'mylang' is currently supported"
+        "1:22: unsupported external ABI 'unknown'; expected 'mylang' or 'win64'"
     )
 
 
