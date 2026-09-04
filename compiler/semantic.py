@@ -307,6 +307,20 @@ def analyze(program: Program) -> Analysis:
                 f"{location.line}:{location.column}: "
                 f"duplicate function {function.name!r}"
             )
+        if isinstance(function, Function) and function.export_abi is not None:
+            if function.export_abi != "mylang":
+                location = function.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"unsupported export ABI {function.export_abi!r}; "
+                    "only 'mylang' is currently supported"
+                )
+            if function.name == "main":
+                location = function.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    "main is exported implicitly and cannot have an explicit export"
+                )
         if isinstance(function, ExternalFunctionDeclaration):
             if function.abi not in {"mylang", "win64"}:
                 location = function.location

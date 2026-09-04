@@ -1,0 +1,9 @@
+extern "mylang" i64 assembly_bridge();
+
+export "mylang" i64 exported_add(i64 left, i64 right) {
+    return left + right;
+}
+
+i64 main() {
+    return assembly_bridge();
+}

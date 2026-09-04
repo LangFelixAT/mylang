@@ -201,12 +201,18 @@ def generate(program: Program, analysis: Analysis | None = None) -> str:
         for function in program.functions
         if isinstance(function, ExternalFunctionDeclaration)
     ]
+    exports = [
+        f".globl {function.name}"
+        for function in program.functions
+        if isinstance(function, Function) and function.export_abi is not None
+    ]
     return "\n".join(
         [
             ".intel_syntax noprefix",
             ".text",
             ".globl main",
             *externals,
+            *exports,
             *functions,
             "",
         ]

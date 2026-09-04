@@ -39,3 +39,17 @@ program must return `42`.
 - [x] The six-argument file-backed Win64 program links to its hand-written
   provider and returns `42`:
   `test_generated_win64_external_program_returns_expected_result`.
+- [x] `export "mylang"` parses as an explicit property of a definition, while
+  malformed prefixes receive parser diagnostics:
+  `test_tokenizes_exported_function_prefix`,
+  `test_parses_exported_mylang_function_definition`, and
+  `test_reports_malformed_exported_function_definitions`.
+- [x] Exported definitions keep ordinary MyLang type checking; unsupported
+  export ABIs and an explicitly exported `main` are rejected:
+  `test_exported_mylang_function_is_an_ordinary_typed_definition` and
+  `test_rejects_invalid_exported_function_abis`.
+- [x] Only selected definitions receive an unmangled `.globl` directive:
+  `test_exports_only_explicit_mylang_function_definitions`.
+- [x] The file-backed assembly bridge calls an exported MyLang definition and
+  the complete round trip returns `42`:
+  `test_assembly_calls_an_exported_mylang_function_and_returns_expected_result`.

@@ -399,6 +399,7 @@ class Function:
     parameters: tuple[Parameter, ...]
     body: Block
     location: SourceLocation
+    export_abi: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

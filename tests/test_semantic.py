@@ -1445,6 +1445,50 @@ i64 main() {
     analyze(program)
 
 
+def test_exported_mylang_function_is_an_ordinary_typed_definition() -> None:
+    program = parse(
+        tokenize(
+            """export "mylang" i64 exported_add(i64 left, i64 right) {
+    return left + right;
+}
+
+i64 main() {
+    return exported_add(20, 22);
+}
+"""
+        )
+    )
+
+    analyze(program)
+
+
+@pytest.mark.parametrize(
+    ("prefix", "message"),
+    [
+        (
+            'export "win64" i64 exported() { return 42; }',
+            "unsupported export ABI 'win64'; only 'mylang' is currently supported",
+        ),
+        (
+            'export "unknown" i64 exported() { return 42; }',
+            "unsupported export ABI 'unknown'; only 'mylang' is currently supported",
+        ),
+        (
+            'export "mylang" i64 main() { return 42; }',
+            "main is exported implicitly and cannot have an explicit export",
+        ),
+    ],
+)
+def test_rejects_invalid_exported_function_abis(prefix: str, message: str) -> None:
+    source = prefix if " main(" in prefix else f"{prefix}\ni64 main() {{ return 42; }}"
+    program = parse(tokenize(source))
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert message in str(error.value)
+
+
 def test_external_win64_function_accepts_scalar_signatures() -> None:
     program = parse(
         tokenize(

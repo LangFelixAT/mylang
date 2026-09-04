@@ -60,6 +60,7 @@ from compiler.tokens import Token, TokenKind
 _TOKEN_NAMES = {
     TokenKind.STRUCT: "'struct'",
     TokenKind.EXTERN: "'extern'",
+    TokenKind.EXPORT: "'export'",
     TokenKind.RETURN: "'return'",
     TokenKind.I8: "'i8'",
     TokenKind.U8: "'u8'",
@@ -187,6 +188,7 @@ class _Parser:
         while (
             self._check(TokenKind.STRUCT)
             or self._check(TokenKind.EXTERN)
+            or self._check(TokenKind.EXPORT)
             or self._check(TokenKind.STAR)
             or self._starts_type()
         ):
@@ -194,6 +196,8 @@ class _Parser:
                 structs.append(self._parse_struct_definition())
             elif self._check(TokenKind.EXTERN):
                 functions.append(self._parse_external_function_declaration())
+            elif self._check(TokenKind.EXPORT):
+                functions.append(self._parse_exported_function())
             else:
                 functions.append(self._parse_function())
         self._consume(TokenKind.EOF)
@@ -225,7 +229,12 @@ class _Parser:
             location=SourceLocation(line=name.line, column=name.column),
         )
 
-    def _parse_function(self) -> Function:
+    def _parse_exported_function(self) -> Function:
+        self._consume(TokenKind.EXPORT)
+        abi = self._consume(TokenKind.STRING)
+        return self._parse_function(export_abi=abi.lexeme[1:-1])
+
+    def _parse_function(self, export_abi: str | None = None) -> Function:
         return_type = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
         parameters = self._parse_parameters()
@@ -236,6 +245,7 @@ class _Parser:
             parameters=parameters,
             body=body,
             location=SourceLocation(line=name.line, column=name.column),
+            export_abi=export_abi,
         )
 
     def _parse_external_function_declaration(

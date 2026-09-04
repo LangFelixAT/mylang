@@ -1140,3 +1140,29 @@ Floating-point and variadic calls likewise remain future capabilities.
 `examples/external_win64.my` calls the separately assembled
 `examples/external_win64.s` implementation with six arguments. That provider
 reads both register and stack arguments according to Win64 and returns 42.
+
+## Version 30: exported MyLang functions
+
+Version 30 completes the first bidirectional assembly boundary:
+
+```text
+export "mylang" i64 exported_add(i64 left, i64 right) {
+    return left + right;
+}
+```
+
+Ordinary definitions remain local linker symbols. An explicit
+`export "mylang"` emits `.globl` for the exact, unmangled source name while
+retaining the internal MyLang entry and calling convention. This keeps the
+external surface deliberate without changing source-level calls or function
+body semantics. Hosted `main` remains implicitly exported and cannot repeat the
+annotation.
+
+Only MyLang-ABI exports are implemented. A future `export "win64"` must generate
+a Windows-compatible function entry and honor its nonvolatile-register rules;
+accepting the spelling without that lowering would be misleading.
+
+The file-backed `examples/exported_function.my` imports an assembly bridge,
+which calls back into its exported `exported_add` definition from
+`examples/exported_function.s`. The complete MyLang-to-assembly-to-MyLang path
+returns 42.

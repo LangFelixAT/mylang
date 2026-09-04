@@ -181,6 +181,18 @@ def test_tokenizes_external_declaration_abi_string() -> None:
     assert tokens[1].lexeme == '"mylang"'
 
 
+def test_tokenizes_exported_function_prefix() -> None:
+    tokens = tokenize('export "mylang" i64 answer() { return 42; }')
+
+    assert [token.kind for token in tokens[:4]] == [
+        TokenKind.EXPORT,
+        TokenKind.STRING,
+        TokenKind.I64,
+        TokenKind.IDENTIFIER,
+    ]
+    assert tokens[1].lexeme == '"mylang"'
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [

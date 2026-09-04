@@ -31,6 +31,8 @@ Bodyless `extern "mylang"` declarations can call separately assembled symbols
 through the documented internal ABI while retaining normal signature checks.
 `extern "win64"` adds Windows x64 scalar calls with register and stack
 arguments, shadow space, alignment, and canonicalized narrow results.
+`export "mylang"` exposes selected definitions for assembly-to-MyLang calls;
+unmarked helper functions remain linker-private.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition

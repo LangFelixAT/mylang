@@ -180,6 +180,67 @@ i64 main() {
     )
 
 
+def test_parses_exported_mylang_function_definition() -> None:
+    program = parse(
+        tokenize(
+            """export "mylang" i64 exported_add(i64 left, i64 right) {
+    return left + right;
+}
+
+i64 main() {
+    return exported_add(20, 22);
+}
+"""
+        )
+    )
+
+    function = program.functions[0]
+    assert isinstance(function, Function)
+    assert function.name == "exported_add"
+    assert function.export_abi == "mylang"
+    assert function.return_type_syntax == _type_syntax("i64")
+    assert function.parameters == (
+        Parameter(
+            name="left",
+            type_syntax=_type_syntax("i64"),
+            location=SourceLocation(line=1, column=38),
+        ),
+        Parameter(
+            name="right",
+            type_syntax=_type_syntax("i64"),
+            location=SourceLocation(line=1, column=48),
+        ),
+    )
+    assert function.location == SourceLocation(line=1, column=21)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("export", "expected string, found end of file"),
+        (
+            'export "mylang"',
+            "expected type, found end of file",
+        ),
+        (
+            'export "mylang" i64 answer()',
+            "expected '{', found end of file",
+        ),
+        (
+            'export "mylang" i64 answer();',
+            "expected '{', found ';'",
+        ),
+    ],
+)
+def test_reports_malformed_exported_function_definitions(
+    source: str, message: str
+) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [

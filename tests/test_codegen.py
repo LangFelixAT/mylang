@@ -529,6 +529,35 @@ main:
     )
 
 
+def test_exports_only_explicit_mylang_function_definitions() -> None:
+    program = parse(
+        tokenize(
+            """extern "mylang" i64 assembly_bridge();
+
+export "mylang" i64 exported_add(i64 left, i64 right) {
+    return left + right;
+}
+
+i64 private_helper() {
+    return 0;
+}
+
+i64 main() {
+    return assembly_bridge();
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert ".extern assembly_bridge" in assembly
+    assert ".globl exported_add" in assembly
+    assert ".globl private_helper" not in assembly
+    assert assembly.count("exported_add:") == 1
+    assert assembly.count("private_helper:") == 1
+
+
 def test_generates_win64_register_stack_shadow_and_result_rules() -> None:
     program = parse(
         tokenize(
@@ -1390,6 +1419,44 @@ def test_generated_win64_external_program_returns_expected_result(
             "-Wl,/subsystem:console",
             str(assembly_path),
             str(PROJECT_ROOT / "examples" / "external_win64.s"),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_assembly_calls_an_exported_mylang_function_and_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "exported_function.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "exported_function_program.s"
+    executable_path = tmp_path / "exported_function.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            str(PROJECT_ROOT / "examples" / "exported_function.s"),
             "-o",
             str(executable_path),
         ],

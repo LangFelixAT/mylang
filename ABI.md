@@ -128,8 +128,13 @@ remain those documented above.
 
 The separately assembled provider must export that exact symbol and obey this
 internal convention. The compiler does not verify an external implementation
-or supply an adapter. MyLang definitions other than `main` are not yet exported
-for calls originating in separate files.
+or supply an adapter.
+
+`export "mylang" T name(parameters) { ... }` makes a generated definition
+linker-visible with `.globl name` and no name mangling. Its entry, parameters,
+return value, registers, and stack follow the same internal convention.
+Unmarked definitions remain local to the generated assembly file. Hosted
+`main` is globally visible without an explicit export.
 
 ## External Win64 symbols
 

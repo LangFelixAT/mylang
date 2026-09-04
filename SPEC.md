@@ -12,7 +12,8 @@ insignificant. `//` begins a comment that continues through the end of the line.
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
-`else`, `while`, `break`, `continue`, `return`, `struct`, `extern`, `bitcast`,
+`else`, `while`, `break`, `continue`, `return`, `struct`, `extern`, `export`,
+`bitcast`,
 `widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`,
 `alignof`, `volatile_load`, `volatile_store`, `atomic_load`, `atomic_store`,
 `atomic_exchange`, `atomic_compare_exchange`, `atomic_fetch_add`,
@@ -37,7 +38,8 @@ diagnostics, while its concrete type is determined during semantic analysis.
 ```text
 program              = { top_level }, EOF;
 top_level            = struct_definition | function
-                     | external_function_declaration;
+                     | external_function_declaration
+                     | exported_function_definition;
 struct_definition    = "struct", IDENTIFIER, "{",
                        { struct_field }, "}";
 struct_field         = type, IDENTIFIER, ";";
@@ -46,6 +48,9 @@ function             = type, IDENTIFIER, "(",
 external_function_declaration =
                        "extern", STRING, type, IDENTIFIER, "(",
                        [ parameter_list ], ")", ";";
+exported_function_definition =
+                       "export", STRING, type, IDENTIFIER, "(",
+                       [ parameter_list ], ")", block;
 type                 = "*", type | array_type | scalar_type | IDENTIFIER;
 array_type           = "[", INTEGER, "]", type;
 scalar_type          = "i8" | "u8" | "i16" | "u16"
@@ -545,6 +550,15 @@ currently support fixed-width integers, `bool`, and raw pointers. Structures
 and arrays are rejected as Win64 parameters and returns until their platform
 ABI classification is implemented. An external declaration cannot provide the
 hosted `main` definition.
+
+An ordinary function definition has internal linker visibility.
+`export "mylang"` gives a definition external visibility under its exact,
+unmangled source identifier while retaining the internal MyLang calling
+convention. The body and calls within the same program otherwise behave exactly
+like those of a private function. `"mylang"` is currently the only export ABI;
+Win64 exports require a future Win64 function-entry implementation. `main` is
+exported implicitly by the hosted contract and rejects a redundant explicit
+export.
 
 A hosted program defines exactly one parameterless function named `main` with
 return type `i64`:

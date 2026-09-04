@@ -13,6 +13,7 @@ _HEXADECIMAL_DIGITS = frozenset("0123456789abcdefABCDEF")
 _KEYWORDS = {
     "struct": TokenKind.STRUCT,
     "extern": TokenKind.EXTERN,
+    "export": TokenKind.EXPORT,
     "return": TokenKind.RETURN,
     "i8": TokenKind.I8,
     "u8": TokenKind.U8,

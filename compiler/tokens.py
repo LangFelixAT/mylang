@@ -11,6 +11,7 @@ class TokenKind(Enum):
 
     STRUCT = auto()
     EXTERN = auto()
+    EXPORT = auto()
     RETURN = auto()
     I8 = auto()
     U8 = auto()
