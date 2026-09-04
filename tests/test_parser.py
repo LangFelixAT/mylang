@@ -1282,6 +1282,80 @@ def test_reports_truncated_layout_query_syntax(source: str, message: str) -> Non
     assert message in str(error.value)
 
 
+def test_parses_volatile_load_expression_and_store_statement() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 0;
+    *i64 pointer = &value;
+    i64 loaded = volatile_load(pointer);
+    volatile_store(pointer, loaded);
+    return value;
+}
+"""
+        )
+    )
+
+    statements = program.functions[0].body.statements
+    load = statements[2].initializer
+    store = statements[3]
+
+    assert load == ast.VolatileLoadExpression(
+        pointer=NameExpression(
+            name="pointer",
+            location=SourceLocation(line=4, column=32),
+        ),
+        location=SourceLocation(line=4, column=18),
+    )
+    assert store == ast.VolatileStoreStatement(
+        pointer=NameExpression(
+            name="pointer",
+            location=SourceLocation(line=5, column=20),
+        ),
+        value=NameExpression(
+            name="loaded",
+            location=SourceLocation(line=5, column=29),
+        ),
+        location=SourceLocation(line=5, column=5),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "i64 main() { return volatile_load",
+            "expected '(', found end of file",
+        ),
+        (
+            "i64 main() { return volatile_load(",
+            "expected expression, found end of file",
+        ),
+        (
+            "i64 main() { volatile_store(pointer",
+            "expected ',', found end of file",
+        ),
+        (
+            "i64 main() { volatile_store(pointer,",
+            "expected expression, found end of file",
+        ),
+        (
+            "i64 main() { volatile_store(pointer, 1",
+            "expected ')', found end of file",
+        ),
+        (
+            "i64 main() { volatile_store(pointer, 1)",
+            "expected ';', found end of file",
+        ),
+    ],
+)
+def test_reports_truncated_volatile_access_syntax(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [

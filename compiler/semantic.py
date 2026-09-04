@@ -56,6 +56,8 @@ from compiler.ast import (
     UnaryExpression,
     UnaryOperator,
     VariableDeclaration,
+    VolatileLoadExpression,
+    VolatileStoreStatement,
     WhileStatement,
 )
 
@@ -359,6 +361,9 @@ def _analyze_function(
         if isinstance(statement, ExpressionStatement):
             _analyze_expression_statement(statement, scopes, analysis)
             continue
+        if isinstance(statement, VolatileStoreStatement):
+            _analyze_volatile_store(statement, scopes, analysis)
+            continue
         if isinstance(statement, BlockStatement):
             _analyze_control_flow_block(
                 statement.body,
@@ -517,11 +522,12 @@ def _analyze_expression_statement(
     scopes: list[dict[str, Type]],
     analysis: Analysis,
 ) -> None:
-    if not isinstance(statement.expression, CallExpression):
+    if not isinstance(statement.expression, CallExpression | VolatileLoadExpression):
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            "only function calls can be used as expression statements"
+            "only function calls and volatile loads can be used "
+            "as expression statements"
         )
     _analyze_expression(
         statement.expression,
@@ -529,6 +535,51 @@ def _analyze_expression_statement(
         analysis,
         statement.location,
     )
+
+
+def _is_volatile_value_type(type_: Type) -> bool:
+    return isinstance(type_, IntegerType | PointerType)
+
+
+def _analyze_volatile_store(
+    statement: VolatileStoreStatement,
+    scopes: list[dict[str, Type]],
+    analysis: Analysis,
+) -> None:
+    pointer_type = _analyze_expression(
+        statement.pointer,
+        scopes,
+        analysis,
+        statement.location,
+    )
+    if isinstance(pointer_type, _ContextualInteger):
+        pointer_type = _resolve_contextual_integer(pointer_type, I64, analysis)
+    if not isinstance(pointer_type, PointerType):
+        raise SemanticError(
+            f"{statement.location.line}:{statement.location.column}: "
+            "volatile_store requires a pointer as its first argument, "
+            f"found {format_type(pointer_type)!r}"
+        )
+    if not _is_volatile_value_type(pointer_type.pointee):
+        raise SemanticError(
+            f"{statement.location.line}:{statement.location.column}: "
+            "volatile_store requires a pointer to an integer or pointer, "
+            f"found {format_type(pointer_type)!r}"
+        )
+    value_type = _analyze_expression(
+        statement.value,
+        scopes,
+        analysis,
+        statement.location,
+        expected_type=pointer_type.pointee,
+    )
+    if value_type != pointer_type.pointee:
+        raise SemanticError(
+            f"{statement.location.line}:{statement.location.column}: "
+            "volatile_store value must have type "
+            f"{format_type(pointer_type.pointee)!r}, "
+            f"found {format_type(value_type)!r}"
+        )
 
 
 def _analyze_loop_control(
@@ -726,6 +777,9 @@ def _analyze_control_flow_block(
                 continue
             if isinstance(statement, ExpressionStatement):
                 _analyze_expression_statement(statement, scopes, analysis)
+                continue
+            if isinstance(statement, VolatileStoreStatement):
+                _analyze_volatile_store(statement, scopes, analysis)
                 continue
             if isinstance(statement, BlockStatement):
                 _analyze_control_flow_block(
@@ -1068,6 +1122,29 @@ def _analyze_expression(
         else:
             analysis.alignment_of(queried_type)
         return _record_expression_type(analysis, expression, U64)
+
+    if isinstance(expression, VolatileLoadExpression):
+        pointer_type = _analyze_expression(
+            expression.pointer,
+            scopes,
+            analysis,
+            error_location,
+        )
+        if isinstance(pointer_type, _ContextualInteger):
+            pointer_type = _resolve_contextual_integer(pointer_type, I64, analysis)
+        if not isinstance(pointer_type, PointerType):
+            raise SemanticError(
+                f"{expression.location.line}:{expression.location.column}: "
+                "volatile_load requires a pointer, "
+                f"found {format_type(pointer_type)!r}"
+            )
+        if not _is_volatile_value_type(pointer_type.pointee):
+            raise SemanticError(
+                f"{expression.location.line}:{expression.location.column}: "
+                "volatile_load requires a pointer to an integer or pointer, "
+                f"found {format_type(pointer_type)!r}"
+            )
+        return _record_expression_type(analysis, expression, pointer_type.pointee)
 
     if isinstance(expression, ConversionExpression):
         operator_location = expression.location or error_location

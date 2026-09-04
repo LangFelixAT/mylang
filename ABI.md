@@ -24,6 +24,13 @@ loads are sign- or zero-extended into the internal word form. Narrow stores writ
 only their typed width. Scalar local stack slots remain eight bytes, so taking
 the address of a narrow local points at its low-addressed value bytes.
 
+Volatile integer and pointer accesses use the same one-, two-, four-, or eight-
+byte load/store instruction widths, but remain distinct observable operations
+in the compiler. A volatile store evaluates its pointer before its value and
+temporarily preserves that address using the ordinary expression stack
+discipline. Volatile operations add no calling-convention mechanism and imply
+no atomic or fence instruction.
+
 Pointer `+` and `-` scale their `i64` or `u64` offset by the pointee's completed
 size and use ordinary wrapping 64-bit address arithmetic. Pointer indexing uses
 the same calculation without an array bounds check. `to_address`,

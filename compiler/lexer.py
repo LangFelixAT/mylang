@@ -37,6 +37,8 @@ _KEYWORDS = {
     "ptrcast": TokenKind.PTRCAST,
     "sizeof": TokenKind.SIZEOF,
     "alignof": TokenKind.ALIGNOF,
+    "volatile_load": TokenKind.VOLATILE_LOAD,
+    "volatile_store": TokenKind.VOLATILE_STORE,
 }
 
 _DOUBLE_CHARACTER_TOKENS = {

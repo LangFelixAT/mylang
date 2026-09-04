@@ -41,6 +41,8 @@ from compiler.ast import (
     UnaryOperator,
     TypeSyntax,
     VariableDeclaration,
+    VolatileLoadExpression,
+    VolatileStoreStatement,
     WhileStatement,
 )
 from compiler.tokens import Token, TokenKind
@@ -72,6 +74,8 @@ _TOKEN_NAMES = {
     TokenKind.PTRCAST: "'ptrcast'",
     TokenKind.SIZEOF: "'sizeof'",
     TokenKind.ALIGNOF: "'alignof'",
+    TokenKind.VOLATILE_LOAD: "'volatile_load'",
+    TokenKind.VOLATILE_STORE: "'volatile_store'",
     TokenKind.IDENTIFIER: "identifier",
     TokenKind.INTEGER: "integer",
     TokenKind.LEFT_PAREN: "'('",
@@ -299,6 +303,8 @@ class _Parser:
             return self._parse_break_statement()
         if self._check(TokenKind.CONTINUE):
             return self._parse_continue_statement()
+        if self._check(TokenKind.VOLATILE_STORE):
+            return self._parse_volatile_store_statement()
         return self._parse_expression_or_assignment_statement()
 
     def _parse_block_statement(self) -> BlockStatement:
@@ -329,6 +335,20 @@ class _Parser:
         self._consume(TokenKind.SEMICOLON)
         return ContinueStatement(
             location=SourceLocation(line=token.line, column=token.column)
+        )
+
+    def _parse_volatile_store_statement(self) -> VolatileStoreStatement:
+        token = self._consume(TokenKind.VOLATILE_STORE)
+        self._consume(TokenKind.LEFT_PAREN)
+        pointer = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        value = self._parse_expression()
+        self._consume(TokenKind.RIGHT_PAREN)
+        self._consume(TokenKind.SEMICOLON)
+        return VolatileStoreStatement(
+            pointer=pointer,
+            value=value,
+            location=SourceLocation(line=token.line, column=token.column),
         )
 
     def _parse_expression_or_assignment_statement(
@@ -662,6 +682,9 @@ class _Parser:
         if self._peek().kind in {TokenKind.SIZEOF, TokenKind.ALIGNOF}:
             return self._parse_layout_query_expression()
 
+        if self._check(TokenKind.VOLATILE_LOAD):
+            return self._parse_volatile_load_expression()
+
         if self._check(TokenKind.LEFT_PAREN):
             self._advance()
             expression = self._parse_expression()
@@ -783,6 +806,16 @@ class _Parser:
                 line=operator_token.line,
                 column=operator_token.column,
             ),
+        )
+
+    def _parse_volatile_load_expression(self) -> VolatileLoadExpression:
+        token = self._consume(TokenKind.VOLATILE_LOAD)
+        self._consume(TokenKind.LEFT_PAREN)
+        pointer = self._parse_expression()
+        self._consume(TokenKind.RIGHT_PAREN)
+        return VolatileLoadExpression(
+            pointer=pointer,
+            location=SourceLocation(line=token.line, column=token.column),
         )
 
     def _consume(self, kind: TokenKind) -> Token:

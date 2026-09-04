@@ -32,6 +32,8 @@ from compiler.ast import (
     UnaryExpression,
     UnaryOperator,
     VariableDeclaration,
+    VolatileLoadExpression,
+    VolatileStoreStatement,
     WhileStatement,
 )
 from compiler.types import (
@@ -83,6 +85,8 @@ def _expression_tree(expression: Expression) -> Iterator[Expression]:
         yield from _expression_tree(expression.right)
     elif isinstance(expression, UnaryExpression | ConversionExpression):
         yield from _expression_tree(expression.operand)
+    elif isinstance(expression, VolatileLoadExpression):
+        yield from _expression_tree(expression.pointer)
     elif isinstance(expression, CallExpression):
         for argument in expression.arguments:
             yield from _expression_tree(argument)
@@ -106,6 +110,9 @@ def _block_expressions(block: Block) -> Iterator[Expression]:
         elif isinstance(statement, AssignmentStatement):
             yield from _expression_tree(statement.target)
             yield from _expression_tree(statement.expression)
+        elif isinstance(statement, VolatileStoreStatement):
+            yield from _expression_tree(statement.pointer)
+            yield from _expression_tree(statement.value)
         elif isinstance(statement, ExpressionStatement | ReturnStatement):
             yield from _expression_tree(statement.expression)
         elif isinstance(statement, BlockStatement):
@@ -274,6 +281,17 @@ def _generate_function(
             )
             continue
 
+        if isinstance(statement, VolatileStoreStatement):
+            instructions.extend(
+                _generate_volatile_store(
+                    statement,
+                    local_offsets,
+                    analysis,
+                    label_ids,
+                )
+            )
+            continue
+
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
                 _generate_expression(
@@ -358,6 +376,11 @@ def _block_contains_call(block: Block) -> bool:
             or _expression_contains_call(statement.expression)
         ):
             return True
+        if isinstance(statement, VolatileStoreStatement) and (
+            _expression_contains_call(statement.pointer)
+            or _expression_contains_call(statement.value)
+        ):
+            return True
         if isinstance(statement, ExpressionStatement) and _expression_contains_call(
             statement.expression
         ):
@@ -396,6 +419,8 @@ def _expression_contains_call(expression: Expression) -> bool:
         )
     if isinstance(expression, ConversionExpression | UnaryExpression):
         return _expression_contains_call(expression.operand)
+    if isinstance(expression, VolatileLoadExpression):
+        return _expression_contains_call(expression.pointer)
     if isinstance(expression, FieldAccessExpression):
         return _expression_contains_call(expression.base)
     if isinstance(expression, StructLiteralExpression):
@@ -808,6 +833,35 @@ def _generate_assignment(
     raise TypeError(f"unsupported assignment target: {type(statement.target).__name__}")
 
 
+def _generate_volatile_store(
+    statement: VolatileStoreStatement,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+) -> list[str]:
+    pointer_type = analysis.type_of(statement.pointer)
+    if not isinstance(pointer_type, PointerType):
+        raise TypeError("volatile store requires a pointer")
+    return [
+        *_generate_expression(
+            statement.pointer,
+            local_offsets,
+            analysis,
+            label_ids,
+        ),
+        "push rax",
+        *_generate_expression(
+            statement.value,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth=1,
+        ),
+        "pop rcx",
+        _store_to_address(pointer_type.pointee),
+    ]
+
+
 def _generate_return(
     statement: ReturnStatement,
     local_offsets: dict[object, int],
@@ -880,6 +934,16 @@ def _generate_control_flow_block(
         if isinstance(statement, AssignmentStatement):
             instructions.extend(
                 _generate_assignment(statement, block_offsets, analysis, label_ids)
+            )
+            continue
+        if isinstance(statement, VolatileStoreStatement):
+            instructions.extend(
+                _generate_volatile_store(
+                    statement,
+                    block_offsets,
+                    analysis,
+                    label_ids,
+                )
             )
             continue
         if isinstance(statement, ExpressionStatement):
@@ -1055,6 +1119,21 @@ def _generate_expression(
             else analysis.alignment_of(queried_type)
         )
         return [f"mov rax, {value}"]
+
+    if isinstance(expression, VolatileLoadExpression):
+        pointer_type = analysis.type_of(expression.pointer)
+        if not isinstance(pointer_type, PointerType):
+            raise TypeError("volatile load requires a pointer")
+        return [
+            *_generate_expression(
+                expression.pointer,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            *_load_from_address(pointer_type.pointee),
+        ]
 
     if isinstance(expression, ArrayLiteralExpression):
         try:

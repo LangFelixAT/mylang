@@ -196,6 +196,12 @@ class LayoutQueryExpression:
     location: SourceLocation | None = field(default=None, compare=False)
 
 
+@dataclass(frozen=True, slots=True)
+class VolatileLoadExpression:
+    pointer: Expression
+    location: SourceLocation
+
+
 Expression: TypeAlias = (
     IntegerLiteral
     | BooleanLiteral
@@ -209,6 +215,7 @@ Expression: TypeAlias = (
     | UnaryExpression
     | ConversionExpression
     | LayoutQueryExpression
+    | VolatileLoadExpression
 )
 
 
@@ -250,6 +257,13 @@ class VariableDeclaration:
 
 
 @dataclass(frozen=True, slots=True)
+class VolatileStoreStatement:
+    pointer: Expression
+    value: Expression
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class BlockStatement:
     body: Block
     location: SourceLocation
@@ -279,6 +293,7 @@ Statement: TypeAlias = (
     | IfStatement
     | WhileStatement
     | VariableDeclaration
+    | VolatileStoreStatement
     | ReturnStatement
 )
 

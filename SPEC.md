@@ -13,8 +13,8 @@ Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
 `else`, `while`, `break`, `continue`, `return`, `struct`, `bitcast`,
-`widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`, and
-`alignof`.
+`widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`,
+`alignof`, `volatile_load`, and `volatile_store`.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -43,12 +43,16 @@ parameter            = type, IDENTIFIER;
 
 block                = "{", { statement }, "}";
 statement            = variable_declaration | assignment_statement
-                     | call_statement | block | if_statement
+                     | call_statement | volatile_load_statement
+                     | volatile_store_statement | block | if_statement
                      | while_statement | return_statement
                      | break_statement | continue_statement;
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
 assignment_statement = expression, "=", expression, ";";
 call_statement       = call_expression, ";";
+volatile_load_statement = volatile_load_expression, ";";
+volatile_store_statement = "volatile_store", "(", expression, ",",
+                           expression, ")", ";";
 if_statement         = "if", "(", expression, ")", block,
                        [ "else", (if_statement | block) ];
 while_statement      = "while", "(", expression, ")", block;
@@ -74,6 +78,7 @@ primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | array_literal
                      | call_expression | struct_literal
                      | conversion_expression | layout_query
+                     | volatile_load_expression
                      | "(", expression, ")";
 call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
 struct_literal       = IDENTIFIER, "{", [ field_initializer_list ], "}";
@@ -88,6 +93,7 @@ conversion_expression = (("bitcast" | "widen" | "truncate"
                           "<", type, ">", "(", expression, ")")
                       | "to_address", "(", expression, ")";
 layout_query         = ("sizeof" | "alignof"), "<", type, ">", "(", ")";
+volatile_load_expression = "volatile_load", "(", expression, ")";
 argument_list        = expression, { ",", expression };
 ```
 
@@ -359,8 +365,30 @@ assume that pointer accesses may alias the same memory, even across explicitly
 converted pointer types. It does not apply C-style strict-
 aliasing assumptions. An inaccessible address may cause a hardware fault, while
 a stale address may access whatever storage currently occupies that address;
-the compiler inserts no hidden validity checks. These ordinary accesses are not
-volatile or atomic, which will be separate machine-facing operations.
+the compiler inserts no hidden validity checks. These ordinary accesses are
+neither volatile nor atomic; those effects require explicit operations.
+
+## Volatile memory access
+
+`volatile_load(pointer)` performs exactly one observable read and returns the
+pointee value. `volatile_store(pointer, value);` evaluates the pointer first,
+then the value, each exactly once, and performs exactly one observable write.
+The value must exactly match the pointee type. A volatile load may also be used
+as a statement when its result is intentionally discarded.
+
+The pointer must point to a fixed-width integer or another raw pointer.
+`bool`, structures, and arrays are deliberately excluded: arbitrary hardware
+bits need not form a canonical Boolean, while aggregate access would not define
+one indivisible machine operation. The access width is the pointee width, from
+one byte through eight bytes. Signed narrow loads sign-extend into the internal
+value form; unsigned narrow loads zero-extend.
+
+Every volatile access is an observable side effect. The compiler must not
+remove, merge, duplicate, or invent one, and volatile accesses occur in source
+order relative to one another. Volatile does not make an access atomic, provide
+inter-thread synchronization, or insert a compiler or CPU memory fence. Those
+are separate future operations. As with ordinary pointer access, an invalid or
+misaligned address can fault when accessed.
 
 ## Variables and scopes
 
@@ -399,9 +427,9 @@ Function names are unique and cannot be overloaded. Calls may refer to functions
 defined later in the same program, and recursion is permitted. A call supplies
 exactly one correctly typed argument per parameter. Structure and array arguments
 and return values have the same by-value semantics as aggregate assignment. Calls
-are expressions; a call
-may also be used as a statement when its result is intentionally ignored. Other
-expressions cannot be statements.
+are expressions; a call may also be used as a statement when its result is
+intentionally ignored. A volatile load may likewise be a statement because the
+read itself is observable. Other expressions cannot be statements.
 
 A hosted program defines exactly one parameterless function named `main` with
 return type `i64`:

@@ -22,7 +22,8 @@ Programs can define functions with typed register and stack parameters, use
 standalone lexical blocks, and work with raw prefix pointer types, address-of,
 typed dereference loads and stores, nested pointers, pointer equality,
 element-scaled `+`/`-`, unchecked pointer indexing, exact `u64` address
-round-trips, and explicit pointer reinterpretation.
+round-trips, explicit pointer reinterpretation, and exact-width
+`volatile_load`/`volatile_store` operations for integer and pointer values.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -85,8 +86,9 @@ foundation is mapped in [tests/POINTER_FOUNDATION.md](tests/POINTER_FOUNDATION.m
 structs are mapped in [tests/STRUCT_FOUNDATION.md](tests/STRUCT_FOUNDATION.md),
 arrays are mapped in [tests/ARRAY_FOUNDATION.md](tests/ARRAY_FOUNDATION.md), and
 address operations are mapped in
-[tests/ADDRESS_FOUNDATION.md](tests/ADDRESS_FOUNDATION.md), and layout queries
-are mapped in [tests/LAYOUT_FOUNDATION.md](tests/LAYOUT_FOUNDATION.md).
+[tests/ADDRESS_FOUNDATION.md](tests/ADDRESS_FOUNDATION.md), layout queries are
+mapped in [tests/LAYOUT_FOUNDATION.md](tests/LAYOUT_FOUNDATION.md), and volatile
+access is mapped in [tests/VOLATILE_FOUNDATION.md](tests/VOLATILE_FOUNDATION.md).
 
 ## Project principles
 

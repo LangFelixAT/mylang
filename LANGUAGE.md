@@ -1014,3 +1014,36 @@ Because a layout result is a `u64`, any array type whose completed size exceeds
 assembler or silently wrapping. The file-backed `examples/layout_queries.my`
 acceptance program combines scalar, pointer, padded-struct, and zero-length-array
 queries before returning 42 as native code.
+
+## Version 26: explicit volatile memory access
+
+Version 26 separates hardware-facing access from ordinary pointer
+dereferencing:
+
+```text
+u32 status = volatile_load(status_register);
+volatile_store(command_register, 1);
+```
+
+`volatile_load(pointer)` is an expression that performs exactly one observable
+read and returns the pointee value. Its result may also be discarded as a
+statement because the access itself remains observable.
+`volatile_store(pointer, value);` is statement-only: it evaluates the pointer
+before the value, each once, then performs exactly one observable write. The
+compiler preserves source order among volatile operations and does not remove,
+merge, duplicate, or invent them.
+
+Volatile access supports fixed-width integer and raw-pointer pointees and uses
+their exact one-, two-, four-, or eight-byte width. `bool` is excluded because
+arbitrary hardware bytes need not contain its canonical zero-or-one
+representation. Arrays and structs are excluded because an aggregate operation
+would require multiple machine accesses and make the meaning of “exactly one”
+ambiguous.
+
+The explicit operation syntax avoids introducing C-style volatile-qualified
+types and shows the hardware interaction at each call site. Volatile is not
+atomic, does not synchronize threads, and inserts no compiler or CPU fence;
+those are separate future facilities. The file-backed
+`examples/volatile_access.my` acceptance program exercises integer widths,
+pointer values, discarded reads, nested pointers, and call operands before
+returning 42 as native code.

@@ -126,6 +126,16 @@ def test_tokenizes_layout_query_keywords() -> None:
     ]
 
 
+def test_tokenizes_volatile_access_keywords() -> None:
+    tokens = tokenize("volatile_load volatile_store")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.VOLATILE_LOAD,
+        TokenKind.VOLATILE_STORE,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     tokens = tokenize("bool flag = true == false != 1 < 2;")
 

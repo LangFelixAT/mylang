@@ -148,7 +148,7 @@ form are deliberately rejected.
 Address conversion accepts arbitrary bit patterns, including zero, without
 validation or memory access. A bad, noncanonical, or misaligned address matters
 when it is dereferenced, not when it is calculated or converted. Pointer
-difference, a null literal, volatile access, and atomic access remain future
+difference, a null literal, atomic access, and explicit fences remain future
 work. Whether raw pointer operations must appear in an `unsafe` region remains
 open.
 
@@ -189,10 +189,19 @@ evaluation subtleties.
 Future layout modes such as C-compatible or packed layout will be requested
 explicitly rather than silently becoming the default for every struct.
 
-Ordinary, volatile, and atomic memory access are separate concepts. Volatile
-operations preserve observable hardware reads and writes; atomic operations
-provide concurrency guarantees. Neither property will be an accidental side
-effect of using an ordinary pointer.
+Ordinary, volatile, and atomic memory access are separate concepts.
+`volatile_load(pointer)` and `volatile_store(pointer, value)` make individual
+hardware-facing accesses explicit at the operation site rather than adding C-
+style type qualifiers whose effects propagate through declarations. Each
+volatile operation produces exactly one source-ordered access. Fixed-width
+integers and raw pointers are supported; `bool` is excluded because arbitrary
+hardware bits need not be canonical, and aggregates are excluded because one
+operation could not promise one indivisible machine access.
+
+Volatile access does not imply atomicity, inter-thread synchronization, or a
+compiler or CPU fence. Those guarantees will use separate explicit operations
+rather than becoming accidental consequences of an ordinary or volatile
+pointer.
 
 ### External boundaries declare their ABI
 

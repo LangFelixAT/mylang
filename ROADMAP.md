@@ -61,7 +61,9 @@ edge cases listed there as open remain to be decided at the relevant milestone.
   reinterpretation. (complete)
 - Compile-time layout queries: `sizeof<T>()` and `alignof<T>()` for every
   complete type, returning exact byte counts as `u64`. (complete)
-- Machine-facing access: separate volatile and atomic operations.
+- Volatile memory access: explicit exact-width integer and pointer loads/stores
+  with observable source-ordered semantics. (complete)
+- Atomic memory access and explicit compiler/CPU fences.
 - External boundaries: explicit calling conventions, foreign layouts, external
   functions, and assembly interoperability.
 

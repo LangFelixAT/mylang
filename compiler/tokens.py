@@ -35,6 +35,8 @@ class TokenKind(Enum):
     PTRCAST = auto()
     SIZEOF = auto()
     ALIGNOF = auto()
+    VOLATILE_LOAD = auto()
+    VOLATILE_STORE = auto()
 
     IDENTIFIER = auto()
     INTEGER = auto()

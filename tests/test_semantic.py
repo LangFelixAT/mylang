@@ -3,7 +3,7 @@ import pytest
 from compiler.lexer import tokenize
 from compiler.parser import parse
 from compiler.semantic import SemanticError, analyze
-from compiler.types import BOOL, I64, U8, U64, ArrayType, PointerType, StructType
+from compiler.types import BOOL, I8, I64, U8, U64, ArrayType, PointerType, StructType
 
 
 def test_analysis_resolves_struct_fields_and_natural_layout() -> None:
@@ -2233,3 +2233,96 @@ def test_rejects_invalid_layout_queries(source: str, message: str) -> None:
         analyze(program)
 
     assert message in str(error.value)
+
+
+def test_volatile_accesses_accept_integer_and_pointer_values() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i8 value = -1;
+    *i8 pointer = &value;
+    i8 loaded = volatile_load(pointer);
+    volatile_store(pointer, loaded);
+    *i8 stored_pointer = pointer;
+    **i8 pointer_pointer = &stored_pointer;
+    *i8 loaded_pointer = volatile_load(pointer_pointer);
+    volatile_store(pointer_pointer, pointer);
+    volatile_load(pointer);
+    return widen<i64>(loaded);
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    statements = program.functions[0].body.statements
+
+    assert analysis.type_of(statements[2].initializer) == I8
+    assert analysis.type_of(statements[6].initializer) == PointerType(I8)
+    assert analysis.type_of(statements[8].expression) == I8
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "i64 value = 0; return volatile_load(value);",
+            "volatile_load requires a pointer, found 'i64'",
+        ),
+        (
+            "bool value = false; *bool pointer = &value; "
+            "volatile_load(pointer); return 42;",
+            "volatile_load requires a pointer to an integer or pointer, found '*bool'",
+        ),
+        (
+            "[1]i64 value = [0]; *[1]i64 pointer = &value; "
+            "volatile_load(pointer); return 42;",
+            "volatile_load requires a pointer to an integer or pointer, "
+            "found '*[1]i64'",
+        ),
+        (
+            "volatile_store(0, 1); return 42;",
+            "volatile_store requires a pointer as its first argument, found 'i64'",
+        ),
+        (
+            "u32 value = 0; *u32 pointer = &value; i32 other = 0; "
+            "volatile_store(pointer, other); return 42;",
+            "volatile_store value must have type 'u32', found 'i32'",
+        ),
+        (
+            "bool value = false; *bool pointer = &value; "
+            "volatile_store(pointer, true); return 42;",
+            "volatile_store requires a pointer to an integer or pointer, found '*bool'",
+        ),
+    ],
+)
+def test_rejects_invalid_volatile_accesses(body: str, message: str) -> None:
+    program = parse(tokenize(f"i64 main() {{ {body} }}"))
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert message in str(error.value)
+
+
+def test_rejects_volatile_aggregate_store() -> None:
+    program = parse(
+        tokenize(
+            """struct Pair { i64 value; }
+i64 main() {
+    Pair value = Pair { value: 0 };
+    *Pair pointer = &value;
+    volatile_store(pointer, value);
+    return 42;
+}
+"""
+        )
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert (
+        "volatile_store requires a pointer to an integer or pointer, found '*Pair'"
+        in str(error.value)
+    )

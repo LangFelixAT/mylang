@@ -52,6 +52,84 @@ i64 main() {
     assert "mov rax, 0" in assembly
 
 
+def test_volatile_accesses_use_exactly_one_width_specific_memory_operation() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i8 signed_byte = 0;
+    u8 byte = 0;
+    i16 signed_word = 0;
+    u16 word = 0;
+    i32 signed_dword = 0;
+    u32 dword = 0;
+    u64 qword = 0;
+    *u64 pointer = &qword;
+    **u64 pointer_slot = &pointer;
+    i8 a = volatile_load(&signed_byte);
+    u8 b = volatile_load(&byte);
+    i16 c = volatile_load(&signed_word);
+    u16 d = volatile_load(&word);
+    i32 e = volatile_load(&signed_dword);
+    u32 f = volatile_load(&dword);
+    u64 g = volatile_load(&qword);
+    *u64 h = volatile_load(pointer_slot);
+    volatile_store(&signed_byte, -1);
+    volatile_store(&byte, 1);
+    volatile_store(&signed_word, -1);
+    volatile_store(&word, 1);
+    volatile_store(&signed_dword, -1);
+    volatile_store(&dword, 1);
+    volatile_store(&qword, 1);
+    volatile_store(pointer_slot, pointer);
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert assembly.count("movsx rax, byte ptr [rax]") == 1
+    assert assembly.count("movzx rax, byte ptr [rax]") == 1
+    assert assembly.count("movsx rax, word ptr [rax]") == 1
+    assert assembly.count("movzx rax, word ptr [rax]") == 1
+    assert assembly.count("movsxd rax, dword ptr [rax]") == 1
+    assert assembly.count("mov eax, dword ptr [rax]") == 1
+    assert assembly.count("mov rax, qword ptr [rax]") == 2
+    assert assembly.count("mov byte ptr [rcx], al") == 2
+    assert assembly.count("mov word ptr [rcx], ax") == 2
+    assert assembly.count("mov dword ptr [rcx], eax") == 2
+    assert assembly.count("mov qword ptr [rcx], rax") == 2
+
+
+def test_volatile_store_evaluates_call_operands_left_to_right() -> None:
+    program = parse(
+        tokenize(
+            """*u32 pointer(*u32 value) {
+    return value;
+}
+
+u32 stored_value() {
+    return 42;
+}
+
+i64 main() {
+    u32 target = 0;
+    volatile_store(pointer(&target), stored_value());
+    return widen<i64>(volatile_load(&target));
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+    main_assembly = assembly[assembly.index("main:") :]
+
+    assert main_assembly.index("call pointer") < main_assembly.index(
+        "call stored_value"
+    )
+
+
 def test_generates_x86_64_bitwise_instructions() -> None:
     program = parse(
         tokenize(
@@ -2001,6 +2079,43 @@ def test_generated_layout_query_program_returns_expected_result(
     analysis = analyze(program)
     assembly_path = tmp_path / "layout_queries.s"
     executable_path = tmp_path / "layout_queries.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_volatile_access_program_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "volatile_access.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "volatile_access.s"
+    executable_path = tmp_path / "volatile_access.exe"
     assembly_path.write_text(generate(program, analysis), encoding="utf-8")
 
     build = subprocess.run(
