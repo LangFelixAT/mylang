@@ -45,7 +45,9 @@ deterministic zero padding, natural layout, and ordinary aggregate value
 semantics. Pointer globals and pointer fields may use absolute addresses or
 relocatable addresses of globals and their statically selected fields/elements;
 the assembler and linker resolve symbolic addresses without runtime startup
-code.
+code. Independent source units can be compiled in explicit `--library` mode
+without `main`, assembled separately, and linked through their declared public
+function and data symbols; private names remain local to each object.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -94,6 +96,16 @@ $LASTEXITCODE
 
 The final command prints `42`.
 
+Compile a source unit that does not define `main` with:
+
+```powershell
+python -m compiler examples/separate_library.my --library -o separate_library.s
+python -m compiler examples/separate_main.my -o separate_main.s
+clang -c separate_library.s -o separate_library.obj
+clang -c separate_main.s -o separate_main.obj
+clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" separate_library.obj separate_main.obj -o separate.exe
+```
+
 ## Development
 
 The bootstrap compiler is a Python 3.12 package in `compiler/`. Run its command
@@ -132,6 +144,8 @@ Pointer-valued global initialization and relocations are mapped in
 [tests/POINTER_GLOBAL_INITIALIZER_FOUNDATION.md](tests/POINTER_GLOBAL_INITIALIZER_FOUNDATION.md).
 Imported and exported data symbols are mapped in
 [tests/GLOBAL_LINKAGE_FOUNDATION.md](tests/GLOBAL_LINKAGE_FOUNDATION.md).
+Independent source-unit compilation is mapped in
+[tests/SEPARATE_COMPILATION_FOUNDATION.md](tests/SEPARATE_COMPILATION_FOUNDATION.md).
 
 ## Project principles
 

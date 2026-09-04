@@ -315,8 +315,8 @@ def _build_struct_types(
     return struct_types, layouts
 
 
-def analyze(program: Program) -> Analysis:
-    """Validate names and types in a complete program."""
+def analyze(program: Program, *, require_main: bool = True) -> Analysis:
+    """Validate names and types in a source unit."""
 
     struct_types, struct_layouts = _build_struct_types(program.structs)
     globals_: dict[str, Type] = {}
@@ -473,8 +473,9 @@ def analyze(program: Program) -> Analysis:
             )
         functions[function.name] = signature
 
-    if "main" not in functions or isinstance(
-        functions["main"].declaration, ExternalFunctionDeclaration
+    if require_main and (
+        "main" not in functions
+        or isinstance(functions["main"].declaration, ExternalFunctionDeclaration)
     ):
         raise SemanticError("program must define a 'main' function")
 

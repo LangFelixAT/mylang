@@ -72,7 +72,7 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Private initialized globals with static storage, natural alignment, and
   addressable RIP-relative access. (complete)
 
-### Static data and linkage (current)
+### Static data and linkage (complete)
 
 - Evaluate pure scalar expressions at compile time using the same defined
   arithmetic semantics as runtime evaluation. (complete)
@@ -81,7 +81,7 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Support pointer/address initializers through linker relocations. (complete)
 - Import and explicitly export global variables. (complete)
 - Compile and link multiple MyLang source units through declared public
-  boundaries.
+  boundaries. (complete)
 
 ### Foreign interoperability (later)
 

@@ -181,6 +181,25 @@ external provider or consumer is responsible for using the exact symbol and a
 compatible allocation. Neither assembler nor linker checks the declared MyLang
 type.
 
+## Separate source units
+
+The compiler emits one assembly file per MyLang source unit. A normal
+invocation requires and exports a valid hosted `main` definition; `--library`
+removes only the requirement that `main` exist and emits no implicit
+`.globl main` when it is absent. Each assembly file can be assembled to its own
+object file before linking.
+
+Unmarked functions and globals become object-local symbols, so separate units
+may reuse their names without collision. Exported and imported symbols preserve
+their exact names and are resolved only by the linker. No MyLang type
+information is currently written to the object file: matching function
+signatures, aggregate definitions, layouts, and global types are a source-level
+contract that independently compiled units must state consistently.
+
+Every global definition is already represented completely by `.data`, `.bss`,
+and relocations in its own object. Separate compilation therefore adds no
+constructor, hidden startup function, or cross-unit initialization order.
+
 ## External Win64 symbols
 
 `extern "win64" T name(parameters);` imports an unmangled symbol using the

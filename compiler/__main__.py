@@ -37,6 +37,11 @@ def create_argument_parser() -> argparse.ArgumentParser:
         required=True,
         help="Assembly file to write.",
     )
+    parser.add_argument(
+        "--library",
+        action="store_true",
+        help="Compile a source unit without requiring a main function.",
+    )
     return parser
 
 
@@ -53,7 +58,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         program = parse(tokenize(source))
-        analysis = analyze(program)
+        analysis = analyze(program, require_main=not arguments.library)
     except (LexerError, ParserError, SemanticError) as error:
         print(f"{arguments.source}:{error}", file=sys.stderr)
         return 1

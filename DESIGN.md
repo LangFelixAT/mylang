@@ -32,6 +32,20 @@ The explicit forms avoid C's implicit external linkage and separate data
 linkage from source-order visibility. Data linkage currently accepts only the
 MyLang layout contract; foreign layouts remain future explicit work.
 
+### Source units are independently compiled
+
+Each compiler invocation has one source unit and no access to another unit's
+syntax or semantic analysis. Private definitions become object-local symbols
+and may repeat across units. Only explicit `extern`/`export` contracts cross
+that boundary. This keeps the underlying object/linker model visible and avoids
+requiring a module system before it has a concrete organizational role.
+
+Hosted compilation requires `i64 main()` by default. Explicit `--library` mode
+allows a unit without an entry point but does not weaken any other type,
+control-flow, initializer, or linkage check. Separately compiled units must
+repeat compatible struct and signature declarations; the native linker cannot
+verify their MyLang types.
+
 ### Only calls are expression statements
 
 `perform();` is useful when a function's result is intentionally ignored.
@@ -303,10 +317,8 @@ implementation milestone:
   values, including relocatable addresses of local or imported globals and
   static subobjects. Imports and exports use the MyLang data-layout contract;
   foreign data layouts are not implemented.
-- The compiler accepts one MyLang source file; separately assembled code can
-  satisfy `extern "mylang"` declarations at link time.
 - Win64 imports support scalar signatures only. Win64 exports, foreign
-  aggregate ABI rules, and separate MyLang compilation are not implemented.
+  aggregate ABI rules are not implemented.
 - Hosted output relies on Clang/LLD to assemble and link textual assembly.
 - The internal calling convention is not a Windows foreign-function interface.
 - Diagnostics stop after the first error and do not yet display source excerpts.

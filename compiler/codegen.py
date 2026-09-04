@@ -221,12 +221,20 @@ def generate(program: Program, analysis: Analysis | None = None) -> str:
         and declaration.export_abi is not None
     )
     global_sections = _generate_global_sections(program, analysis)
+    entry_export = (
+        [".globl main"]
+        if any(
+            isinstance(function, Function) and function.name == "main"
+            for function in program.functions
+        )
+        else []
+    )
     return "\n".join(
         [
             ".intel_syntax noprefix",
             *global_sections,
             ".text",
-            ".globl main",
+            *entry_export,
             *externals,
             *exports,
             *functions,

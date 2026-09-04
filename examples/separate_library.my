@@ -1,0 +1,16 @@
+struct Pair {
+    u64 left;
+    u64 right;
+}
+
+export "mylang" u64 shared_value = 20;
+u64 private_value = 2;
+
+export "mylang" Pair add_private(Pair value) {
+    value.right = value.right + private_value;
+    return value;
+}
+
+export "mylang" u64 total(Pair value) {
+    return value.left + value.right + shared_value;
+}

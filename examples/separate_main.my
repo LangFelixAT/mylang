@@ -1,0 +1,18 @@
+struct Pair {
+    u64 left;
+    u64 right;
+}
+
+extern "mylang" u64 shared_value;
+extern "mylang" Pair add_private(Pair value);
+extern "mylang" u64 total(Pair value);
+
+u64 private_value = 18;
+*u64 shared_value_pointer = &shared_value;
+
+i64 main() {
+    Pair value = Pair { left: private_value, right: 0 };
+    Pair completed = add_private(value);
+    *shared_value_pointer = 22;
+    return bitcast<i64>(total(completed));
+}

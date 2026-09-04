@@ -1331,3 +1331,35 @@ external symbol for the linker to resolve.
 directions in one native program. MyLang writes an assembly-defined global
 through both a direct reference and a statically relocated pointer, while
 assembly reads a MyLang-exported global; their values combine to return 42.
+
+## Version 36: separate MyLang compilation
+
+Version 36 turns the existing symbol contracts into a complete MyLang-to-
+MyLang build path. The command-line compiler still processes exactly one source
+file at a time, but `--library` permits a unit with no hosted entry point:
+
+```powershell
+python -m compiler separate_library.my --library -o separate_library.s
+python -m compiler separate_main.my -o separate_main.s
+```
+
+Normal mode continues to require `i64 main()`. Library mode removes only that
+existence requirement: a present `main` still receives its exact signature
+checks, and all other semantic validation is unchanged. The backend emits
+`.globl main` only for a unit that actually defines it.
+
+Each generated assembly file is assembled to an independent object. Private
+symbols are object-local, allowing different units to use the same helper or
+global name. Explicit `extern "mylang"` and `export "mylang"` declarations are
+the cross-unit boundary. Because object files currently contain no MyLang type
+metadata, matching function signatures, global types, and separately repeated
+nominal struct layouts are a contract between the source files rather than
+something the linker verifies.
+
+All initializers remain complete static object data, so separate compilation
+introduces neither a hidden runtime nor initialization ordering.
+`examples/separate_library.my` and `examples/separate_main.my` are compiled in
+separate compiler processes and assembled into separate objects. They exchange
+aggregate arguments and returns, a mutable exported global, and a relocation to
+that global while deliberately reusing one private symbol name; the linked
+program returns 42.

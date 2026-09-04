@@ -19,6 +19,7 @@ def test_module_entry_point_displays_help() -> None:
 
     assert result.returncode == 0
     assert "Compile MyLang source code." in result.stdout
+    assert "--library" in result.stdout
 
 
 def test_module_entry_point_displays_version() -> None:

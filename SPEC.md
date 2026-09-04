@@ -247,6 +247,10 @@ A `struct` declaration introduces a nominal type. Two separately declared
 structures are different types even when they contain identically named and
 typed fields. Structure names may be used anywhere a type is accepted, and
 definitions may refer to structures declared elsewhere in the same source file.
+Across independently compiled source units, matching structure declarations
+remain separately checked nominal types; an external MyLang signature using
+them is an explicit promise that their definitions and layouts agree. The
+linker cannot validate that promise.
 
 A structure must contain at least one field, and field names are unique within
 the structure. A structure may contain another structure by value. Direct or
@@ -650,8 +654,8 @@ Win64 exports require a future Win64 function-entry implementation. `main` is
 exported implicitly by the hosted contract and rejects a redundant explicit
 export.
 
-A hosted program defines exactly one parameterless function named `main` with
-return type `i64`:
+A hosted program contains exactly one parameterless function named `main` with
+return type `i64` across all linked source units:
 
 ```text
 i64 main() {
@@ -659,9 +663,20 @@ i64 main() {
 }
 ```
 
-Its result becomes the hosted process exit status. The current command-line
-compiler accepts one MyLang source file; unresolved external declarations may
-be satisfied by additional object or assembly inputs passed to the linker.
+Its result becomes the hosted process exit status. Normal command-line
+compilation requires that the compiled source unit define this entry point.
+`--library` compiles a unit without requiring `main`; if that unit does define
+`main`, its signature is still checked and the symbol is exported normally.
+
+Each compiler invocation reads, parses, checks, and emits assembly for exactly
+one source unit. It does not inspect another unit's declarations or definitions.
+Private function and global symbols are local to their assembled object, so
+their names may repeat in other units. `extern` and `export` exact-name symbols
+form the only current cross-unit boundary; matching names, types, structure
+definitions, layouts, and MyLang calling conventions are promises made by the
+source because the assembler and linker do not type-check them. Static
+initialization remains local and complete, so linking units introduces no
+runtime initialization order.
 
 ## Diagnostics
 
