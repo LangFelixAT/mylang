@@ -62,13 +62,20 @@ The implemented pipeline is:
 MyLang source -> MyLang compiler -> x86-64 assembly -> assembler/linker -> executable
 ```
 
+The planned development sequence is static data and linkage, completion of the
+source-language surface, specification hardening and compiler optimization, a
+freestanding core plus hosted standard-library layer, a freestanding target,
+and finally the bootloader and kernel. The detailed and current sequence lives
+in [ROADMAP.md](ROADMAP.md).
+
 Compile the comprehensive example to assembly with:
 
 ```powershell
 python -m compiler examples/ordinary_control_flow.my -o ordinary_control_flow.s
 ```
 
-Then use Clang and LLD to create and run a freestanding Windows executable:
+Then use Clang and LLD to create and run a runtime-free hosted Windows
+executable:
 
 ```powershell
 clang -fuse-ld=lld -nostdlib "-Wl,/entry:main" "-Wl,/subsystem:console" ordinary_control_flow.s -o ordinary_control_flow.exe

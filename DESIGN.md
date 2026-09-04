@@ -270,12 +270,27 @@ implementation milestone:
 - the exact rules and failure behavior of checked numeric conversions and any
   future checked pointer construction;
 - dedicated null syntax and pointer-difference semantics;
+- the representation, encoding, termination, storage, and mutability rules for
+  character, byte-string, and text-string literals;
+- the relationship among named compile-time constants, `const` values, and
+  pointer mutability;
+- the exact `for` syntax and whether `switch` or another multi-way control-flow
+  construct belongs in the language;
+- the semantics and syntax of enums, unions, function pointers, and type
+  aliases;
+- whether modules/imports should sit above explicit linkage declarations, and
+  what visibility model they use across separately compiled source units;
 - the syntax and layout policy for packed data and foreign representations;
+- the explicit syntax and safety boundaries for inline assembly, symbol names,
+  section placement, alignment, and special function-entry attributes;
 - the boundary between checked slice access and unchecked raw memory;
 - the spelling and scope of any future `unsafe` regions.
 
 ## Temporary implementation boundaries
 
+- Globals currently accept integer and Boolean literal initializers only.
+  General constant evaluation, aggregate globals, pointer relocations, and
+  imported or exported data symbols are not implemented.
 - The compiler accepts one MyLang source file; separately assembled code can
   satisfy `extern "mylang"` declarations at link time.
 - Win64 imports support scalar signatures only. Win64 exports, foreign

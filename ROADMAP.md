@@ -71,17 +71,80 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Explicit MyLang-ABI exports for assembly-to-MyLang calls. (complete)
 - Private integer and Boolean globals with literal initialization, static
   storage, natural alignment, and addressable RIP-relative access. (complete)
+
+### Static data and linkage (current)
+
+- Evaluate pure scalar expressions at compile time using the same defined
+  arithmetic semantics as runtime evaluation.
+- Emit compile-time array and structure initializers into static storage.
+- Support pointer/address initializers through linker relocations.
+- Import and explicitly export global variables.
+- Compile and link multiple MyLang source units through declared public
+  boundaries.
+
+### Foreign interoperability (later)
+
 - Win64 exports, foreign aggregate layouts and ABI classification, and broader
   assembly interoperability.
 
-## 3. Freestanding target
+## 3. Language surface completion
+
+Settle a coherent kernel-capable source language before treating its syntax and
+type system as stable. Features are added only after their semantics and
+low-level costs are explicit.
+
+- Add ordinary iteration syntax, beginning with `for`, and decide whether
+  `switch` or other control-flow forms earn language support.
+- Define character, byte-string, and text-string literals, including encoding,
+  termination, storage, mutability, and escape rules.
+- Add named compile-time constants and decide the roles of enums and unions.
+- Design `const`, pointer mutability, and the boundary between checked slices
+  and raw pointers.
+- Add function pointers and type aliases.
+- Decide whether modules/imports should provide higher-level source
+  organization beyond explicit import/export linkage.
+- Add the minimum explicit low-level facilities required by kernels, including
+  inline assembly and layout/section/alignment attributes.
+- Resolve the remaining open questions in `DESIGN.md` and close this phase with
+  comprehensive acceptance programs.
+
+This phase does not require copying every C feature. Its completion criterion is
+that normal applications, libraries, and kernel code no longer require expected
+major changes to the grammar or core type system.
+
+## 4. Compiler hardening and optimization
+
+- Consolidate a stable versioned language specification.
+- Introduce a typed lower-level intermediate representation and explicit
+  control-flow representation where they make analysis and optimization clear.
+- Preserve a readable unoptimized mode as a correctness reference.
+- Establish representative benchmarks and assembly-quality regression tests.
+- Add constant folding, dead-code elimination, copy propagation, improved
+  instruction selection, register allocation, and later higher-level
+  optimizations incrementally.
+- Improve diagnostics and add debug information without weakening freestanding
+  behavior.
+
+## 5. Standard library
+
+- Build a freestanding core with no operating-system dependency or hidden
+  allocation.
+- Add memory, string/byte, slice, integer, and foundational algorithm support.
+- Keep hosted Windows facilities such as files, terminal I/O, processes, and
+  allocation in a separate platform layer.
+- Use real library programs to expose remaining language gaps and to guide
+  continued optimization with representative workloads.
+
+## 6. Freestanding target
 
 - Generate code without an operating-system runtime.
 - Define the freestanding entry-point contract.
-- Build a small standard library that is optional rather than language-mandated.
+- Reuse the freestanding standard-library core without making it mandatory.
+- Define the executable/object format and linker contract for the bare-metal
+  target.
 - Run compiler-generated code in an emulator.
 
-## 4. Bare metal
+## 7. Bare metal and kernel
 
 - Write a bootloader.
 - Load and enter a MyLang kernel.
