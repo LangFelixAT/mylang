@@ -59,7 +59,7 @@ scalar_type          = "i8" | "u8" | "i16" | "u16"
 parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
 global_variable_declaration =
-                       scalar_type, IDENTIFIER, "=", expression, ";";
+                       type, IDENTIFIER, "=", expression, ";";
 
 block                = "{", { statement }, "}";
 statement            = variable_declaration | assignment_statement
@@ -504,10 +504,10 @@ are observable and may be used as statements when their result is discarded.
 Every variable declaration has an initializer. The initializer is evaluated
 before the new name becomes visible. Parameters and variables are mutable.
 
-A top-level integer or Boolean declaration defines a mutable global variable
-with static storage duration. Its storage exists for the complete execution of
-the program. Its initializer must be a compile-time scalar expression with the
-declared type.
+A top-level integer, Boolean, array, or structure declaration defines a mutable
+global variable with static storage duration. Its storage exists for the
+complete execution of the program. Its initializer must be a compile-time
+expression with the declared type.
 
 A scalar constant expression may recursively contain integer and Boolean
 literals; `-`, `~`, and `!`; every scalar arithmetic, bitwise, shift,
@@ -523,11 +523,25 @@ or remainder by zero is a compile-time diagnostic because it cannot produce a
 stored value.
 
 Variable references, function calls, address-taking, dereferencing, indexing,
-field access, aggregate literals, volatile or atomic operations, and
-pointer/address conversions are not scalar constant expressions. In
+field access, volatile or atomic operations, and pointer/address conversions
+are not scalar constant expressions. In
 particular, one mutable global cannot initialize another; named compile-time
-constants are a later language feature. Global arrays, structures, and pointer
-initializers are also deferred.
+constants are a later language feature.
+
+An array literal is a constant expression when each of its element expressions
+is constant. Explicit elements retain their ordinary left-to-right order. A
+repetition expression is evaluated once and its immutable constant value is
+copied into every element; a zero-count repetition still evaluates that source
+once. A structure literal is constant when every named field initializer is
+constant. Arrays and structures may nest recursively.
+
+Static aggregate values use the ordinary array and natural structure layouts.
+Integer fields use little-endian byte order on the current x86-64 target, and
+every structure padding byte is initialized to zero. If the complete object
+representation is zero, storage is reserved in `.bss`; otherwise its complete
+representation, including zero padding, is emitted in `.data`. Global pointer
+types and pointer-valued static initializers remain deferred until linker
+relocations are supported.
 
 All globals are known while every function body is checked, independent of
 source order. A local variable or parameter may shadow a global. Global names

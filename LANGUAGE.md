@@ -1228,3 +1228,40 @@ remain forbidden even in a skipped branch.
 `examples/constant_expressions.my` exercises arithmetic, wrapping, conversions,
 layout queries, comparison, short-circuiting, and `.data`/`.bss` selection
 before returning 42 as native code.
+
+## Version 33: aggregate global variables
+
+Version 33 extends typed constants and static storage recursively:
+
+```text
+struct Header {
+    u8 tag;
+    u64 length;
+}
+
+[4]u8 magic = [0x7f, 0x45, 0x4c, 0x46];
+Header header = Header { tag: 1, length: 42 };
+```
+
+Array constants contain one typed constant per element. Structure constants
+retain one named value per field in resolved layout order. Their object
+representations use ordinary contiguous array layout and natural structure
+layout, little-endian integer bytes, and deterministic zero bytes for every
+structure padding region.
+
+Explicit array elements remain ordered. A repetition expression is evaluated
+once and its immutable constant result is reused for every element, including
+the required evaluation for a zero-count repetition. Nested arrays and
+structures are supported without a special depth limit.
+
+Aggregate globals use `.bss` when their complete representation is zero and
+`.data` otherwise. A global aggregate expression produces its RIP-relative
+address internally, allowing the existing value-copy machinery to provide
+whole-object declarations and assignments, fields, indices, address-taking,
+arguments, and returns without introducing reference semantics.
+
+Pointer-valued static initialization remains excluded because symbolic
+addresses require linker relocations, which are the next static-data milestone.
+`examples/aggregate_globals.my` exercises nested constants, both data sections,
+whole-value copies, mutation, address-taking, and by-value calls before
+returning 42 as native code.

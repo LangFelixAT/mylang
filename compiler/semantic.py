@@ -20,9 +20,9 @@ from compiler.types import (
     resolve_type_syntax,
 )
 from compiler.constants import (
+    ConstantValue,
     ConstantEvaluationError,
-    ScalarConstant,
-    evaluate_scalar_constant,
+    evaluate_constant,
 )
 
 from compiler.ast import (
@@ -97,7 +97,7 @@ class Analysis:
     _struct_types: dict[str, StructType]
     _struct_layouts: dict[str, StructLayout]
     _globals: dict[str, Type]
-    _global_constants: dict[str, ScalarConstant]
+    _global_constants: dict[str, ConstantValue]
     _global_references: set[int]
 
     def type_of(self, expression: Expression) -> Type:
@@ -158,7 +158,7 @@ class Analysis:
 
         return self.layout_of(type_).field(name)
 
-    def global_constant(self, name: str) -> ScalarConstant:
+    def global_constant(self, name: str) -> ConstantValue:
         """Return the typed compile-time initializer for a global."""
 
         return self._global_constants[name]
@@ -331,11 +331,11 @@ def analyze(program: Program) -> Analysis:
             struct_types,
             declaration.location,
         )
-        if not isinstance(global_type, IntegerType | BoolType):
+        if not isinstance(global_type, IntegerType | BoolType | ArrayType | StructType):
             location = declaration.location
             raise SemanticError(
-                f"{location.line}:{location.column}: scalar globals currently "
-                "require an integer or 'bool' type, "
+                f"{location.line}:{location.column}: globals currently require "
+                "an integer, 'bool', array, or struct type, "
                 f"found {format_type(global_type)!r}"
             )
         globals_[declaration.name] = global_type
@@ -491,7 +491,7 @@ def _analyze_global_declaration(
             f"with {format_type(initializer_type)!r}"
         )
     try:
-        constant = evaluate_scalar_constant(initializer, analysis)
+        constant = evaluate_constant(initializer, analysis)
     except ConstantEvaluationError as error:
         location = getattr(error.expression, "location", None) or declaration.location
         raise SemanticError(

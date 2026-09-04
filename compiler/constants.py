@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeAlias
 
 from compiler.ast import (
     BinaryExpression,
@@ -17,11 +17,21 @@ from compiler.ast import (
     LayoutOperator,
     LayoutQueryExpression,
     NameExpression,
+    ArrayLiteralExpression,
+    StructLiteralExpression,
     TypeSyntax,
     UnaryExpression,
     UnaryOperator,
 )
-from compiler.types import BOOL, BoolType, IntegerType, Type
+from compiler.types import (
+    BOOL,
+    ArrayType,
+    BoolType,
+    IntegerType,
+    StructLayout,
+    StructType,
+    Type,
+)
 
 
 class ConstantContext(Protocol):
@@ -34,6 +44,8 @@ class ConstantContext(Protocol):
     def size_of(self, type_: Type) -> int: ...
 
     def alignment_of(self, type_: Type) -> int: ...
+
+    def layout_of(self, type_: StructType) -> StructLayout: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +85,37 @@ class ScalarConstant:
         return self.bits
 
 
+@dataclass(frozen=True, slots=True)
+class ArrayConstant:
+    """A recursively typed sequence of compile-time element values."""
+
+    type: ArrayType
+    elements: tuple[ConstantValue, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.elements) != self.type.length:
+            raise ValueError("array constant element count does not match its type")
+
+
+@dataclass(frozen=True, slots=True)
+class ConstantField:
+    """One named field value within a structure constant."""
+
+    name: str
+    value: ConstantValue
+
+
+@dataclass(frozen=True, slots=True)
+class StructConstant:
+    """A nominal structure value ordered by its resolved layout."""
+
+    type: StructType
+    fields: tuple[ConstantField, ...]
+
+
+ConstantValue: TypeAlias = ScalarConstant | ArrayConstant | StructConstant
+
+
 class ConstantEvaluationError(ValueError):
     """Raised when an expression cannot produce a compile-time scalar value."""
 
@@ -81,13 +124,80 @@ class ConstantEvaluationError(ValueError):
         super().__init__(message)
 
 
-def evaluate_scalar_constant(
+def evaluate_constant(
     expression: Expression,
     context: ConstantContext,
-) -> ScalarConstant:
-    """Evaluate an already type-checked scalar expression."""
+) -> ConstantValue:
+    """Evaluate an already type-checked constant expression."""
 
     _validate_constant_expression(expression)
+    return _evaluate_constant(expression, context)
+
+
+def constant_bytes(
+    constant: ConstantValue,
+    context: ConstantContext,
+) -> bytes:
+    """Serialize a constant to its exact little-endian memory representation."""
+
+    if isinstance(constant, ScalarConstant):
+        byte_count = (
+            constant.type.width // 8 if isinstance(constant.type, IntegerType) else 1
+        )
+        return constant.bits.to_bytes(byte_count, byteorder="little")
+    if isinstance(constant, ArrayConstant):
+        return b"".join(
+            constant_bytes(element, context) for element in constant.elements
+        )
+    if isinstance(constant, StructConstant):
+        layout = context.layout_of(constant.type)
+        result = bytearray(layout.size)
+        constant_fields = {field.name: field.value for field in constant.fields}
+        for field in layout.fields:
+            field_bytes = constant_bytes(constant_fields[field.name], context)
+            end = field.offset + len(field_bytes)
+            result[field.offset : end] = field_bytes
+        return bytes(result)
+    raise TypeError(f"unsupported constant: {type(constant).__name__}")
+
+
+def _evaluate_constant(
+    expression: Expression,
+    context: ConstantContext,
+) -> ConstantValue:
+    if isinstance(expression, ArrayLiteralExpression):
+        array_type = context.type_of(expression)
+        if not isinstance(array_type, ArrayType):
+            raise TypeError("array literal must have an array type")
+        if expression.repeat_count is not None:
+            if len(expression.elements) != 1:
+                raise TypeError("array repetition must contain one element")
+            element = _evaluate_constant(expression.elements[0], context)
+            return ArrayConstant(array_type, (element,) * array_type.length)
+        return ArrayConstant(
+            array_type,
+            tuple(
+                _evaluate_constant(element, context) for element in expression.elements
+            ),
+        )
+    if isinstance(expression, StructLiteralExpression):
+        struct_type = context.type_of(expression)
+        if not isinstance(struct_type, StructType):
+            raise TypeError("struct literal must have a struct type")
+        initializers = {
+            initializer.name: initializer.expression
+            for initializer in expression.fields
+        }
+        return StructConstant(
+            struct_type,
+            tuple(
+                ConstantField(
+                    field.name,
+                    _evaluate_constant(initializers[field.name], context),
+                )
+                for field in context.layout_of(struct_type).fields
+            ),
+        )
     return _evaluate_scalar_constant(expression, context)
 
 
@@ -174,6 +284,14 @@ def _validate_constant_expression(expression: Expression) -> None:
                 "memory access is not allowed in a constant expression",
             )
         _validate_constant_expression(expression.operand)
+        return
+    if isinstance(expression, ArrayLiteralExpression):
+        for element in expression.elements:
+            _validate_constant_expression(element)
+        return
+    if isinstance(expression, StructLiteralExpression):
+        for initializer in expression.fields:
+            _validate_constant_expression(initializer.expression)
         return
     if isinstance(expression, ConversionExpression):
         if expression.operator not in {

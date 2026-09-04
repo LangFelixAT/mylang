@@ -1,0 +1,47 @@
+struct Pair {
+    i64 left;
+    i64 right;
+}
+
+struct State {
+    u8 tag;
+    Pair pair;
+    [3]u8 bytes;
+    bool ready;
+}
+
+State state = State {
+    tag: 7,
+    pair: Pair { left: 20, right: 22 },
+    bytes: [1, 2, 3],
+    ready: true
+};
+
+[3]i64 values = [14; 3];
+[4]u8 zeroes = [0; 4];
+
+Pair copy_pair(Pair value) {
+    return value;
+}
+
+i64 sum_pair(Pair value) {
+    return value.left + value.right;
+}
+
+i64 main() {
+    State local = state;
+    state = local;
+    state.pair = copy_pair(state.pair);
+    values = [14; 3];
+    values[1] = sum_pair(state.pair);
+    *State state_pointer = &state;
+    *i64 answer_pointer = &values[1];
+    if (
+        (*state_pointer).ready &&
+        (*state_pointer).bytes[2] == 3 &&
+        zeroes[3] == 0
+    ) {
+        return *answer_pointer;
+    }
+    return 1;
+}

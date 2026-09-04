@@ -15,13 +15,14 @@ storage deliberately.
 
 ### Globals start explicit and private
 
-Globals, like locals, require an initializer and are mutable by default. The
-scalar implementation accepts pure typed constant expressions, so startup does
-not hide runtime initialization code or an ordering protocol. Constant
-evaluation uses the same defined arithmetic and short-circuit rules as runtime
-execution. Global linker visibility is private unless a future explicit export
-syntax is added; source-level visibility remains independent of declaration
-order.
+Globals, like locals, require an initializer and are mutable by default.
+Integer, Boolean, array, and structure globals accept recursively typed
+constant expressions, so startup does not hide runtime initialization code or
+an ordering protocol. Constant evaluation uses the same defined arithmetic,
+short-circuit, aggregate-value, and layout rules as runtime execution. Static
+structure padding is deterministically zero. Global linker visibility is
+private unless a future explicit export syntax is added; source-level
+visibility remains independent of declaration order.
 
 ### Only calls are expression statements
 
@@ -290,8 +291,8 @@ implementation milestone:
 
 ## Temporary implementation boundaries
 
-- Globals currently support compile-time integer and Boolean values only.
-  Aggregate globals, pointer relocations, and imported or exported data symbols
+- Globals currently support compile-time integer, Boolean, array, and structure
+  values. Pointer globals, relocations, and imported or exported data symbols
   are not implemented.
 - The compiler accepts one MyLang source file; separately assembled code can
   satisfy `extern "mylang"` declarations at link time.

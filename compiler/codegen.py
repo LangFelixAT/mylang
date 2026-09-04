@@ -55,6 +55,7 @@ from compiler.types import (
     StructType,
     Type,
 )
+from compiler.constants import ScalarConstant, constant_bytes
 from compiler.semantic import Analysis, analyze
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
@@ -227,21 +228,27 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
     directives = {8: ".byte", 16: ".word", 32: ".long", 64: ".quad"}
     for declaration in program.globals:
         type_ = analysis.resolve(declaration.type_syntax)
-        width = _memory_width(type_)
         alignment = analysis.alignment_of(type_)
         alignment_power = alignment.bit_length() - 1
         constant = analysis.global_constant(declaration.name)
-        target = bss if constant.bits == 0 else data
+        image = constant_bytes(constant, analysis)
+        is_all_zero = not any(image)
+        target = bss if is_all_zero else data
         target.extend(
             [
                 f".p2align {alignment_power}",
                 f"{declaration.name}:",
             ]
         )
-        if constant.bits == 0:
-            target.append(f".zero {analysis.size_of(type_)}")
-        else:
+        if is_all_zero:
+            target.append(f".zero {len(image)}")
+        elif isinstance(constant, ScalarConstant):
+            width = _memory_width(type_)
             target.append(f"{directives[width]} {constant.bits}")
+        else:
+            for start in range(0, len(image), 16):
+                chunk = image[start : start + 16]
+                target.append(".byte " + ", ".join(str(byte) for byte in chunk))
 
     sections: list[str] = []
     if data:
@@ -1665,10 +1672,10 @@ def _generate_expression(
     if isinstance(expression, NameExpression):
         expression_type = analysis.type_of(expression)
         if analysis.is_global_reference(expression):
-            return [
-                f"lea rax, [rip + {expression.name}]",
-                *_load_from_address(expression_type),
-            ]
+            instructions = [f"lea rax, [rip + {expression.name}]"]
+            if _is_aggregate_type(expression_type):
+                return instructions
+            return [*instructions, *_load_from_address(expression_type)]
         try:
             offset = local_offsets[expression.name]
         except KeyError as error:

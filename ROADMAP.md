@@ -77,6 +77,7 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Evaluate pure scalar expressions at compile time using the same defined
   arithmetic semantics as runtime evaluation. (complete)
 - Emit compile-time array and structure initializers into static storage.
+  (complete)
 - Support pointer/address initializers through linker relocations.
 - Import and explicitly export global variables.
 - Compile and link multiple MyLang source units through declared public

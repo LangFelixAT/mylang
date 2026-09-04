@@ -61,20 +61,23 @@ needed to evaluate their operand.
 produce a canonical `u64` constant in the ordinary expression-result form.
 They perform no call or memory access.
 
-## Static scalar storage
+## Static storage
 
-An integer or Boolean global occupies its language-visible width rather than
-the eight-byte slot used for scalar locals: one, two, four, or eight bytes for
-integers and one byte for `bool`. Each global has its natural alignment.
-Generated code addresses globals relative to the instruction pointer, so reads,
-writes, address-taking, volatile operations, and atomic operations all reach
-the same static storage without embedding an absolute address.
+An integer or Boolean global occupies its language-visible width rather than the
+eight-byte slot used for scalar locals: one, two, four, or eight bytes for
+integers and one byte for `bool`. Array and structure globals use their ordinary
+complete language layout. Every global has its natural alignment. Generated
+code addresses globals relative to the instruction pointer, so scalar and
+aggregate reads, writes, address-taking, field/index access, volatile
+operations, and atomic operations all reach the same static storage without
+embedding an absolute address.
 
 A nonzero initializer is emitted in the object file's `.data` section. A zero
 initializer reserves space in `.bss`; the program loader supplies zero-filled
-memory without storing those zero bytes in the executable. Scalar globals are
-linker-private in this milestone, so no global-symbol export directive is
-emitted.
+memory without storing those zero bytes in the executable. Aggregate constants
+are serialized in x86-64 little-endian order, and structure padding is
+deterministically zero. Globals are linker-private in this milestone, so no
+global-symbol export directive is emitted.
 
 An aggregate—currently a structure or fixed-size array—occupies its natural
 language-visible size and alignment in a stack frame. Aggregate expressions are

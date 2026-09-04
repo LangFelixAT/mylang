@@ -2692,11 +2692,7 @@ i64 main() {
         ),
         (
             "*u64 pointer = 0; i64 main() { return 42; }",
-            "scalar globals currently require an integer or 'bool' type",
-        ),
-        (
-            "[1]u64 values = [0]; i64 main() { return 42; }",
-            "scalar globals currently require an integer or 'bool' type",
+            "globals currently require an integer, 'bool', array, or struct type",
         ),
         (
             "bool enabled = 1; i64 main() { return 42; }",

@@ -38,7 +38,10 @@ storage, typed constant-expression initialization, source-order-independent
 lookup, local shadowing, and ordinary addressable access. Constant evaluation
 supports scalar operators, explicit integer conversions, layout queries, and
 short-circuiting with the same defined behavior as runtime execution. Zero
-values occupy `.bss` while nonzero values occupy `.data`.
+values occupy `.bss` while nonzero values occupy `.data`. Arrays and structures
+may also live in static storage with recursive constant initialization,
+deterministic zero padding, natural layout, and ordinary aggregate value
+semantics.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -119,6 +122,8 @@ Scalar globals are mapped in
 [tests/GLOBAL_FOUNDATION.md](tests/GLOBAL_FOUNDATION.md).
 Compile-time scalar expressions are mapped in
 [tests/CONSTANT_FOUNDATION.md](tests/CONSTANT_FOUNDATION.md).
+Aggregate globals are mapped in
+[tests/AGGREGATE_GLOBAL_FOUNDATION.md](tests/AGGREGATE_GLOBAL_FOUNDATION.md).
 
 ## Project principles
 
