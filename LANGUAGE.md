@@ -1194,3 +1194,37 @@ reserve loader-zeroed storage in `.bss`. The symbols remain linker-private.
 `examples/scalar_globals.my` combines reads, writes, address-taking, an atomic
 load, source-order-independent lookup, and both storage sections before
 returning 42 as native code.
+
+## Version 32: compile-time scalar expressions
+
+Version 32 replaces the literal-only global initializer restriction with typed
+constant evaluation:
+
+```text
+u8 wrapped_zero = 255 + 1;
+u64 mask = (1 << 8) - 1;
+u64 header_size = sizeof<Header>();
+bool enabled = 20 + 22 == 42;
+```
+
+The evaluator supports every current scalar arithmetic, bitwise, shift,
+comparison, equality, and Boolean operator; integer `bitcast`, `widen`, and
+`truncate` conversions; and layout queries. Values retain an explicit type and
+exact representation bits, so wrapping and signed interpretation cannot leak
+Python's unbounded-integer behavior into generated data.
+
+Runtime and compile-time arithmetic share the language contract. Signed
+division truncates toward zero, `MIN / -1` wraps, remainders follow the
+dividend, oversized shifts use the defined fill value, and narrow results wrap
+at their own width. An evaluated divide or remainder by zero is diagnosed
+during compilation.
+
+Logical operators retain short-circuit evaluation, so a trapping arithmetic
+operation in an unevaluated branch does not execute. Constant eligibility is
+checked across the complete expression, however: calls, variable references,
+memory access, atomic or volatile operations, and pointer/address conversions
+remain forbidden even in a skipped branch.
+
+`examples/constant_expressions.my` exercises arithmetic, wrapping, conversions,
+layout queries, comparison, short-circuiting, and `.data`/`.bss` selection
+before returning 42 as native code.

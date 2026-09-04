@@ -2676,7 +2676,7 @@ i64 main() {
     assert analysis.is_global_reference(global_read)
     assert not analysis.is_global_reference(local_assignment.target)
     assert not analysis.is_global_reference(local_assignment.expression.left)
-    assert analysis.global_value("value") == 42
+    assert analysis.global_constant("value").value == 42
 
 
 @pytest.mark.parametrize(
@@ -2697,10 +2697,6 @@ i64 main() {
         (
             "[1]u64 values = [0]; i64 main() { return 42; }",
             "scalar globals currently require an integer or 'bool' type",
-        ),
-        (
-            "u64 value = 20 + 22; i64 main() { return 42; }",
-            "global initializer must currently be an integer or Boolean literal",
         ),
         (
             "bool enabled = 1; i64 main() { return 42; }",

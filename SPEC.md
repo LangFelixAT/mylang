@@ -59,9 +59,7 @@ scalar_type          = "i8" | "u8" | "i16" | "u16"
 parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
 global_variable_declaration =
-                       scalar_type, IDENTIFIER, "=",
-                       global_initializer, ";";
-global_initializer   = [ "-" ], INTEGER | "true" | "false";
+                       scalar_type, IDENTIFIER, "=", expression, ";";
 
 block                = "{", { statement }, "}";
 statement            = variable_declaration | assignment_statement
@@ -508,9 +506,28 @@ before the new name becomes visible. Parameters and variables are mutable.
 
 A top-level integer or Boolean declaration defines a mutable global variable
 with static storage duration. Its storage exists for the complete execution of
-the program. Global declarations currently require an integer or Boolean
-literal initializer; a signed integer initializer may use unary `-`. General
-constant expressions, pointers, arrays, and structures are deferred.
+the program. Its initializer must be a compile-time scalar expression with the
+declared type.
+
+A scalar constant expression may recursively contain integer and Boolean
+literals; `-`, `~`, and `!`; every scalar arithmetic, bitwise, shift,
+comparison, equality, and logical operator; `bitcast`, `widen`, and
+`truncate`; and `sizeof` or `alignof`. It uses the same contextual typing,
+wrapping, division, remainder, shift, comparison, conversion, and evaluation
+rules as an ordinary runtime expression.
+
+Both operands of `&&` and `||` must use constant-eligible syntax, but evaluation
+still short-circuits. Consequently, a trapping operation in a skipped operand
+does not prevent the expression from being a constant. An evaluated division
+or remainder by zero is a compile-time diagnostic because it cannot produce a
+stored value.
+
+Variable references, function calls, address-taking, dereferencing, indexing,
+field access, aggregate literals, volatile or atomic operations, and
+pointer/address conversions are not scalar constant expressions. In
+particular, one mutable global cannot initialize another; named compile-time
+constants are a later language feature. Global arrays, structures, and pointer
+initializers are also deferred.
 
 All globals are known while every function body is checked, independent of
 source order. A local variable or parameter may shadow a global. Global names

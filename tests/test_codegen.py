@@ -2756,6 +2756,24 @@ def test_scalar_global_storage_matches_every_type_width_and_alignment() -> None:
         assert expected in generate(program)
 
 
+def test_constant_expression_results_select_data_or_bss() -> None:
+    program = parse(
+        tokenize(
+            """u8 wrapped_zero = 255 + 1;
+u64 mask = (1 << 8) - 1;
+bool enabled = 20 + 22 == 42;
+i64 main() { return 42; }
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert ".p2align 0\nwrapped_zero:\n.zero 1" in assembly
+    assert ".p2align 3\nmask:\n.quad 255" in assembly
+    assert ".p2align 0\nenabled:\n.byte 1" in assembly
+
+
 def test_generated_scalar_globals_program_returns_expected_result(
     tmp_path: Path,
 ) -> None:

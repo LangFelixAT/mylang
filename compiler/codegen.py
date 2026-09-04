@@ -230,19 +230,18 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
         width = _memory_width(type_)
         alignment = analysis.alignment_of(type_)
         alignment_power = alignment.bit_length() - 1
-        value = analysis.global_value(declaration.name)
-        target = bss if value == 0 else data
+        constant = analysis.global_constant(declaration.name)
+        target = bss if constant.bits == 0 else data
         target.extend(
             [
                 f".p2align {alignment_power}",
                 f"{declaration.name}:",
             ]
         )
-        if value == 0:
+        if constant.bits == 0:
             target.append(f".zero {analysis.size_of(type_)}")
         else:
-            bit_pattern = value & ((1 << width) - 1)
-            target.append(f"{directives[width]} {bit_pattern}")
+            target.append(f"{directives[width]} {constant.bits}")
 
     sections: list[str] = []
     if data:

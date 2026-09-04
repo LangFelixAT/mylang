@@ -11,7 +11,7 @@ compile, link, execute, and return `42`.
 - [x] Functions see globals regardless of source order, while locals shadow
   globals: `test_scalar_globals_are_visible_regardless_of_source_order_and_can_be_shadowed`.
 - [x] Duplicate top-level names, unsupported aggregate/pointer types,
-  nonliteral initialization, and type mismatches are rejected:
+  runtime-dependent initialization, and type mismatches are rejected:
   `test_rejects_invalid_scalar_globals`.
 - [x] Nonzero and zero globals use `.data` and `.bss` with natural alignment,
   while reads, writes, and address-taking use RIP-relative access:

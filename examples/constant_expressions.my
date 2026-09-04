@@ -1,0 +1,19 @@
+struct Header {
+    u8 tag;
+    i64 payload;
+}
+
+u8 wrapped_zero = 255 + 1;
+u64 mask = (1 << 6) - 1;
+u64 header_size = sizeof<Header>();
+i64 quotient = -7 / 3;
+u8 low_bits = truncate<u8>(bitcast<u64>(-1));
+bool skipped_trap = false && (1 / 0 == 0);
+bool enabled = (20 + 22 == 42) && !(false && (1 % 0 == 0));
+
+i64 main() {
+    if (enabled && wrapped_zero == 0 && header_size == 16) {
+        return bitcast<i64>(mask - 21);
+    }
+    return quotient;
+}

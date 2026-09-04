@@ -69,13 +69,13 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Win64 external calls for scalar register and stack arguments, shadow space,
   alignment, and narrow results. (complete)
 - Explicit MyLang-ABI exports for assembly-to-MyLang calls. (complete)
-- Private integer and Boolean globals with literal initialization, static
+- Private integer and Boolean globals with compile-time initialization, static
   storage, natural alignment, and addressable RIP-relative access. (complete)
 
 ### Static data and linkage (current)
 
 - Evaluate pure scalar expressions at compile time using the same defined
-  arithmetic semantics as runtime evaluation.
+  arithmetic semantics as runtime evaluation. (complete)
 - Emit compile-time array and structure initializers into static storage.
 - Support pointer/address initializers through linker relocations.
 - Import and explicitly export global variables.

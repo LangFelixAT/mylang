@@ -34,9 +34,11 @@ arguments, shadow space, alignment, and canonicalized narrow results.
 `export "mylang"` exposes selected definitions for assembly-to-MyLang calls;
 unmarked helper functions remain linker-private.
 Private mutable integer and Boolean globals provide naturally aligned static
-storage, literal initialization, source-order-independent lookup, local
-shadowing, and ordinary addressable access. Zero values occupy `.bss` while
-nonzero values occupy `.data`.
+storage, typed constant-expression initialization, source-order-independent
+lookup, local shadowing, and ordinary addressable access. Constant evaluation
+supports scalar operators, explicit integer conversions, layout queries, and
+short-circuiting with the same defined behavior as runtime execution. Zero
+values occupy `.bss` while nonzero values occupy `.data`.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -115,6 +117,8 @@ External MyLang-ABI functions are mapped in
 [tests/EXTERNAL_FUNCTION_FOUNDATION.md](tests/EXTERNAL_FUNCTION_FOUNDATION.md).
 Scalar globals are mapped in
 [tests/GLOBAL_FOUNDATION.md](tests/GLOBAL_FOUNDATION.md).
+Compile-time scalar expressions are mapped in
+[tests/CONSTANT_FOUNDATION.md](tests/CONSTANT_FOUNDATION.md).
 
 ## Project principles
 

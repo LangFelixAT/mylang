@@ -19,6 +19,11 @@ from compiler.types import (
     format_type,
     resolve_type_syntax,
 )
+from compiler.constants import (
+    ConstantEvaluationError,
+    ScalarConstant,
+    evaluate_scalar_constant,
+)
 
 from compiler.ast import (
     AtomicCompareExchangeExpression,
@@ -92,7 +97,7 @@ class Analysis:
     _struct_types: dict[str, StructType]
     _struct_layouts: dict[str, StructLayout]
     _globals: dict[str, Type]
-    _global_values: dict[str, int]
+    _global_constants: dict[str, ScalarConstant]
     _global_references: set[int]
 
     def type_of(self, expression: Expression) -> Type:
@@ -153,10 +158,10 @@ class Analysis:
 
         return self.layout_of(type_).field(name)
 
-    def global_value(self, name: str) -> int:
-        """Return the link-time integer representation of a global initializer."""
+    def global_constant(self, name: str) -> ScalarConstant:
+        """Return the typed compile-time initializer for a global."""
 
-        return self._global_values[name]
+        return self._global_constants[name]
 
     def is_global_reference(self, expression: NameExpression) -> bool:
         """Return whether a resolved name expression denotes a global variable."""
@@ -454,7 +459,7 @@ def analyze(program: Program) -> Analysis:
         _struct_types=struct_types,
         _struct_layouts=struct_layouts,
         _globals=globals_,
-        _global_values={},
+        _global_constants={},
         _global_references=set(),
     )
     for declaration in program.globals:
@@ -470,23 +475,6 @@ def _analyze_global_declaration(
     analysis: Analysis,
 ) -> None:
     initializer = declaration.initializer
-    if isinstance(initializer, BooleanLiteral):
-        value = int(initializer.value)
-    elif isinstance(initializer, IntegerLiteral):
-        value = initializer.value
-    elif (
-        isinstance(initializer, UnaryExpression)
-        and initializer.operator is UnaryOperator.NEGATE
-        and isinstance(initializer.operand, IntegerLiteral)
-    ):
-        value = -initializer.operand.value
-    else:
-        location = initializer.location or declaration.location
-        raise SemanticError(
-            f"{location.line}:{location.column}: global initializer must currently "
-            "be an integer or Boolean literal"
-        )
-
     declared_type = analysis._globals[declaration.name]
     initializer_type = _analyze_expression(
         initializer,
@@ -502,7 +490,15 @@ def _analyze_global_declaration(
             f"{declaration.name!r} of type {format_type(declared_type)!r} "
             f"with {format_type(initializer_type)!r}"
         )
-    analysis._global_values[declaration.name] = value
+    try:
+        constant = evaluate_scalar_constant(initializer, analysis)
+    except ConstantEvaluationError as error:
+        location = getattr(error.expression, "location", None) or declaration.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: global initializer "
+            f"is not a constant expression: {error}"
+        ) from None
+    analysis._global_constants[declaration.name] = constant
 
 
 def _analyze_function(
