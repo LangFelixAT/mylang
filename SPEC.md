@@ -13,7 +13,8 @@ Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
 `else`, `while`, `break`, `continue`, `return`, `struct`, `bitcast`,
-`widen`, `truncate`, `to_address`, `from_address`, and `ptrcast`.
+`widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`, and
+`alignof`.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -72,7 +73,8 @@ postfix              = primary, { ".", IDENTIFIER
 primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | array_literal
                      | call_expression | struct_literal
-                     | conversion_expression | "(", expression, ")";
+                     | conversion_expression | layout_query
+                     | "(", expression, ")";
 call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
 struct_literal       = IDENTIFIER, "{", [ field_initializer_list ], "}";
 field_initializer_list = field_initializer, { ",", field_initializer },
@@ -85,6 +87,7 @@ conversion_expression = (("bitcast" | "widen" | "truncate"
                           | "from_address" | "ptrcast"),
                           "<", type, ">", "(", expression, ")")
                       | "to_address", "(", expression, ")";
+layout_query         = ("sizeof" | "alignof"), "<", type, ">", "(", ")";
 argument_list        = expression, { ",", expression };
 ```
 
@@ -271,6 +274,22 @@ element type's alignment, and its size is `N` times the completed element size.
 This naturally preserves padding within struct elements while adding no padding
 between array elements. A zero-length array has size zero but retains its
 element alignment so enclosing layouts remain deterministic.
+
+## Compile-time layout queries
+
+`sizeof<T>()` produces the number of bytes occupied by a value of complete type
+`T`. `alignof<T>()` produces the byte alignment required by `T`. Both are
+compile-time expressions of type `u64`; they evaluate no runtime operand and the
+current backend emits their values as integer constants.
+
+The queried type uses the ordinary recursive type grammar, so scalar, pointer,
+array, nested-array, and nominal struct types are supported. Layout recursively
+uses the size and alignment rules documented for those types. In particular,
+`sizeof<[0]T>()` is zero while `alignof<[0]T>()` is `alignof<T>()`.
+
+A `sizeof` result greater than `2^64 - 1` is a compile-time error rather than
+being truncated. Every alignment supported by the current x86-64 target fits in
+`u64`.
 
 ## Raw pointers and storage locations
 

@@ -28,6 +28,30 @@ main:
     )
 
 
+def test_layout_queries_generate_immediate_constants() -> None:
+    program = parse(
+        tokenize(
+            """struct Header {
+    u8 tag;
+    i64 payload;
+}
+
+i64 main() {
+    return bitcast<i64>(
+        sizeof<Header>() + alignof<Header>() + sizeof<[0]i64>()
+    );
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "mov rax, 16" in assembly
+    assert "mov rax, 8" in assembly
+    assert "mov rax, 0" in assembly
+
+
 def test_generates_x86_64_bitwise_instructions() -> None:
     program = parse(
         tokenize(
@@ -1940,6 +1964,43 @@ def test_generated_address_operations_program_returns_expected_result(
     analysis = analyze(program)
     assembly_path = tmp_path / "address_operations.s"
     executable_path = tmp_path / "address_operations.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_layout_query_program_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "layout_queries.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "layout_queries.s"
+    executable_path = tmp_path / "layout_queries.exe"
     assembly_path.write_text(generate(program, analysis), encoding="utf-8")
 
     build = subprocess.run(

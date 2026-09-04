@@ -23,6 +23,8 @@ from compiler.ast import (
     IfStatement,
     IndexExpression,
     IntegerLiteral,
+    LayoutOperator,
+    LayoutQueryExpression,
     NameExpression,
     Program,
     ReturnStatement,
@@ -1044,6 +1046,15 @@ def _generate_expression(
 
     if isinstance(expression, BooleanLiteral):
         return [f"mov rax, {int(expression.value)}"]
+
+    if isinstance(expression, LayoutQueryExpression):
+        queried_type = analysis.resolve(expression.type_syntax)
+        value = (
+            analysis.size_of(queried_type)
+            if expression.operator is LayoutOperator.SIZEOF
+            else analysis.alignment_of(queried_type)
+        )
+        return [f"mov rax, {value}"]
 
     if isinstance(expression, ArrayLiteralExpression):
         try:

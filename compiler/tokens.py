@@ -33,6 +33,8 @@ class TokenKind(Enum):
     TO_ADDRESS = auto()
     FROM_ADDRESS = auto()
     PTRCAST = auto()
+    SIZEOF = auto()
+    ALIGNOF = auto()
 
     IDENTIFIER = auto()
     INTEGER = auto()

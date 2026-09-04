@@ -28,7 +28,8 @@ nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
 literals, bounds-checked `u64` indexing, nested element places, zero-length
 arrays, and the same complete by-value behavior before programs are translated
-into textual x86-64 assembly:
+into textual x86-64 assembly. Compile-time `sizeof<T>()` and `alignof<T>()`
+queries expose every current type's deterministic layout as `u64`:
 
 ```text
 i64 add(i64 left, i64 right) {
@@ -84,7 +85,8 @@ foundation is mapped in [tests/POINTER_FOUNDATION.md](tests/POINTER_FOUNDATION.m
 structs are mapped in [tests/STRUCT_FOUNDATION.md](tests/STRUCT_FOUNDATION.md),
 arrays are mapped in [tests/ARRAY_FOUNDATION.md](tests/ARRAY_FOUNDATION.md), and
 address operations are mapped in
-[tests/ADDRESS_FOUNDATION.md](tests/ADDRESS_FOUNDATION.md).
+[tests/ADDRESS_FOUNDATION.md](tests/ADDRESS_FOUNDATION.md), and layout queries
+are mapped in [tests/LAYOUT_FOUNDATION.md](tests/LAYOUT_FOUNDATION.md).
 
 ## Project principles
 

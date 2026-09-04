@@ -59,6 +59,8 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Address operations: element-scaled `i64`/`u64` pointer offsets, unchecked
   pointer indexing, explicit integer-pointer conversions, and pointer
   reinterpretation. (complete)
+- Compile-time layout queries: `sizeof<T>()` and `alignof<T>()` for every
+  complete type, returning exact byte counts as `u64`. (complete)
 - Machine-facing access: separate volatile and atomic operations.
 - External boundaries: explicit calling conventions, foreign layouts, external
   functions, and assembly interoperability.

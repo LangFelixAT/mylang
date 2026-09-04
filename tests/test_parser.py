@@ -1235,6 +1235,53 @@ def test_reports_truncated_address_conversion_syntax(source: str, message: str) 
     assert message in str(error.value)
 
 
+def test_parses_layout_queries_over_recursive_type_syntax() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    return bitcast<i64>(sizeof<*[4]i64>() + alignof<[0]i64>());
+}
+"""
+        )
+    )
+
+    conversion = program.functions[0].body.statements[0].expression
+    expression = conversion.operand
+
+    assert isinstance(expression, BinaryExpression)
+    assert isinstance(expression.left, ast.LayoutQueryExpression)
+    assert expression.left.operator is ast.LayoutOperator.SIZEOF
+    assert expression.left.type_syntax == ast.PointerTypeSyntax(
+        pointee=ast.ArrayTypeSyntax(
+            length=4,
+            element_type=ast.NamedTypeSyntax(name="i64"),
+        )
+    )
+    assert isinstance(expression.right, ast.LayoutQueryExpression)
+    assert expression.right.operator is ast.LayoutOperator.ALIGNOF
+    assert expression.right.type_syntax == ast.ArrayTypeSyntax(
+        length=0,
+        element_type=ast.NamedTypeSyntax(name="i64"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("i64 main() { return sizeof", "expected '<', found end of file"),
+        ("i64 main() { return sizeof<", "expected type, found end of file"),
+        ("i64 main() { return alignof<i64", "expected '>', found end of file"),
+        ("i64 main() { return sizeof<i64>", "expected '(', found end of file"),
+        ("i64 main() { return alignof<i64>(", "expected ')', found end of file"),
+    ],
+)
+def test_reports_truncated_layout_query_syntax(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [

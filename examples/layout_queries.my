@@ -1,0 +1,27 @@
+struct Header {
+    u8 tag;
+    i64 payload;
+}
+
+i64 main() {
+    u64 header_size = sizeof<Header>();
+    u64 header_alignment = alignof<Header>();
+    u64 scalar_size = sizeof<i64>();
+    u64 byte_alignment = alignof<u8>();
+    u64 pointer_size = sizeof<*Header>();
+    u64 boolean_size = sizeof<bool>();
+    u64 empty_size = sizeof<[0]i64>();
+    u64 empty_alignment = alignof<[0]i64>();
+
+    if (empty_size == 0 && empty_alignment == 8) {
+        return bitcast<i64>(
+            header_size
+            + header_alignment
+            + scalar_size
+            + byte_alignment
+            + pointer_size
+            + boolean_size
+        );
+    }
+    return 0;
+}

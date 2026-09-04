@@ -23,6 +23,8 @@ from compiler.ast import (
     Function,
     IndexExpression,
     IntegerLiteral,
+    LayoutOperator,
+    LayoutQueryExpression,
     IfStatement,
     NameExpression,
     NamedTypeSyntax,
@@ -68,6 +70,8 @@ _TOKEN_NAMES = {
     TokenKind.TO_ADDRESS: "'to_address'",
     TokenKind.FROM_ADDRESS: "'from_address'",
     TokenKind.PTRCAST: "'ptrcast'",
+    TokenKind.SIZEOF: "'sizeof'",
+    TokenKind.ALIGNOF: "'alignof'",
     TokenKind.IDENTIFIER: "identifier",
     TokenKind.INTEGER: "integer",
     TokenKind.LEFT_PAREN: "'('",
@@ -655,6 +659,9 @@ class _Parser:
         }:
             return self._parse_conversion_expression()
 
+        if self._peek().kind in {TokenKind.SIZEOF, TokenKind.ALIGNOF}:
+            return self._parse_layout_query_expression()
+
         if self._check(TokenKind.LEFT_PAREN):
             self._advance()
             expression = self._parse_expression()
@@ -751,6 +758,27 @@ class _Parser:
             operator=operator,
             target_type_syntax=target_type,
             operand=operand,
+            location=SourceLocation(
+                line=operator_token.line,
+                column=operator_token.column,
+            ),
+        )
+
+    def _parse_layout_query_expression(self) -> LayoutQueryExpression:
+        operator_token = self._advance()
+        operator = (
+            LayoutOperator.SIZEOF
+            if operator_token.kind is TokenKind.SIZEOF
+            else LayoutOperator.ALIGNOF
+        )
+        self._consume(TokenKind.LESS)
+        type_syntax = self._parse_type()
+        self._consume(TokenKind.GREATER)
+        self._consume(TokenKind.LEFT_PAREN)
+        self._consume(TokenKind.RIGHT_PAREN)
+        return LayoutQueryExpression(
+            operator=operator,
+            type_syntax=type_syntax,
             location=SourceLocation(
                 line=operator_token.line,
                 column=operator_token.column,

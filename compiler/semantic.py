@@ -40,6 +40,8 @@ from compiler.ast import (
     IfStatement,
     IndexExpression,
     IntegerLiteral,
+    LayoutOperator,
+    LayoutQueryExpression,
     NameExpression,
     Program,
     ReturnStatement,
@@ -1047,6 +1049,25 @@ def _analyze_expression(
             expression,
             signature.return_type,
         )
+
+    if isinstance(expression, LayoutQueryExpression):
+        operator_location = expression.location or error_location
+        queried_type = _resolve_program_type(
+            expression.type_syntax,
+            analysis._struct_types,
+            operator_location,
+        )
+        if expression.operator is LayoutOperator.SIZEOF:
+            size = analysis.size_of(queried_type)
+            if size > U64.maximum:
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    f"size of {format_type(queried_type)!r} exceeds maximum "
+                    f"'u64' value {U64.maximum}"
+                )
+        else:
+            analysis.alignment_of(queried_type)
+        return _record_expression_type(analysis, expression, U64)
 
     if isinstance(expression, ConversionExpression):
         operator_location = expression.location or error_location

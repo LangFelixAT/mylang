@@ -988,3 +988,29 @@ signed and unsigned pointer offsets, struct-size scaling, pointer subtraction by
 an integer, raw indexing and field places, integer-address round trips, pointer
 reinterpretation, temporary pointer places, and wrapping at the top of the
 64-bit address space before returning 42 as native code.
+
+## Version 25: compile-time layout queries
+
+Version 25 exposes the deterministic layout already used by the compiler:
+
+```text
+u64 bytes = sizeof<[128]u8>();
+u64 alignment = alignof<Header>();
+```
+
+`sizeof<T>()` returns the completed byte size of `T`, while `alignof<T>()`
+returns its required byte alignment. Both accept the ordinary recursive type
+syntax, are compile-time expressions of type `u64`, and generate no runtime
+operation. This deliberately uses one unambiguous type-query form instead of
+C's overloaded type-or-expression `sizeof` syntax.
+
+All currently complete types are supported: fixed-width integers, `bool`, raw
+pointers, fixed-size arrays, and nominal structs. Queries compose through nested
+types. A zero-length array has size zero but keeps its element alignment, just
+as it does when nested inside another aggregate.
+
+Because a layout result is a `u64`, any array type whose completed size exceeds
+`2^64 - 1` is rejected during semantic analysis instead of reaching the
+assembler or silently wrapping. The file-backed `examples/layout_queries.my`
+acceptance program combines scalar, pointer, padded-struct, and zero-length-array
+queries before returning 42 as native code.

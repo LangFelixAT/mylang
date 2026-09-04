@@ -31,6 +31,10 @@ the same calculation without an array bounds check. `to_address`,
 expression-result register; they require no runtime instructions beyond those
 needed to evaluate their operand.
 
+`sizeof<T>()` and `alignof<T>()` are resolved entirely by the compiler and
+produce a canonical `u64` constant in the ordinary expression-result form.
+They perform no call or memory access.
+
 An aggregate—currently a structure or fixed-size array—occupies its natural
 language-visible size and alignment in a stack frame. Aggregate expressions are
 lowered internally as addresses to stable stack storage. Copies move the

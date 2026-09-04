@@ -2176,3 +2176,60 @@ i64 main() {
     assert analysis.alignment_of(empty_type) == 8
     assert marker_layout.size == 8
     assert marker_layout.alignment == 8
+
+
+def test_layout_queries_resolve_every_current_type_and_return_u64() -> None:
+    program = parse(
+        tokenize(
+            """struct Header {
+    u8 tag;
+    i64 payload;
+}
+
+i64 main() {
+    u64 integer_size = sizeof<i32>();
+    u64 boolean_alignment = alignof<bool>();
+    u64 pointer_size = sizeof<*Header>();
+    u64 array_size = sizeof<[3]u16>();
+    u64 struct_alignment = alignof<Header>();
+    u64 empty_size = sizeof<[0]i64>();
+    u64 empty_alignment = alignof<[0]i64>();
+    return 42;
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    declarations = program.functions[0].body.statements[:-1]
+
+    assert all(
+        analysis.type_of(declaration.initializer) == U64 for declaration in declarations
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "i64 main() { return bitcast<i64>(sizeof<Missing>()); }",
+            "unknown type 'Missing'",
+        ),
+        (
+            "i64 main() { i64 size = sizeof<i64>(); return size; }",
+            "cannot initialize variable 'size' of type 'i64' with 'u64'",
+        ),
+        (
+            "i64 main() { return bitcast<i64>(sizeof<[18446744073709551615]u64>()); }",
+            "size of '[18446744073709551615]u64' exceeds maximum 'u64' value "
+            "18446744073709551615",
+        ),
+    ],
+)
+def test_rejects_invalid_layout_queries(source: str, message: str) -> None:
+    program = parse(tokenize(source))
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert message in str(error.value)

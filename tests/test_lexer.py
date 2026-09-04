@@ -116,6 +116,16 @@ def test_tokenizes_explicit_address_conversion_keywords() -> None:
     ]
 
 
+def test_tokenizes_layout_query_keywords() -> None:
+    tokens = tokenize("sizeof alignof")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.SIZEOF,
+        TokenKind.ALIGNOF,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     tokens = tokenize("bool flag = true == false != 1 < 2;")
 

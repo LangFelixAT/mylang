@@ -51,6 +51,13 @@ class ConversionOperator(Enum):
     PTRCAST = auto()
 
 
+class LayoutOperator(Enum):
+    """Compile-time type layout queries supported by the language."""
+
+    SIZEOF = auto()
+    ALIGNOF = auto()
+
+
 @dataclass(frozen=True, slots=True)
 class SourceLocation:
     line: int
@@ -182,6 +189,13 @@ class ConversionExpression:
     location: SourceLocation | None = field(default=None, compare=False)
 
 
+@dataclass(frozen=True, slots=True)
+class LayoutQueryExpression:
+    operator: LayoutOperator
+    type_syntax: TypeSyntax
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
 Expression: TypeAlias = (
     IntegerLiteral
     | BooleanLiteral
@@ -194,6 +208,7 @@ Expression: TypeAlias = (
     | BinaryExpression
     | UnaryExpression
     | ConversionExpression
+    | LayoutQueryExpression
 )
 
 

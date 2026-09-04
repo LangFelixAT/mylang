@@ -179,6 +179,13 @@ largest field alignment. Recursive containment by value is rejected, while
 recursion through a pointer is valid. Structure equality is not synthesized
 implicitly.
 
+Layout is available to source programs through the explicit compile-time
+queries `sizeof<T>()` and `alignof<T>()`. They accept types rather than runtime
+expressions, always return `u64`, and generate no hidden calls or memory access.
+This keeps layout-dependent systems code readable while avoiding C's dual
+`sizeof(type)`/`sizeof expression` forms and their parsing and accidental-
+evaluation subtleties.
+
 Future layout modes such as C-compatible or packed layout will be requested
 explicitly rather than silently becoming the default for every struct.
 
