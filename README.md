@@ -31,8 +31,9 @@ Bodyless `extern "mylang"` declarations can call separately assembled symbols
 through the documented internal ABI while retaining normal signature checks.
 `extern "win64"` adds Windows x64 scalar calls with register and stack
 arguments, shadow space, alignment, and canonicalized narrow results.
-`export "mylang"` exposes selected definitions for assembly-to-MyLang calls;
-unmarked helper functions remain linker-private.
+`export "mylang"` exposes selected function and global definitions;
+`extern "mylang"` imports functions and globals supplied by another linked
+object, while unmarked definitions remain linker-private.
 Private mutable globals provide naturally aligned static storage, typed
 constant-expression initialization, source-order-independent lookup, local
 shadowing, and ordinary addressable access. Constant evaluation
@@ -129,6 +130,8 @@ Aggregate globals are mapped in
 [tests/AGGREGATE_GLOBAL_FOUNDATION.md](tests/AGGREGATE_GLOBAL_FOUNDATION.md).
 Pointer-valued global initialization and relocations are mapped in
 [tests/POINTER_GLOBAL_INITIALIZER_FOUNDATION.md](tests/POINTER_GLOBAL_INITIALIZER_FOUNDATION.md).
+Imported and exported data symbols are mapped in
+[tests/GLOBAL_LINKAGE_FOUNDATION.md](tests/GLOBAL_LINKAGE_FOUNDATION.md).
 
 ## Project principles
 

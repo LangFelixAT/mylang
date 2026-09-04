@@ -47,6 +47,7 @@ from compiler.ast import (
     Expression,
     ExpressionStatement,
     ExternalFunctionDeclaration,
+    ExternalGlobalDeclaration,
     FieldAccessExpression,
     FenceStatement,
     Function,
@@ -341,6 +342,27 @@ def analyze(program: Program) -> Analysis:
                 "an integer, 'bool', pointer, array, or struct type, "
                 f"found {format_type(global_type)!r}"
             )
+        if (
+            isinstance(declaration, ExternalGlobalDeclaration)
+            and declaration.abi != "mylang"
+        ):
+            location = declaration.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"unsupported external global ABI {declaration.abi!r}; "
+                "only 'mylang' is currently supported"
+            )
+        if (
+            isinstance(declaration, GlobalVariableDeclaration)
+            and declaration.export_abi is not None
+            and declaration.export_abi != "mylang"
+        ):
+            location = declaration.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"unsupported global export ABI {declaration.export_abi!r}; "
+                "only 'mylang' is currently supported"
+            )
         globals_[declaration.name] = global_type
 
     functions: dict[str, _FunctionSignature] = {}
@@ -466,7 +488,8 @@ def analyze(program: Program) -> Analysis:
         _global_references=set(),
     )
     for declaration in program.globals:
-        _analyze_global_declaration(declaration, analysis)
+        if isinstance(declaration, GlobalVariableDeclaration):
+            _analyze_global_declaration(declaration, analysis)
     for signature in functions.values():
         if isinstance(signature.declaration, Function):
             _analyze_function(signature, analysis)

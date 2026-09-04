@@ -327,6 +327,18 @@ class GlobalVariableDeclaration:
     type_syntax: TypeSyntax
     initializer: Expression
     location: SourceLocation
+    export_abi: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalGlobalDeclaration:
+    abi: str
+    name: str
+    type_syntax: TypeSyntax
+    location: SourceLocation
+
+
+GlobalDeclaration: TypeAlias = GlobalVariableDeclaration | ExternalGlobalDeclaration
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,4 +435,4 @@ class ExternalFunctionDeclaration:
 class Program:
     functions: tuple[Function | ExternalFunctionDeclaration, ...]
     structs: tuple[StructDefinition, ...] = ()
-    globals: tuple[GlobalVariableDeclaration, ...] = ()
+    globals: tuple[GlobalDeclaration, ...] = ()

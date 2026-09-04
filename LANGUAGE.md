@@ -1299,3 +1299,35 @@ initialization independent of mutable state and runtime ordering.
 `examples/pointer_global_initializers.my` exercises direct, indexed, nested,
 forward, self-referential, converted, and absolute addresses before returning
 42 as native code.
+
+## Version 35: imported and exported global variables
+
+Version 35 extends the explicit function-linkage model to static data:
+
+```text
+extern "mylang" u64 supplied_elsewhere;
+export "mylang" u64 shared_value = 42;
+u64 private_value = 0;
+```
+
+An external declaration introduces a typed place but allocates no storage; the
+generated assembly emits `.extern supplied_elsewhere`. An exported definition
+uses the same constant initialization, layout, `.data`/`.bss` selection, and
+RIP-relative access as a private global, then emits `.globl shared_value`.
+Private definitions remain the default.
+
+The `"mylang"` name identifies an exact symbol and MyLang data-layout contract.
+It is not a calling convention for data, and it does not make the assembler or
+linker verify that another object allocated the declared type correctly.
+Imports and definitions cannot be repeated under the same name within one
+source unit.
+
+Imported objects participate in every existing global operation, including
+ordinary and atomic access and address-taking. A static initializer can point
+at imported storage: the existing relocation representation simply names the
+external symbol for the linker to resolve.
+
+`examples/global_linkage.my` and `examples/global_linkage.s` exercise both
+directions in one native program. MyLang writes an assembly-defined global
+through both a direct reference and a statically relocated pointer, while
+assembly reads a MyLang-exported global; their values combine to return 42.

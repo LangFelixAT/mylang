@@ -13,7 +13,7 @@ accidental reads of indeterminate values and makes a declaration's starting stat
 explicit. Later low-level memory operations may still expose raw or uninitialized
 storage deliberately.
 
-### Globals start explicit and private
+### Global initialization and linkage are explicit
 
 Globals, like locals, require an initializer and are mutable by default.
 Integer, Boolean, pointer, array, and structure globals accept recursively typed
@@ -23,9 +23,14 @@ short-circuit, aggregate-value, and layout rules as runtime execution. Static
 addresses are limited to globals and statically selected subobjects, then
 represented as symbol-plus-byte-addend linker relocations. This permits forward
 and self references without reading mutable global values or inventing startup
-code. Static structure padding is deterministically zero. Global linker
-visibility is private unless a future explicit export syntax is added;
-source-level visibility remains independent of declaration order.
+code. Static structure padding is deterministically zero.
+
+Definitions are linker-private by default. `export "mylang"` opts a definition
+into exact-name external visibility, while `extern "mylang"` declares storage
+supplied by another linked object and performs no allocation or initialization.
+The explicit forms avoid C's implicit external linkage and separate data
+linkage from source-order visibility. Data linkage currently accepts only the
+MyLang layout contract; foreign layouts remain future explicit work.
 
 ### Only calls are expression statements
 
@@ -294,9 +299,10 @@ implementation milestone:
 
 ## Temporary implementation boundaries
 
-- Globals currently support compile-time integer, Boolean, pointer, array, and
-  structure values, including relocatable addresses of globals and static
-  subobjects. Imported or exported data symbols are not implemented.
+- Globals support compile-time integer, Boolean, pointer, array, and structure
+  values, including relocatable addresses of local or imported globals and
+  static subobjects. Imports and exports use the MyLang data-layout contract;
+  foreign data layouts are not implemented.
 - The compiler accepts one MyLang source file; separately assembled code can
   satisfy `extern "mylang"` declarations at link time.
 - Win64 imports support scalar signatures only. Win64 exports, foreign

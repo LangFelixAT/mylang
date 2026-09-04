@@ -69,8 +69,8 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Win64 external calls for scalar register and stack arguments, shadow space,
   alignment, and narrow results. (complete)
 - Explicit MyLang-ABI exports for assembly-to-MyLang calls. (complete)
-- Private integer and Boolean globals with compile-time initialization, static
-  storage, natural alignment, and addressable RIP-relative access. (complete)
+- Private initialized globals with static storage, natural alignment, and
+  addressable RIP-relative access. (complete)
 
 ### Static data and linkage (current)
 
@@ -79,7 +79,7 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Emit compile-time array and structure initializers into static storage.
   (complete)
 - Support pointer/address initializers through linker relocations. (complete)
-- Import and explicitly export global variables.
+- Import and explicitly export global variables. (complete)
 - Compile and link multiple MyLang source units through declared public
   boundaries.
 

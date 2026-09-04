@@ -21,9 +21,10 @@ may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `compiler_fence`, `thread_fence`, `relaxed`, `acquire`, `release`, `acq_rel`,
 and `seq_cst`.
 
-Quoted text currently exists only for an external declaration's ABI name. It
-begins and ends on the same line with `"` and supports no escape sequences.
-Quoted text is not a general expression or runtime string value.
+Quoted text currently exists only for an external or exported declaration's
+linkage/ABI name. It begins and ends on the same line with `"` and supports no
+escape sequences. Quoted text is not a general expression or runtime string
+value.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -39,6 +40,8 @@ diagnostics, while its concrete type is determined during semantic analysis.
 program              = { top_level }, EOF;
 top_level            = struct_definition | function
                      | global_variable_declaration
+                     | external_global_declaration
+                     | exported_global_definition
                      | external_function_declaration
                      | exported_function_definition;
 struct_definition    = "struct", IDENTIFIER, "{",
@@ -60,6 +63,11 @@ parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
 global_variable_declaration =
                        type, IDENTIFIER, "=", expression, ";";
+external_global_declaration =
+                       "extern", STRING, type, IDENTIFIER, ";";
+exported_global_definition =
+                       "export", STRING, type, IDENTIFIER, "=",
+                       expression, ";";
 
 block                = "{", { statement }, "}";
 statement            = variable_declaration | assignment_statement
@@ -504,10 +512,24 @@ are observable and may be used as statements when their result is discarded.
 Every variable declaration has an initializer. The initializer is evaluated
 before the new name becomes visible. Parameters and variables are mutable.
 
-A top-level integer, Boolean, pointer, array, or structure declaration defines
-a mutable global variable with static storage duration. Its storage exists for
-the complete execution of the program. Its initializer must be a compile-time
-expression with the declared type.
+A plain or exported top-level integer, Boolean, pointer, array, or structure
+definition creates a mutable global variable with static storage duration. Its
+storage exists for the complete execution of the program. Its initializer must
+be a compile-time expression with the declared type.
+
+`extern "mylang" T name;` declares a global supplied by another linked object
+and allocates no storage in the current source unit. `export "mylang" T name =
+expression;` defines ordinary initialized storage and makes its exact,
+unmangled name visible to other linked objects. A definition without `export`
+is linker-private. All three forms produce ordinary typed places within their
+source unit, so reads, writes, address-taking, fields, indices, volatile
+operations, atomics, and static address relocations behave uniformly.
+
+`"mylang"` is currently the only data-linkage name. It specifies the symbol and
+MyLang type/layout contract, not a function calling convention. The compiler
+cannot verify that an external provider allocated a compatible object. Every
+top-level name may be declared only once per source unit; an import and a
+definition of the same name are therefore an error.
 
 A scalar constant expression may recursively contain integer and Boolean
 literals; `-`, `~`, and `!`; every scalar arithmetic, bitwise, shift,
@@ -563,10 +585,10 @@ and contains no relocation, storage is reserved in `.bss`; otherwise its
 complete representation, including zero padding and symbolic address slots, is
 emitted in `.data`.
 
-All globals are known while every function body is checked, independent of
-source order. A local variable or parameter may shadow a global. Global names
-must be unique, and a global and function cannot use the same top-level name.
-Globals currently have private linker visibility.
+All globals are known while every initializer and function body is checked,
+independent of source order. A local variable or parameter may shadow a global.
+Global names must be unique, and a global and function cannot use the same
+top-level name.
 
 A function body owns the scope containing its parameters and outermost local
 variables. Every standalone block and every `if`, `else`, and `while` body creates

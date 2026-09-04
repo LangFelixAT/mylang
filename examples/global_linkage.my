@@ -1,0 +1,13 @@
+extern "mylang" u64 assembly_value;
+extern "mylang" i64 assembly_bridge();
+
+export "mylang" u64 mylang_value = 20;
+*u64 assembly_value_pointer = &assembly_value;
+
+i64 main() {
+    assembly_value = 22;
+    if (*assembly_value_pointer != 22) {
+        return 1;
+    }
+    return assembly_bridge();
+}

@@ -25,10 +25,12 @@ from compiler.ast import (
     Expression,
     ExpressionStatement,
     ExternalFunctionDeclaration,
+    ExternalGlobalDeclaration,
     FieldAccessExpression,
     FenceKind,
     FenceStatement,
     Function,
+    GlobalVariableDeclaration,
     IfStatement,
     IndexExpression,
     IntegerLiteral,
@@ -202,11 +204,22 @@ def generate(program: Program, analysis: Analysis | None = None) -> str:
         for function in program.functions
         if isinstance(function, ExternalFunctionDeclaration)
     ]
+    externals.extend(
+        f".extern {declaration.name}"
+        for declaration in program.globals
+        if isinstance(declaration, ExternalGlobalDeclaration)
+    )
     exports = [
         f".globl {function.name}"
         for function in program.functions
         if isinstance(function, Function) and function.export_abi is not None
     ]
+    exports.extend(
+        f".globl {declaration.name}"
+        for declaration in program.globals
+        if isinstance(declaration, GlobalVariableDeclaration)
+        and declaration.export_abi is not None
+    )
     global_sections = _generate_global_sections(program, analysis)
     return "\n".join(
         [
@@ -227,6 +240,8 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
     bss: list[str] = []
     directives = {8: ".byte", 16: ".word", 32: ".long", 64: ".quad"}
     for declaration in program.globals:
+        if isinstance(declaration, ExternalGlobalDeclaration):
+            continue
         type_ = analysis.resolve(declaration.type_syntax)
         alignment = analysis.alignment_of(type_)
         alignment_power = alignment.bit_length() - 1

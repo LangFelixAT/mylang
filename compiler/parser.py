@@ -25,6 +25,7 @@ from compiler.ast import (
     Expression,
     ExpressionStatement,
     ExternalFunctionDeclaration,
+    ExternalGlobalDeclaration,
     FieldAccessExpression,
     FieldInitializer,
     FenceKind,
@@ -197,9 +198,17 @@ class _Parser:
             if self._check(TokenKind.STRUCT):
                 structs.append(self._parse_struct_definition())
             elif self._check(TokenKind.EXTERN):
-                functions.append(self._parse_external_function_declaration())
+                declaration = self._parse_external_declaration()
+                if isinstance(declaration, ExternalFunctionDeclaration):
+                    functions.append(declaration)
+                else:
+                    globals_.append(declaration)
             elif self._check(TokenKind.EXPORT):
-                functions.append(self._parse_exported_function())
+                declaration = self._parse_exported_declaration()
+                if isinstance(declaration, Function):
+                    functions.append(declaration)
+                else:
+                    globals_.append(declaration)
             else:
                 declaration = self._parse_function_or_global()
                 if isinstance(declaration, Function):
@@ -239,21 +248,28 @@ class _Parser:
             location=SourceLocation(line=name.line, column=name.column),
         )
 
-    def _parse_exported_function(self) -> Function:
+    def _parse_exported_declaration(self) -> Function | GlobalVariableDeclaration:
         self._consume(TokenKind.EXPORT)
         abi = self._consume(TokenKind.STRING)
-        return self._parse_function(export_abi=abi.lexeme[1:-1])
-
-    def _parse_function(self, export_abi: str | None = None) -> Function:
-        return_type = self._parse_type()
+        type_syntax = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
-        return self._finish_function(return_type, name, export_abi)
+        if self._check(TokenKind.LEFT_PAREN):
+            return self._finish_function(type_syntax, name, abi.lexeme[1:-1])
+        return self._finish_global(type_syntax, name, abi.lexeme[1:-1])
 
     def _parse_function_or_global(self) -> Function | GlobalVariableDeclaration:
         type_syntax = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
         if self._check(TokenKind.LEFT_PAREN):
             return self._finish_function(type_syntax, name, None)
+        return self._finish_global(type_syntax, name, None)
+
+    def _finish_global(
+        self,
+        type_syntax: TypeSyntax,
+        name: Token,
+        export_abi: str | None,
+    ) -> GlobalVariableDeclaration:
         self._consume(TokenKind.EQUAL)
         initializer = self._parse_expression()
         self._consume(TokenKind.SEMICOLON)
@@ -262,6 +278,7 @@ class _Parser:
             type_syntax=type_syntax,
             initializer=initializer,
             location=SourceLocation(line=name.line, column=name.column),
+            export_abi=export_abi,
         )
 
     def _finish_function(
@@ -281,19 +298,27 @@ class _Parser:
             export_abi=export_abi,
         )
 
-    def _parse_external_function_declaration(
+    def _parse_external_declaration(
         self,
-    ) -> ExternalFunctionDeclaration:
+    ) -> ExternalFunctionDeclaration | ExternalGlobalDeclaration:
         self._consume(TokenKind.EXTERN)
         abi = self._consume(TokenKind.STRING)
-        return_type = self._parse_type()
+        type_syntax = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
+        if not self._check(TokenKind.LEFT_PAREN):
+            self._consume(TokenKind.SEMICOLON)
+            return ExternalGlobalDeclaration(
+                abi=abi.lexeme[1:-1],
+                name=name.lexeme,
+                type_syntax=type_syntax,
+                location=SourceLocation(line=name.line, column=name.column),
+            )
         parameters = self._parse_parameters()
         self._consume(TokenKind.SEMICOLON)
         return ExternalFunctionDeclaration(
             abi=abi.lexeme[1:-1],
             name=name.lexeme,
-            return_type_syntax=return_type,
+            return_type_syntax=type_syntax,
             parameters=parameters,
             location=SourceLocation(line=name.line, column=name.column),
         )

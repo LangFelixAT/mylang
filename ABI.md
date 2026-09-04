@@ -86,8 +86,10 @@ file because the symbol's final address is not yet known; LLD resolves that
 relocation when laying out the executable. The addend is the statically known
 byte offset produced by field layout, array indexing, and element-scaled pointer
 arithmetic. Absolute addresses created with `from_address` need no relocation.
-Globals are linker-private in this milestone, so no global-symbol export
-directive is emitted.
+Private definitions receive no export directive. Imported globals allocate no
+storage and emit `.extern name`. Exported definitions retain the same storage
+layout and emit `.globl name`. All forms preserve the exact source identifier
+without mangling.
 
 An aggregate—currently a structure or fixed-size array—occupies its natural
 language-visible size and alignment in a stack frame. Aggregate expressions are
@@ -163,6 +165,21 @@ linker-visible with `.globl name` and no name mangling. Its entry, parameters,
 return value, registers, and stack follow the same internal convention.
 Unmarked definitions remain local to the generated assembly file. Hosted
 `main` is globally visible without an explicit export.
+
+`extern "mylang" T name;` imports a data symbol without allocating storage.
+`export "mylang" T name = expression;` allocates normally initialized static
+storage and exposes its exact symbol with `.globl`. Unmarked global definitions
+remain linker-private. Imported and exported objects use the ordinary MyLang
+size, alignment, representation, and natural aggregate layout documented
+above; `"mylang"` denotes this data-layout contract rather than a calling
+convention.
+
+Generated accesses remain RIP-relative regardless of linkage. Static
+initializers may take the address of an imported object, producing the same
+eight-byte linker relocation as an address of a locally defined object. The
+external provider or consumer is responsible for using the exact symbol and a
+compatible allocation. Neither assembler nor linker checks the declared MyLang
+type.
 
 ## External Win64 symbols
 
