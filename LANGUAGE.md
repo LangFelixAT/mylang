@@ -943,3 +943,48 @@ rather than complicating the initial language in advance.
 The change does not alter array layout, bounds checking, value semantics, or
 generated x86-64 instructions. Contextual index literals resolve to `u64`, and
 narrower unsigned indices must be widened explicitly before indexing.
+
+## Version 24: address operations
+
+Version 24 makes raw pointers useful for traversing buffers and representing
+machine-provided addresses while retaining familiar C-like arithmetic syntax:
+
+```text
+*i64 next = pointer + 1;
+*i64 previous = pointer - 1;
+i64 value = pointer[index];
+```
+
+The offset to pointer `+` or `-` may be `i64` or `u64` and is scaled by the
+completed pointee size. Address calculation wraps modulo `2^64`; it does not
+perform memory access, bounds checks, alignment checks, or C-style
+allocation-object validation. The pointer must remain the left operand, so the
+historical C forms `index + pointer` and `index[pointer]` are not accepted.
+Pointer-pointer subtraction remains future work.
+
+Pointer indexing requires a `u64` index and produces an unchecked place. This
+contrasts deliberately with fixed-array indexing, whose constant and dynamic
+bounds remain checked. A temporary pointer expression can be indexed and used
+as a place, which permits direct machine-address stores without an unnecessary
+local pointer variable.
+
+Three explicit conversions replace C's universal cast syntax:
+
+```text
+u64 address = to_address(pointer);
+*i64 restored = from_address<*i64>(address);
+*u8 bytes = ptrcast<*u8>(restored);
+```
+
+All three preserve the exact 64 address bits and require no runtime conversion
+instruction. `from_address` accepts any `u64`, including zero, noncanonical
+values, and values misaligned for the requested pointee type. Merely creating or
+changing a raw pointer cannot fault; an invalid address becomes relevant when
+the program dereferences it. A dedicated null literal remains a later
+convenience rather than an implicit integer conversion.
+
+The file-backed `examples/address_operations.my` acceptance program combines
+signed and unsigned pointer offsets, struct-size scaling, pointer subtraction by
+an integer, raw indexing and field places, integer-address round trips, pointer
+reinterpretation, temporary pointer places, and wrapping at the top of the
+64-bit address space before returning 42 as native code.

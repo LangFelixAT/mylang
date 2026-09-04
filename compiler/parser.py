@@ -65,6 +65,9 @@ _TOKEN_NAMES = {
     TokenKind.BITCAST: "'bitcast'",
     TokenKind.WIDEN: "'widen'",
     TokenKind.TRUNCATE: "'truncate'",
+    TokenKind.TO_ADDRESS: "'to_address'",
+    TokenKind.FROM_ADDRESS: "'from_address'",
+    TokenKind.PTRCAST: "'ptrcast'",
     TokenKind.IDENTIFIER: "identifier",
     TokenKind.INTEGER: "integer",
     TokenKind.LEFT_PAREN: "'('",
@@ -646,6 +649,9 @@ class _Parser:
             TokenKind.BITCAST,
             TokenKind.WIDEN,
             TokenKind.TRUNCATE,
+            TokenKind.TO_ADDRESS,
+            TokenKind.FROM_ADDRESS,
+            TokenKind.PTRCAST,
         }:
             return self._parse_conversion_expression()
 
@@ -728,11 +734,16 @@ class _Parser:
             TokenKind.BITCAST: ConversionOperator.BITCAST,
             TokenKind.WIDEN: ConversionOperator.WIDEN,
             TokenKind.TRUNCATE: ConversionOperator.TRUNCATE,
+            TokenKind.TO_ADDRESS: ConversionOperator.TO_ADDRESS,
+            TokenKind.FROM_ADDRESS: ConversionOperator.FROM_ADDRESS,
+            TokenKind.PTRCAST: ConversionOperator.PTRCAST,
         }
         operator = operators[operator_token.kind]
-        self._consume(TokenKind.LESS)
-        target_type = self._parse_type()
-        self._consume(TokenKind.GREATER)
+        target_type = None
+        if operator is not ConversionOperator.TO_ADDRESS:
+            self._consume(TokenKind.LESS)
+            target_type = self._parse_type()
+            self._consume(TokenKind.GREATER)
         self._consume(TokenKind.LEFT_PAREN)
         operand = self._parse_expression()
         self._consume(TokenKind.RIGHT_PAREN)

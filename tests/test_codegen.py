@@ -1904,6 +1904,66 @@ def test_generated_pointer_program_returns_expected_result(tmp_path: Path) -> No
     assert result.returncode == 42
 
 
+def test_pointer_offsets_scale_and_pointer_indices_are_unchecked() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 42;
+    *i64 pointer = &value;
+    u64 address = to_address(pointer);
+    *i64 restored = from_address<*i64>(address);
+    *u8 bytes = ptrcast<*u8>(restored);
+    *i64 typed = ptrcast<*i64>(bytes);
+    *i64 next = typed + 1;
+    return typed[0];
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "imul rax, 8" in assembly
+    assert "ud2" not in assembly
+
+
+def test_generated_address_operations_program_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "address_operations.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "address_operations.s"
+    executable_path = tmp_path / "address_operations.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
 def test_pointer_memory_access_uses_the_pointee_width() -> None:
     program = parse(
         tokenize(

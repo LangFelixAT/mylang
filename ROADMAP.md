@@ -56,8 +56,9 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Fixed-size arrays: recursive `[N]T` types, complete and repetition literals,
   `u64` indexing, value semantics, predictable layout, and bounds traps.
   (complete)
-- Address operations: signed `i64` offsets, explicit pointer offsets, and
-  explicit integer-pointer conversions.
+- Address operations: element-scaled `i64`/`u64` pointer offsets, unchecked
+  pointer indexing, explicit integer-pointer conversions, and pointer
+  reinterpretation. (complete)
 - Machine-facing access: separate volatile and atomic operations.
 - External boundaries: explicit calling conventions, foreign layouts, external
   functions, and assembly interoperability.

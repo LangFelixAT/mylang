@@ -654,10 +654,21 @@ def _generate_index_address(
     stack_depth: int,
 ) -> list[str]:
     base_type = analysis.type_of(expression.base)
-    if not isinstance(base_type, ArrayType):
-        raise TypeError("index base must have an array type")
-    in_bounds_label = f".Lindex_in_bounds{next(label_ids)}"
-    element_size = analysis.size_of(base_type.element_type)
+    if isinstance(base_type, ArrayType):
+        element_type = base_type.element_type
+        in_bounds_label = f".Lindex_in_bounds{next(label_ids)}"
+        bounds_check = [
+            f"cmp rax, {base_type.length}",
+            f"jb {in_bounds_label}",
+            "ud2",
+            f"{in_bounds_label}:",
+        ]
+    elif isinstance(base_type, PointerType):
+        element_type = base_type.pointee
+        bounds_check = []
+    else:
+        raise TypeError("index base must have an array or pointer type")
+    element_size = analysis.size_of(element_type)
     scale = [] if element_size == 1 else [f"imul rax, {element_size}"]
     return [
         *base_instructions,
@@ -669,10 +680,7 @@ def _generate_index_address(
             label_ids,
             stack_depth + 1,
         ),
-        f"cmp rax, {base_type.length}",
-        f"jb {in_bounds_label}",
-        "ud2",
-        f"{in_bounds_label}:",
+        *bounds_check,
         *scale,
         "pop rcx",
         "add rax, rcx",
@@ -693,11 +701,20 @@ def _generate_place_address(
             raise TypeError(f"unknown variable: {expression.name}") from error
         return [_local_address(offset)]
     if isinstance(expression, IndexExpression):
+        base_type = analysis.type_of(expression.base)
+        if isinstance(base_type, ArrayType):
+            base_instructions = _generate_place_address(
+                expression.base, local_offsets, analysis, label_ids, stack_depth
+            )
+        elif isinstance(base_type, PointerType):
+            base_instructions = _generate_expression(
+                expression.base, local_offsets, analysis, label_ids, stack_depth
+            )
+        else:
+            raise TypeError("index base must have an array or pointer type")
         return _generate_index_address(
             expression,
-            _generate_place_address(
-                expression.base, local_offsets, analysis, label_ids, stack_depth
-            ),
+            base_instructions,
             local_offsets,
             analysis,
             label_ids,
@@ -1173,6 +1190,9 @@ def _generate_expression(
         ConversionOperator.BITCAST,
         ConversionOperator.WIDEN,
         ConversionOperator.TRUNCATE,
+        ConversionOperator.TO_ADDRESS,
+        ConversionOperator.FROM_ADDRESS,
+        ConversionOperator.PTRCAST,
     }:
         return _normalize_expression_result(
             _generate_expression(
@@ -1417,6 +1437,39 @@ def _generate_expression(
             expression,
             analysis,
         )
+
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator in {BinaryOperator.ADD, BinaryOperator.SUBTRACT}
+        and isinstance(analysis.type_of(expression.left), PointerType)
+    ):
+        pointer_type = analysis.type_of(expression.left)
+        if not isinstance(pointer_type, PointerType):
+            raise TypeError("pointer arithmetic requires a pointer left operand")
+        element_size = analysis.size_of(pointer_type.pointee)
+        scale = [] if element_size == 1 else [f"imul rax, {element_size}"]
+        instructions = [
+            *_generate_expression(
+                expression.left,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth,
+            ),
+            "push rax",
+            *_generate_expression(
+                expression.right,
+                local_offsets,
+                analysis,
+                label_ids,
+                stack_depth + 1,
+            ),
+            *scale,
+            "pop rcx",
+        ]
+        if expression.operator is BinaryOperator.ADD:
+            return [*instructions, "add rax, rcx"]
+        return [*instructions, "sub rcx, rax", "mov rax, rcx"]
 
     if (
         isinstance(expression, BinaryExpression)

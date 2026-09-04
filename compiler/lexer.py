@@ -32,6 +32,9 @@ _KEYWORDS = {
     "bitcast": TokenKind.BITCAST,
     "widen": TokenKind.WIDEN,
     "truncate": TokenKind.TRUNCATE,
+    "to_address": TokenKind.TO_ADDRESS,
+    "from_address": TokenKind.FROM_ADDRESS,
+    "ptrcast": TokenKind.PTRCAST,
 }
 
 _DOUBLE_CHARACTER_TOKENS = {

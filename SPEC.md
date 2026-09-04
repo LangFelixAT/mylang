@@ -13,7 +13,7 @@ Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
 `else`, `while`, `break`, `continue`, `return`, `struct`, `bitcast`,
-`widen`, and `truncate`.
+`widen`, `truncate`, `to_address`, `from_address`, and `ptrcast`.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -46,11 +46,7 @@ statement            = variable_declaration | assignment_statement
                      | while_statement | return_statement
                      | break_statement | continue_statement;
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
-assignment_statement = place_expression, "=", expression, ";";
-place_expression     = IDENTIFIER | "*", unary
-                     | place_expression, "[", expression, "]"
-                     | place_expression, ".", IDENTIFIER
-                     | "(", place_expression, ")";
+assignment_statement = expression, "=", expression, ";";
 call_statement       = call_expression, ";";
 if_statement         = "if", "(", expression, ")", block,
                        [ "else", (if_statement | block) ];
@@ -85,8 +81,10 @@ field_initializer    = IDENTIFIER, ":", expression;
 array_literal        = "[", [ array_elements | array_repetition ], "]";
 array_elements       = expression, { ",", expression }, [ "," ];
 array_repetition     = expression, ";", INTEGER;
-conversion_expression = ("bitcast" | "widen" | "truncate"),
-                        "<", type, ">", "(", expression, ")";
+conversion_expression = (("bitcast" | "widen" | "truncate"
+                          | "from_address" | "ptrcast"),
+                          "<", type, ">", "(", expression, ")")
+                      | "to_address", "(", expression, ")";
 argument_list        = expression, { ",", expression };
 ```
 
@@ -279,14 +277,43 @@ element alignment so enclosing layouts remain deterministic.
 `*T` is a raw pointer to `T`; pointer types may nest, as in `**i64`. On the
 x86-64 target every pointer is an eight-byte machine address. Pointer values may
 be stored in variables, passed as arguments, returned from functions, and
-compared with `==` or `!=` when their types match exactly. Pointer arithmetic,
-relational pointer comparison, a null literal, and integer-pointer conversions
-are not currently available.
+compared with `==` or `!=` when their types match exactly.
+
+A pointer may be displaced with `pointer + offset` or `pointer - offset`, where
+the left operand has type `*T` and the offset has type `i64` or `u64`. The offset
+is measured in `T` elements: its numerical contribution is multiplied by the
+completed size of `T`. The resulting 64-bit address wraps modulo `2^64`.
+Arithmetic itself performs no validity, alignment, bounds, or allocation-origin
+check, and the reversed form `offset + pointer` is not defined. Pointer-pointer
+subtraction and relational pointer comparison are not currently available.
+
+Postfix `pointer[index]` requires a `u64` index and is equivalent to
+`*(pointer + index)`. Unlike array indexing, raw-pointer indexing is unchecked.
+It produces a place even when the pointer expression is temporary, allowing
+forms such as `from_address<*i64>(address)[0] = value;`. `index[pointer]` is not
+defined.
+
+Explicit conversions expose and construct pointer representations:
+
+```text
+u64 address = to_address(pointer);
+*i64 restored = from_address<*i64>(address);
+*u8 bytes = ptrcast<*u8>(restored);
+```
+
+`to_address` accepts any raw pointer and returns its exact address bits as
+`u64`. `from_address<*T>` accepts exactly `u64` and returns a pointer with those
+bits; every value, including zero and noncanonical or misaligned addresses, may
+be constructed without accessing memory. `ptrcast<*U>` accepts a raw pointer,
+preserves all address bits, and changes only its pointee type. Conversion and
+address arithmetic do not access memory and therefore do not fault by
+themselves. There is no null literal yet; address zero can be constructed
+explicitly with `from_address<*T>(0)`.
 
 A storage location, or place, is an expression that identifies writable storage.
 A variable name is a place, dereferencing a pointer produces a place, and
-selecting a field from a structure place or indexing an array place produces a
-place. Unary
+selecting a field from a structure place, indexing an array place, or indexing
+a pointer produces a place. Unary
 `&` accepts only a place of type `T` and produces `*T`; it rejects temporary
 values such as arithmetic results and function-call results. Unary `*` accepts
 `*T` and loads a `T` value when used as an expression. Because the dereference is
@@ -310,7 +337,7 @@ loads zero-extend. Values written through `*bool` are the canonical bytes `0` or
 Raw pointers are unchecked typed addresses and carry no hidden lifetime or
 allocation-origin provenance. Unless it can prove otherwise, the compiler must
 assume that pointer accesses may alias the same memory, even across explicitly
-converted pointer types added in the future. It does not apply C-style strict-
+converted pointer types. It does not apply C-style strict-
 aliasing assumptions. An inaccessible address may cause a hardware fault, while
 a stale address may access whatever storage currently occupies that address;
 the compiler inserts no hidden validity checks. These ordinary accesses are not

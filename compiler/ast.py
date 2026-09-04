@@ -46,6 +46,9 @@ class ConversionOperator(Enum):
     BITCAST = auto()
     WIDEN = auto()
     TRUNCATE = auto()
+    TO_ADDRESS = auto()
+    FROM_ADDRESS = auto()
+    PTRCAST = auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,7 +177,7 @@ class UnaryExpression:
 @dataclass(frozen=True, slots=True)
 class ConversionExpression:
     operator: ConversionOperator
-    target_type_syntax: TypeSyntax
+    target_type_syntax: TypeSyntax | None
     operand: Expression
     location: SourceLocation | None = field(default=None, compare=False)
 

@@ -1952,6 +1952,94 @@ i64 main() {
     )
 
 
+def test_pointer_offsets_indices_and_address_conversions_resolve_types() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    [3]i64 values = [20, 0, 22];
+    *i64 base = &values[0];
+    u64 index = 1;
+    *(base + index) = 21;
+    i64 backward = -1;
+    *i64 first = base + index + backward;
+    u64 address = to_address(first);
+    *i64 restored = from_address<*i64>(address);
+    *u8 bytes = ptrcast<*u8>(restored);
+    *i64 typed = ptrcast<*i64>(bytes);
+    *i64 zero_address = from_address<*i64>(0);
+    from_address<*i64>(address)[0] = 20;
+    return *typed + base[2];
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    statements = program.functions[0].body.statements
+
+    assert analysis.type_of(statements[5].initializer) == PointerType(I64)
+    assert analysis.type_of(statements[6].initializer) == U64
+    assert analysis.type_of(statements[7].initializer) == PointerType(I64)
+    assert analysis.type_of(statements[8].initializer) == PointerType(U8)
+    assert analysis.type_of(statements[9].initializer) == PointerType(I64)
+    assert analysis.type_of(statements[10].initializer) == PointerType(I64)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "*i64 result = pointer + true; return 42;",
+            "pointer operator '+' requires an 'i64' or 'u64' offset, found 'bool'",
+        ),
+        (
+            "*i64 result = pointer - pointer; return 42;",
+            "pointer operator '-' requires an 'i64' or 'u64' offset, found '*i64'",
+        ),
+        (
+            "*i64 result = 1 + pointer; return 42;",
+            "operator '+' requires operands of the same integer type, "
+            "found 'i64' and '*i64'",
+        ),
+        (
+            "i64 index = 0; return pointer[index];",
+            "pointer index must have type 'u64', found 'i64'",
+        ),
+        (
+            "u64 address = to_address(42); return 42;",
+            "to_address requires a pointer operand, found 'i64'",
+        ),
+        (
+            "i64 address = 0; *i64 result = from_address<*i64>(address); return 42;",
+            "from_address requires a 'u64' source and pointer target, "
+            "found 'i64' and '*i64'",
+        ),
+        (
+            "u64 address = 0; i64 result = from_address<i64>(address); return 42;",
+            "from_address requires a 'u64' source and pointer target, "
+            "found 'u64' and 'i64'",
+        ),
+        (
+            "u64 address = 0; *i64 result = ptrcast<*i64>(address); return 42;",
+            "ptrcast requires pointer source and target types, found 'u64' and '*i64'",
+        ),
+        (
+            "i64 result = ptrcast<i64>(pointer); return result;",
+            "ptrcast requires pointer source and target types, found '*i64' and 'i64'",
+        ),
+    ],
+)
+def test_rejects_invalid_pointer_address_operations(body: str, message: str) -> None:
+    program = parse(
+        tokenize(f"i64 main() {{ i64 value = 0; *i64 pointer = &value; {body} }}")
+    )
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert message in str(error.value)
+
+
 def test_assignment_rejects_a_non_place_target() -> None:
     program = parse(
         tokenize(
@@ -2027,7 +2115,7 @@ def test_analyzes_array_layout_initialization_and_index_places() -> None:
         ),
         (
             "i64 value = 42; return value[0];",
-            "indexing requires an array, found 'i64'",
+            "indexing requires an array or pointer, found 'i64'",
         ),
         (
             "[2]i64 values = [1, 2]; i64 index = 0; return values[index];",

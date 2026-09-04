@@ -105,8 +105,11 @@ target must have the same width, and every bit remains unchanged.
 range contains every source value, making the operation mathematically
 lossless. `truncate<T>(value)` requires a strictly narrower target and keeps the
 low target-width bits before interpreting them with the target signedness.
-Checked numeric conversion and integer-pointer conversion remain separate
-future designs.
+`to_address(pointer)` exposes exact pointer bits as `u64`,
+`from_address<*T>(address)` constructs a typed pointer from `u64`, and
+`ptrcast<*U>(pointer)` changes only the pointee type. These machine-address
+operations remain separate from integer bitcasts. Checked numeric conversion
+remains a future design.
 
 ### Values, arrays, and pointers remain distinct
 
@@ -135,10 +138,19 @@ same storage. This predictable baseline deliberately trades some future
 optimization freedom for low-level transparency; explicit uniqueness or
 `noalias` contracts may recover that freedom later.
 
-The initial pointer core performs ordinary typed loads and stores only. It has no
-pointer arithmetic, null literal, integer-pointer conversion, volatile access,
-or atomic access yet. Whether raw pointer operations must appear in an `unsafe`
-region remains open.
+Pointer `+` and `-` retain familiar C-like spelling without C's object-bound
+arithmetic restrictions. Their `i64` or `u64` offsets are scaled by the pointee
+size and the numerical address wraps modulo `2^64`. Raw pointer indexing is the
+unchecked place operation corresponding to this arithmetic; array indexing
+remains bounds checked. Integer-plus-pointer and C's unusual `index[pointer]`
+form are deliberately rejected.
+
+Address conversion accepts arbitrary bit patterns, including zero, without
+validation or memory access. A bad, noncanonical, or misaligned address matters
+when it is dereferenced, not when it is calculated or converted. Pointer
+difference, a null literal, volatile access, and atomic access remain future
+work. Whether raw pointer operations must appear in an `unsafe` region remains
+open.
 
 ### Compiler types are structural
 
@@ -199,12 +211,10 @@ separate compiler milestones.
 The direction above intentionally leaves these details unresolved until their
 implementation milestone:
 
-- the exact rules and failure behavior of checked numeric and pointer
-  conversions;
-- null representation, pointer arithmetic, integer-pointer conversions, and
-  the failure contract for invalid or misaligned addresses;
-- the syntax and default layout policy for structs, packed data, and foreign
-  representations;
+- the exact rules and failure behavior of checked numeric conversions and any
+  future checked pointer construction;
+- dedicated null syntax and pointer-difference semantics;
+- the syntax and layout policy for packed data and foreign representations;
 - the boundary between checked slice access and unchecked raw memory;
 - the spelling of external ABI declarations and any future `unsafe` regions.
 

@@ -1174,6 +1174,67 @@ def test_parses_assignment_through_a_pointer_place() -> None:
     )
 
 
+def test_parses_pointer_arithmetic_indexing_and_address_conversions() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    i64 value = 42;
+    *i64 pointer = &value;
+    u64 address = to_address(pointer);
+    *i64 restored = from_address<*i64>(address);
+    *u8 bytes = ptrcast<*u8>(restored);
+    *i64 next = pointer + 1;
+    return pointer[0];
+}
+"""
+        )
+    )
+
+    statements = program.functions[0].body.statements
+    to_address = statements[2].initializer
+    from_address = statements[3].initializer
+    ptrcast = statements[4].initializer
+    pointer_addition = statements[5].initializer
+    pointer_index = statements[6].expression
+
+    assert isinstance(to_address, ConversionExpression)
+    assert to_address.operator is ConversionOperator.TO_ADDRESS
+    assert to_address.target_type_syntax is None
+    assert isinstance(from_address, ConversionExpression)
+    assert from_address.operator is ConversionOperator.FROM_ADDRESS
+    assert from_address.target_type_syntax == _type_syntax("*i64")
+    assert isinstance(ptrcast, ConversionExpression)
+    assert ptrcast.operator is ConversionOperator.PTRCAST
+    assert ptrcast.target_type_syntax == _type_syntax("*u8")
+    assert isinstance(pointer_addition, BinaryExpression)
+    assert pointer_addition.operator is BinaryOperator.ADD
+    assert isinstance(pointer_index, ast.IndexExpression)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "i64 main() { return to_address(",
+            "expected expression, found end of file",
+        ),
+        (
+            "i64 main() { return from_address(",
+            "expected '<', found '('",
+        ),
+        (
+            "i64 main() { return ptrcast<*i64>(",
+            "expected expression, found end of file",
+        ),
+    ],
+)
+def test_reports_truncated_address_conversion_syntax(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [

@@ -550,8 +550,7 @@ def _analyze_index_expression(
     *,
     base_must_be_place: bool,
 ) -> Type:
-    analyze_base = _analyze_place if base_must_be_place else _analyze_expression
-    base_type = analyze_base(
+    base_type = _analyze_expression(
         expression.base,
         scopes,
         analysis,
@@ -559,11 +558,25 @@ def _analyze_index_expression(
     )
     if isinstance(base_type, _ContextualInteger):
         base_type = _resolve_contextual_integer(base_type, I64, analysis)
-    if not isinstance(base_type, ArrayType):
+    if isinstance(base_type, ArrayType):
+        if base_must_be_place:
+            _analyze_place(
+                expression.base,
+                scopes,
+                analysis,
+                error_location,
+            )
+        element_type = base_type.element_type
+        index_kind = "array"
+    elif isinstance(base_type, PointerType):
+        element_type = base_type.pointee
+        index_kind = "pointer"
+    else:
         location = expression.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            f"indexing requires an array, found {format_type(base_type)!r}"
+            "indexing requires an array or pointer, "
+            f"found {format_type(base_type)!r}"
         )
     index_type = _analyze_expression(
         expression.index,
@@ -578,11 +591,12 @@ def _analyze_index_expression(
         location = expression.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            f"array index must have type 'u64', "
+            f"{index_kind} index must have type 'u64', "
             f"found {format_type(index_type)!r}"
         )
     if (
-        isinstance(expression.index, IntegerLiteral)
+        isinstance(base_type, ArrayType)
+        and isinstance(expression.index, IntegerLiteral)
         and expression.index.value >= base_type.length
     ):
         location = expression.index.location or expression.location
@@ -591,7 +605,7 @@ def _analyze_index_expression(
             f"array index {expression.index.value} is outside "
             f"array type {format_type(base_type)!r}"
         )
-    return _record_expression_type(analysis, expression, base_type.element_type)
+    return _record_expression_type(analysis, expression, element_type)
 
 
 def _analyze_place(
@@ -1036,23 +1050,61 @@ def _analyze_expression(
 
     if isinstance(expression, ConversionExpression):
         operator_location = expression.location or error_location
+        operand_expected_type = (
+            U64 if expression.operator is ConversionOperator.FROM_ADDRESS else None
+        )
         source_type = _analyze_expression(
             expression.operand,
             scopes,
             analysis,
             error_location,
+            expected_type=operand_expected_type,
         )
         if isinstance(source_type, _ContextualInteger):
             source_type = _resolve_contextual_integer(
                 source_type,
-                I64,
+                operand_expected_type or I64,
                 analysis,
             )
-        target_type = _resolve_program_type(
-            expression.target_type_syntax,
-            analysis._struct_types,
-            operator_location,
+        target_type = (
+            _resolve_program_type(
+                expression.target_type_syntax,
+                analysis._struct_types,
+                operator_location,
+            )
+            if expression.target_type_syntax is not None
+            else None
         )
+        if expression.operator is ConversionOperator.TO_ADDRESS:
+            if not isinstance(source_type, PointerType):
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "to_address requires a pointer operand, "
+                    f"found {format_type(source_type)!r}"
+                )
+            return _record_expression_type(analysis, expression, U64)
+        if expression.operator is ConversionOperator.FROM_ADDRESS:
+            if source_type != U64 or not isinstance(target_type, PointerType):
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "from_address requires a 'u64' source and pointer target, "
+                    f"found {format_type(source_type)!r} and "
+                    f"{format_type(target_type)!r}"
+                )
+            return _record_expression_type(analysis, expression, target_type)
+        if expression.operator is ConversionOperator.PTRCAST:
+            if not isinstance(source_type, PointerType) or not isinstance(
+                target_type, PointerType
+            ):
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "ptrcast requires pointer source and target types, "
+                    f"found {format_type(source_type)!r} and "
+                    f"{format_type(target_type)!r}"
+                )
+            return _record_expression_type(analysis, expression, target_type)
+        if target_type is None:
+            raise TypeError("integer conversion requires a target type")
         if expression.operator is ConversionOperator.BITCAST:
             if (
                 not isinstance(source_type, IntegerType)
@@ -1112,7 +1164,7 @@ def _analyze_expression(
                 if isinstance(candidate, FieldAccessExpression):
                     return is_place_expression(candidate.base)
                 if isinstance(candidate, IndexExpression):
-                    return is_place_expression(candidate.base)
+                    return True
                 return (
                     isinstance(candidate, UnaryExpression)
                     and candidate.operator is UnaryOperator.DEREFERENCE
@@ -1299,6 +1351,19 @@ def _analyze_expression(
                 target_type,
                 analysis,
             )
+        if expression.operator in {
+            BinaryOperator.ADD,
+            BinaryOperator.SUBTRACT,
+        } and isinstance(left_type, PointerType):
+            if right_type not in {I64, U64}:
+                operator = "+" if expression.operator is BinaryOperator.ADD else "-"
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    f"pointer operator {operator!r} requires an 'i64' or 'u64' "
+                    "offset, "
+                    f"found {format_type(right_type)!r}"
+                )
+            return _record_expression_type(analysis, expression, left_type)
         integer_operators = {
             BinaryOperator.ADD: "+",
             BinaryOperator.SUBTRACT: "-",

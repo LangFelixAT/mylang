@@ -24,6 +24,13 @@ loads are sign- or zero-extended into the internal word form. Narrow stores writ
 only their typed width. Scalar local stack slots remain eight bytes, so taking
 the address of a narrow local points at its low-addressed value bytes.
 
+Pointer `+` and `-` scale their `i64` or `u64` offset by the pointee's completed
+size and use ordinary wrapping 64-bit address arithmetic. Pointer indexing uses
+the same calculation without an array bounds check. `to_address`,
+`from_address`, and `ptrcast` preserve the exact bits already held in the
+expression-result register; they require no runtime instructions beyond those
+needed to evaluate their operand.
+
 An aggregate—currently a structure or fixed-size array—occupies its natural
 language-visible size and alignment in a stack frame. Aggregate expressions are
 lowered internally as addresses to stable stack storage. Copies move the

@@ -30,6 +30,9 @@ class TokenKind(Enum):
     BITCAST = auto()
     WIDEN = auto()
     TRUNCATE = auto()
+    TO_ADDRESS = auto()
+    FROM_ADDRESS = auto()
+    PTRCAST = auto()
 
     IDENTIFIER = auto()
     INTEGER = auto()

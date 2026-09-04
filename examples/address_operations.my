@@ -1,0 +1,37 @@
+struct Pair {
+    i64 left;
+    i64 right;
+}
+
+i64 main() {
+    [3]Pair pairs = [
+        Pair { left: 10, right: 0 },
+        Pair { left: 20, right: 0 },
+        Pair { left: 10, right: 0 },
+    ];
+
+    *Pair base = &pairs[0];
+    u64 middle_index = 1;
+    *Pair middle = base + middle_index;
+
+    i64 backward = -1;
+    *Pair first = middle + backward;
+    *Pair last = base + 2 - 1;
+
+    u64 middle_address = to_address(middle);
+    *Pair restored = from_address<*Pair>(middle_address);
+    *u8 raw_bytes = ptrcast<*u8>(restored);
+    *Pair typed_again = ptrcast<*Pair>(raw_bytes);
+
+    from_address<*Pair>(middle_address)[0].right = 2;
+
+    *u8 final_address = from_address<*u8>(0xffff_ffff_ffff_ffff);
+    *u8 wrapped = final_address + 1;
+    u64 wrapped_address = to_address(wrapped);
+
+    return first[0].left
+        + typed_again[0].left
+        + last[0].right
+        + base[2].left
+        + bitcast<i64>(wrapped_address);
+}

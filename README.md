@@ -20,7 +20,9 @@ ordinary `if`/`else if` and `while` control flow, early returns, `break`,
 `continue`, and line comments.
 Programs can define functions with typed register and stack parameters, use
 standalone lexical blocks, and work with raw prefix pointer types, address-of,
-typed dereference loads and stores, nested pointers, and pointer equality.
+typed dereference loads and stores, nested pointers, pointer equality,
+element-scaled `+`/`-`, unchecked pointer indexing, exact `u64` address
+round-trips, and explicit pointer reinterpretation.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -80,7 +82,9 @@ The completed scalar-language feature coverage is mapped in
 [tests/SCALAR_FOUNDATION.md](tests/SCALAR_FOUNDATION.md), and the raw-pointer
 foundation is mapped in [tests/POINTER_FOUNDATION.md](tests/POINTER_FOUNDATION.md),
 structs are mapped in [tests/STRUCT_FOUNDATION.md](tests/STRUCT_FOUNDATION.md),
-and arrays are mapped in [tests/ARRAY_FOUNDATION.md](tests/ARRAY_FOUNDATION.md).
+arrays are mapped in [tests/ARRAY_FOUNDATION.md](tests/ARRAY_FOUNDATION.md), and
+address operations are mapped in
+[tests/ADDRESS_FOUNDATION.md](tests/ADDRESS_FOUNDATION.md).
 
 ## Project principles
 

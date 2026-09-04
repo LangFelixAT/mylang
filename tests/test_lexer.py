@@ -105,6 +105,17 @@ def test_usize_is_not_a_reserved_primitive_type() -> None:
     ]
 
 
+def test_tokenizes_explicit_address_conversion_keywords() -> None:
+    tokens = tokenize("to_address from_address ptrcast")
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.TO_ADDRESS,
+        TokenKind.FROM_ADDRESS,
+        TokenKind.PTRCAST,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     tokens = tokenize("bool flag = true == false != 1 < 2;")
 
