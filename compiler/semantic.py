@@ -331,11 +331,14 @@ def analyze(program: Program) -> Analysis:
             struct_types,
             declaration.location,
         )
-        if not isinstance(global_type, IntegerType | BoolType | ArrayType | StructType):
+        if not isinstance(
+            global_type,
+            IntegerType | BoolType | PointerType | ArrayType | StructType,
+        ):
             location = declaration.location
             raise SemanticError(
                 f"{location.line}:{location.column}: globals currently require "
-                "an integer, 'bool', array, or struct type, "
+                "an integer, 'bool', pointer, array, or struct type, "
                 f"found {format_type(global_type)!r}"
             )
         globals_[declaration.name] = global_type

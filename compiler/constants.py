@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
@@ -13,6 +14,8 @@ from compiler.ast import (
     ConversionExpression,
     ConversionOperator,
     Expression,
+    FieldAccessExpression,
+    IndexExpression,
     IntegerLiteral,
     LayoutOperator,
     LayoutQueryExpression,
@@ -28,6 +31,7 @@ from compiler.types import (
     ArrayType,
     BoolType,
     IntegerType,
+    PointerType,
     StructLayout,
     StructType,
     Type,
@@ -46,6 +50,8 @@ class ConstantContext(Protocol):
     def alignment_of(self, type_: Type) -> int: ...
 
     def layout_of(self, type_: StructType) -> StructLayout: ...
+
+    def is_global_reference(self, expression: NameExpression) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +92,38 @@ class ScalarConstant:
 
 
 @dataclass(frozen=True, slots=True)
+class AddressConstant:
+    """An absolute or symbol-relative 64-bit address representation."""
+
+    type: PointerType | IntegerType
+    symbol: str | None
+    addend: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.type, IntegerType) and self.type.width != 64:
+            raise ValueError("address-valued integer constant must be 64 bits wide")
+        if not 0 <= self.addend < 1 << 64:
+            raise ValueError("address constant addend must fit in 64 bits")
+
+
+@dataclass(frozen=True, slots=True)
+class StaticRelocation:
+    """One linker-resolved eight-byte address within a static image."""
+
+    offset: int
+    symbol: str
+    addend: int
+
+
+@dataclass(frozen=True, slots=True)
+class StaticImage:
+    """Raw initialized bytes plus symbolic addresses to be fixed by the linker."""
+
+    data: bytes
+    relocations: tuple[StaticRelocation, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ArrayConstant:
     """A recursively typed sequence of compile-time element values."""
 
@@ -113,7 +151,9 @@ class StructConstant:
     fields: tuple[ConstantField, ...]
 
 
-ConstantValue: TypeAlias = ScalarConstant | ArrayConstant | StructConstant
+ConstantValue: TypeAlias = (
+    ScalarConstant | AddressConstant | ArrayConstant | StructConstant
+)
 
 
 class ConstantEvaluationError(ValueError):
@@ -130,8 +170,51 @@ def evaluate_constant(
 ) -> ConstantValue:
     """Evaluate an already type-checked constant expression."""
 
-    _validate_constant_expression(expression)
+    _validate_constant_expression(expression, context)
     return _evaluate_constant(expression, context)
+
+
+def constant_image(
+    constant: ConstantValue,
+    context: ConstantContext,
+) -> StaticImage:
+    """Serialize a constant while retaining symbolic linker relocations."""
+
+    if isinstance(constant, ScalarConstant):
+        byte_count = (
+            constant.type.width // 8 if isinstance(constant.type, IntegerType) else 1
+        )
+        return StaticImage(constant.bits.to_bytes(byte_count, byteorder="little"))
+    if isinstance(constant, AddressConstant):
+        if constant.symbol is None:
+            return StaticImage(constant.addend.to_bytes(8, byteorder="little"))
+        return StaticImage(
+            bytes(8),
+            (StaticRelocation(0, constant.symbol, constant.addend),),
+        )
+    if isinstance(constant, ArrayConstant):
+        return _concatenate_images(
+            constant_image(element, context) for element in constant.elements
+        )
+    if isinstance(constant, StructConstant):
+        layout = context.layout_of(constant.type)
+        data = bytearray(layout.size)
+        relocations: list[StaticRelocation] = []
+        constant_fields = {field.name: field.value for field in constant.fields}
+        for field in layout.fields:
+            field_image = constant_image(constant_fields[field.name], context)
+            end = field.offset + len(field_image.data)
+            data[field.offset : end] = field_image.data
+            relocations.extend(
+                StaticRelocation(
+                    field.offset + relocation.offset,
+                    relocation.symbol,
+                    relocation.addend,
+                )
+                for relocation in field_image.relocations
+            )
+        return StaticImage(bytes(data), tuple(relocations))
+    raise TypeError(f"unsupported constant: {type(constant).__name__}")
 
 
 def constant_bytes(
@@ -140,25 +223,27 @@ def constant_bytes(
 ) -> bytes:
     """Serialize a constant to its exact little-endian memory representation."""
 
-    if isinstance(constant, ScalarConstant):
-        byte_count = (
-            constant.type.width // 8 if isinstance(constant.type, IntegerType) else 1
+    image = constant_image(constant, context)
+    if image.relocations:
+        raise ValueError("constant contains symbolic addresses")
+    return image.data
+
+
+def _concatenate_images(images: Iterable[StaticImage]) -> StaticImage:
+    data = bytearray()
+    relocations: list[StaticRelocation] = []
+    for image in images:
+        base = len(data)
+        data.extend(image.data)
+        relocations.extend(
+            StaticRelocation(
+                base + relocation.offset,
+                relocation.symbol,
+                relocation.addend,
+            )
+            for relocation in image.relocations
         )
-        return constant.bits.to_bytes(byte_count, byteorder="little")
-    if isinstance(constant, ArrayConstant):
-        return b"".join(
-            constant_bytes(element, context) for element in constant.elements
-        )
-    if isinstance(constant, StructConstant):
-        layout = context.layout_of(constant.type)
-        result = bytearray(layout.size)
-        constant_fields = {field.name: field.value for field in constant.fields}
-        for field in layout.fields:
-            field_bytes = constant_bytes(constant_fields[field.name], context)
-            end = field.offset + len(field_bytes)
-            result[field.offset : end] = field_bytes
-        return bytes(result)
-    raise TypeError(f"unsupported constant: {type(constant).__name__}")
+    return StaticImage(bytes(data), tuple(relocations))
 
 
 def _evaluate_constant(
@@ -198,7 +283,115 @@ def _evaluate_constant(
                 for field in context.layout_of(struct_type).fields
             ),
         )
+    if (
+        isinstance(expression, UnaryExpression)
+        and expression.operator is UnaryOperator.ADDRESS_OF
+    ):
+        result_type = context.type_of(expression)
+        if not isinstance(result_type, PointerType):
+            raise TypeError("address-of must have a pointer type")
+        symbol, addend = _evaluate_static_place(expression.operand, context)
+        return AddressConstant(result_type, symbol, addend)
+    if isinstance(expression, ConversionExpression) and expression.operator in {
+        ConversionOperator.TO_ADDRESS,
+        ConversionOperator.FROM_ADDRESS,
+        ConversionOperator.PTRCAST,
+    }:
+        return _evaluate_address_conversion(expression, context)
+    if (
+        isinstance(expression, BinaryExpression)
+        and expression.operator in {BinaryOperator.ADD, BinaryOperator.SUBTRACT}
+        and isinstance(context.type_of(expression.left), PointerType)
+    ):
+        pointer = _evaluate_constant(expression.left, context)
+        offset = _evaluate_scalar_constant(expression.right, context)
+        if not isinstance(pointer, AddressConstant):
+            raise TypeError("constant pointer arithmetic requires an address")
+        pointer_type = context.type_of(expression.left)
+        if not isinstance(pointer_type, PointerType):
+            raise TypeError("constant pointer arithmetic requires a pointer")
+        displacement = _integer_value(offset) * context.size_of(pointer_type.pointee)
+        if expression.operator is BinaryOperator.SUBTRACT:
+            displacement = -displacement
+        return AddressConstant(
+            pointer.type,
+            pointer.symbol,
+            (pointer.addend + displacement) & ((1 << 64) - 1),
+        )
     return _evaluate_scalar_constant(expression, context)
+
+
+def _evaluate_address_conversion(
+    expression: ConversionExpression,
+    context: ConstantContext,
+) -> ScalarConstant | AddressConstant:
+    result_type = context.type_of(expression)
+    operand = _evaluate_constant(expression.operand, context)
+    if expression.operator is ConversionOperator.FROM_ADDRESS:
+        if isinstance(operand, ScalarConstant):
+            return AddressConstant(result_type, None, operand.bits)
+        if isinstance(operand, AddressConstant):
+            return AddressConstant(result_type, operand.symbol, operand.addend)
+    if (
+        expression.operator is ConversionOperator.TO_ADDRESS
+        and isinstance(operand, AddressConstant)
+        and operand.symbol is None
+    ):
+        if not isinstance(result_type, IntegerType):
+            raise TypeError("to_address must produce an integer")
+        return ScalarConstant.from_value(result_type, operand.addend)
+    if expression.operator in {
+        ConversionOperator.TO_ADDRESS,
+        ConversionOperator.PTRCAST,
+    } and isinstance(operand, AddressConstant):
+        return AddressConstant(result_type, operand.symbol, operand.addend)
+    raise TypeError("invalid constant pointer/address conversion")
+
+
+def _evaluate_static_place(
+    expression: Expression,
+    context: ConstantContext,
+) -> tuple[str, int]:
+    if isinstance(expression, NameExpression):
+        if not context.is_global_reference(expression):
+            raise ConstantEvaluationError(
+                expression,
+                "static address must be rooted in a global variable",
+            )
+        return expression.name, 0
+    if isinstance(expression, FieldAccessExpression):
+        symbol, addend = _evaluate_static_place(expression.base, context)
+        base_type = context.type_of(expression.base)
+        if not isinstance(base_type, StructType):
+            raise TypeError("static field base must have a struct type")
+        field = context.layout_of(base_type).field(expression.field)
+        if field is None:
+            raise TypeError(f"unknown struct field: {expression.field}")
+        return symbol, (addend + field.offset) & ((1 << 64) - 1)
+    if isinstance(expression, IndexExpression):
+        base_type = context.type_of(expression.base)
+        if not isinstance(base_type, ArrayType):
+            raise ConstantEvaluationError(
+                expression,
+                "static address must be rooted in a global array or struct",
+            )
+        symbol, addend = _evaluate_static_place(expression.base, context)
+        index = _evaluate_scalar_constant(expression.index, context)
+        index_value = _integer_value(index)
+        if index_value >= base_type.length:
+            raise ConstantEvaluationError(
+                expression.index,
+                f"array index {index_value} is outside the static array",
+            )
+        return (
+            symbol,
+            (addend + index_value * context.size_of(base_type.element_type))
+            & ((1 << 64) - 1),
+        )
+    raise ConstantEvaluationError(
+        expression,
+        "static address must be rooted in a global variable",
+    )
 
 
 def _evaluate_scalar_constant(
@@ -237,6 +430,18 @@ def _evaluate_scalar_constant(
             return ScalarConstant.from_value(result_type, not _boolean_value(operand))
         raise TypeError(f"unsupported unary operator: {expression.operator}")
     if isinstance(expression, ConversionExpression):
+        if expression.operator in {
+            ConversionOperator.TO_ADDRESS,
+            ConversionOperator.FROM_ADDRESS,
+            ConversionOperator.PTRCAST,
+        }:
+            converted = _evaluate_address_conversion(expression, context)
+            if isinstance(converted, ScalarConstant):
+                return converted
+            raise ConstantEvaluationError(
+                expression,
+                "a symbolic address cannot be used by this scalar constant operation",
+            )
         if expression.operator not in {
             ConversionOperator.BITCAST,
             ConversionOperator.WIDEN,
@@ -271,29 +476,39 @@ def _evaluate_scalar_constant(
     )
 
 
-def _validate_constant_expression(expression: Expression) -> None:
+def _validate_constant_expression(
+    expression: Expression,
+    context: ConstantContext,
+) -> None:
     if isinstance(expression, IntegerLiteral | BooleanLiteral | LayoutQueryExpression):
         return
     if isinstance(expression, UnaryExpression):
-        if expression.operator in {
-            UnaryOperator.ADDRESS_OF,
-            UnaryOperator.DEREFERENCE,
-        }:
+        if expression.operator is UnaryOperator.ADDRESS_OF:
+            _validate_static_place(expression.operand, context)
+            return
+        if expression.operator is UnaryOperator.DEREFERENCE:
             raise ConstantEvaluationError(
                 expression,
                 "memory access is not allowed in a constant expression",
             )
-        _validate_constant_expression(expression.operand)
+        _validate_constant_expression(expression.operand, context)
         return
     if isinstance(expression, ArrayLiteralExpression):
         for element in expression.elements:
-            _validate_constant_expression(element)
+            _validate_constant_expression(element, context)
         return
     if isinstance(expression, StructLiteralExpression):
         for initializer in expression.fields:
-            _validate_constant_expression(initializer.expression)
+            _validate_constant_expression(initializer.expression, context)
         return
     if isinstance(expression, ConversionExpression):
+        if expression.operator in {
+            ConversionOperator.TO_ADDRESS,
+            ConversionOperator.FROM_ADDRESS,
+            ConversionOperator.PTRCAST,
+        }:
+            _validate_constant_expression(expression.operand, context)
+            return
         if expression.operator not in {
             ConversionOperator.BITCAST,
             ConversionOperator.WIDEN,
@@ -303,11 +518,19 @@ def _validate_constant_expression(expression: Expression) -> None:
                 expression,
                 "pointer/address conversions are not allowed in a constant expression",
             )
-        _validate_constant_expression(expression.operand)
+        _validate_constant_expression(expression.operand, context)
         return
     if isinstance(expression, BinaryExpression):
-        _validate_constant_expression(expression.left)
-        _validate_constant_expression(expression.right)
+        if expression.operator in {
+            BinaryOperator.EQUAL,
+            BinaryOperator.NOT_EQUAL,
+        } and isinstance(context.type_of(expression.left), PointerType):
+            raise ConstantEvaluationError(
+                expression,
+                "pointer equality is not allowed in a constant expression",
+            )
+        _validate_constant_expression(expression.left, context)
+        _validate_constant_expression(expression.right, context)
         return
     if isinstance(expression, NameExpression):
         raise ConstantEvaluationError(
@@ -322,6 +545,35 @@ def _validate_constant_expression(expression: Expression) -> None:
     raise ConstantEvaluationError(
         expression,
         f"{type(expression).__name__} is not allowed in a constant expression",
+    )
+
+
+def _validate_static_place(
+    expression: Expression,
+    context: ConstantContext,
+) -> None:
+    if isinstance(expression, NameExpression):
+        if not context.is_global_reference(expression):
+            raise ConstantEvaluationError(
+                expression,
+                "static address must be rooted in a global variable",
+            )
+        return
+    if isinstance(expression, FieldAccessExpression):
+        _validate_static_place(expression.base, context)
+        return
+    if isinstance(expression, IndexExpression):
+        if not isinstance(context.type_of(expression.base), ArrayType):
+            raise ConstantEvaluationError(
+                expression,
+                "static address must be rooted in a global array or struct",
+            )
+        _validate_static_place(expression.base, context)
+        _validate_constant_expression(expression.index, context)
+        return
+    raise ConstantEvaluationError(
+        expression,
+        "static address must be rooted in a global variable",
     )
 
 

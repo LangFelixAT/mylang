@@ -105,8 +105,9 @@ empty:
         ),
         (
             """struct Holder { *u64 pointer; }
-Holder holder = Holder { pointer: from_address<*u64>(0) };""",
-            "pointer/address conversions are not allowed in a constant expression",
+*u64 source = from_address<*u64>(0);
+Holder holder = Holder { pointer: source };""",
+            "variable references are not allowed in a constant expression",
         ),
         (
             "[0]i64 values = [1 / 0; 0];",

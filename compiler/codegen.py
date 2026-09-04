@@ -55,7 +55,7 @@ from compiler.types import (
     StructType,
     Type,
 )
-from compiler.constants import ScalarConstant, constant_bytes
+from compiler.constants import ScalarConstant, StaticImage, constant_image
 from compiler.semantic import Analysis, analyze
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
@@ -231,8 +231,8 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
         alignment = analysis.alignment_of(type_)
         alignment_power = alignment.bit_length() - 1
         constant = analysis.global_constant(declaration.name)
-        image = constant_bytes(constant, analysis)
-        is_all_zero = not any(image)
+        image = constant_image(constant, analysis)
+        is_all_zero = not image.relocations and not any(image.data)
         target = bss if is_all_zero else data
         target.extend(
             [
@@ -241,14 +241,12 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
             ]
         )
         if is_all_zero:
-            target.append(f".zero {len(image)}")
+            target.append(f".zero {len(image.data)}")
         elif isinstance(constant, ScalarConstant):
             width = _memory_width(type_)
             target.append(f"{directives[width]} {constant.bits}")
         else:
-            for start in range(0, len(image), 16):
-                chunk = image[start : start + 16]
-                target.append(".byte " + ", ".join(str(byte) for byte in chunk))
+            target.extend(_static_image_directives(image))
 
     sections: list[str] = []
     if data:
@@ -256,6 +254,36 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
     if bss:
         sections.extend([".bss", *bss])
     return sections
+
+
+def _static_image_directives(image: StaticImage) -> list[str]:
+    directives: list[str] = []
+    cursor = 0
+    for relocation in image.relocations:
+        if relocation.offset < cursor or relocation.offset + 8 > len(image.data):
+            raise TypeError("invalid or overlapping static relocation")
+        directives.extend(_byte_directives(image.data[cursor : relocation.offset]))
+        directives.append(
+            f".quad {_relocation_expression(relocation.symbol, relocation.addend)}"
+        )
+        cursor = relocation.offset + 8
+    directives.extend(_byte_directives(image.data[cursor:]))
+    return directives
+
+
+def _byte_directives(data: bytes) -> list[str]:
+    return [
+        ".byte " + ", ".join(str(byte) for byte in data[start : start + 16])
+        for start in range(0, len(data), 16)
+    ]
+
+
+def _relocation_expression(symbol: str, addend: int) -> str:
+    if addend == 0:
+        return symbol
+    signed_addend = addend if addend < 1 << 63 else addend - (1 << 64)
+    operator = "+" if signed_addend > 0 else "-"
+    return f"{symbol} {operator} {abs(signed_addend)}"
 
 
 def _generate_function(

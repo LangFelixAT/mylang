@@ -78,7 +78,7 @@ edge cases listed there as open remain to be decided at the relevant milestone.
   arithmetic semantics as runtime evaluation. (complete)
 - Emit compile-time array and structure initializers into static storage.
   (complete)
-- Support pointer/address initializers through linker relocations.
+- Support pointer/address initializers through linker relocations. (complete)
 - Import and explicitly export global variables.
 - Compile and link multiple MyLang source units through declared public
   boundaries.

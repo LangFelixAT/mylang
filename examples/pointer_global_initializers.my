@@ -1,0 +1,54 @@
+struct Node {
+    u64 value;
+    *Node next;
+}
+
+struct Addresses {
+    *u64 direct;
+    [2]*u64 indexed;
+    u64 exposed;
+}
+
+u64 answer = 42;
+[3]u64 values = [10, 20, 22];
+Node tail = Node { value: 22, next: from_address<*Node>(0) };
+Node head = Node { value: 20, next: &tail };
+Node self = Node { value: 42, next: &self };
+*u64 forward_pointer = &forward_target;
+u64 forward_target = 42;
+*u64 answer_pointer = &answer;
+*u64 indexed_pointer = &values[2];
+*Node head_pointer = &head;
+*u64 head_value_pointer = &head.value;
+**Node head_next_pointer = &head.next;
+*u64 before_values = &values[0] - 1;
+Addresses addresses = Addresses {
+    direct: &answer,
+    indexed: [&values[0] + 1, &values[2]],
+    exposed: to_address(&answer)
+};
+*u64 absolute_zero = from_address<*u64>(0);
+
+i64 main() {
+    *u64 restored = from_address<*u64>(addresses.exposed);
+    *u8 bytes = ptrcast<*u8>(answer_pointer);
+    if (
+        *answer_pointer == 42 &&
+        *indexed_pointer == 22 &&
+        (*head_pointer).value + (*head.next).value == 42 &&
+        *head_value_pointer == 20 &&
+        *head_next_pointer == &tail &&
+        *forward_pointer == 42 &&
+        *addresses.direct == 42 &&
+        *addresses.indexed[0] == 20 &&
+        *addresses.indexed[1] == 22 &&
+        *restored == 42 &&
+        self.next == &self &&
+        to_address(before_values + 1) == to_address(&values[0]) &&
+        to_address(absolute_zero) == 0 &&
+        *bytes == 42
+    ) {
+        return 42;
+    }
+    return 1;
+}

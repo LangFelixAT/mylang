@@ -504,9 +504,9 @@ are observable and may be used as statements when their result is discarded.
 Every variable declaration has an initializer. The initializer is evaluated
 before the new name becomes visible. Parameters and variables are mutable.
 
-A top-level integer, Boolean, array, or structure declaration defines a mutable
-global variable with static storage duration. Its storage exists for the
-complete execution of the program. Its initializer must be a compile-time
+A top-level integer, Boolean, pointer, array, or structure declaration defines
+a mutable global variable with static storage duration. Its storage exists for
+the complete execution of the program. Its initializer must be a compile-time
 expression with the declared type.
 
 A scalar constant expression may recursively contain integer and Boolean
@@ -522,11 +522,30 @@ does not prevent the expression from being a constant. An evaluated division
 or remainder by zero is a compile-time diagnostic because it cannot produce a
 stored value.
 
-Variable references, function calls, address-taking, dereferencing, indexing,
-field access, volatile or atomic operations, and pointer/address conversions
-are not scalar constant expressions. In
-particular, one mutable global cannot initialize another; named compile-time
-constants are a later language feature.
+Reading a variable, calling a function, dereferencing a pointer, or performing
+a volatile or atomic operation is not allowed in a constant expression. In
+particular, one mutable global cannot initialize another by reading its value;
+named compile-time constants are a later language feature.
+
+A static address expression may take the address of a global or one of its
+statically selected subobjects. Field selection follows structure layout, and
+an array subscript must itself be a constant `u64` value within the array.
+The resulting pointer may use element-scaled `+` or `-` with a constant `i64`
+or `u64` offset, `ptrcast`, `to_address`, and `from_address`. Consequently,
+forward references, self-referential structures, pointers into global arrays
+or structures, and exact pointer-to-`u64` representation round trips are valid
+static initializers.
+
+An address path cannot load through a pointer, so forms such as
+`&pointer_global[0]` and `&*pointer_global` remain runtime expressions.
+Pointer equality is also not evaluated at compile time because equality between
+distinct linker symbols is not generally known before layout. `from_address`
+may construct an absolute address from any constant `u64`, including zero.
+Converting an absolute pointer back with `to_address` produces an ordinary
+constant `u64`, which may use the complete scalar constant-expression family.
+A symbolic `u64` address may be stored or converted back to a pointer, but
+other integer operations on it are deferred because the linker cannot in
+general evaluate arbitrary arithmetic over symbols.
 
 An array literal is a constant expression when each of its element expressions
 is constant. Explicit elements retain their ordinary left-to-right order. A
@@ -537,11 +556,12 @@ constant. Arrays and structures may nest recursively.
 
 Static aggregate values use the ordinary array and natural structure layouts.
 Integer fields use little-endian byte order on the current x86-64 target, and
-every structure padding byte is initialized to zero. If the complete object
-representation is zero, storage is reserved in `.bss`; otherwise its complete
-representation, including zero padding, is emitted in `.data`. Global pointer
-types and pointer-valued static initializers remain deferred until linker
-relocations are supported.
+every structure padding byte is initialized to zero. Symbolic addresses are
+represented as a global symbol plus a wrapped 64-bit byte addend and become
+eight-byte linker relocations. If the complete object representation is zero
+and contains no relocation, storage is reserved in `.bss`; otherwise its
+complete representation, including zero padding and symbolic address slots, is
+emitted in `.data`.
 
 All globals are known while every function body is checked, independent of
 source order. A local variable or parameter may shadow a global. Global names

@@ -33,15 +33,18 @@ through the documented internal ABI while retaining normal signature checks.
 arguments, shadow space, alignment, and canonicalized narrow results.
 `export "mylang"` exposes selected definitions for assembly-to-MyLang calls;
 unmarked helper functions remain linker-private.
-Private mutable integer and Boolean globals provide naturally aligned static
-storage, typed constant-expression initialization, source-order-independent
-lookup, local shadowing, and ordinary addressable access. Constant evaluation
+Private mutable globals provide naturally aligned static storage, typed
+constant-expression initialization, source-order-independent lookup, local
+shadowing, and ordinary addressable access. Constant evaluation
 supports scalar operators, explicit integer conversions, layout queries, and
 short-circuiting with the same defined behavior as runtime execution. Zero
 values occupy `.bss` while nonzero values occupy `.data`. Arrays and structures
 may also live in static storage with recursive constant initialization,
 deterministic zero padding, natural layout, and ordinary aggregate value
-semantics.
+semantics. Pointer globals and pointer fields may use absolute addresses or
+relocatable addresses of globals and their statically selected fields/elements;
+the assembler and linker resolve symbolic addresses without runtime startup
+code.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -124,6 +127,8 @@ Compile-time scalar expressions are mapped in
 [tests/CONSTANT_FOUNDATION.md](tests/CONSTANT_FOUNDATION.md).
 Aggregate globals are mapped in
 [tests/AGGREGATE_GLOBAL_FOUNDATION.md](tests/AGGREGATE_GLOBAL_FOUNDATION.md).
+Pointer-valued global initialization and relocations are mapped in
+[tests/POINTER_GLOBAL_INITIALIZER_FOUNDATION.md](tests/POINTER_GLOBAL_INITIALIZER_FOUNDATION.md).
 
 ## Project principles
 

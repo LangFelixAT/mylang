@@ -128,8 +128,8 @@ def test_rejects_a_constant_operation_that_would_trap(operator: str) -> None:
             "function calls are not allowed in a constant expression",
         ),
         (
-            "u64 source = 0; u64 invalid = to_address(&source);",
-            "pointer/address conversions are not allowed in a constant expression",
+            "*u64 source = from_address<*u64>(0); u64 invalid = to_address(source);",
+            "variable references are not allowed in a constant expression",
         ),
         (
             "bool source = true; bool invalid = true || source;",

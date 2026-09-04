@@ -1265,3 +1265,37 @@ addresses require linker relocations, which are the next static-data milestone.
 `examples/aggregate_globals.my` exercises nested constants, both data sections,
 whole-value copies, mutation, address-taking, and by-value calls before
 returning 42 as native code.
+
+## Version 34: pointer-valued globals and relocations
+
+Version 34 lets static data contain addresses without adding hidden startup
+execution:
+
+```text
+u64 answer = 42;
+[3]u64 values = [10, 20, 22];
+*u64 answer_pointer = &answer;
+*u64 last_pointer = &values[2];
+```
+
+The constant representation now separates initialized bytes from symbolic
+address fixups. An address of a global begins as `symbol + 0`; statically
+selected array elements and structure fields add their layout byte offset.
+Constant pointer arithmetic scales its offset by the pointee size, while
+`ptrcast` and `to_address`/`from_address` preserve the same symbolic value.
+Pointers may occur recursively inside arrays and structures, including forward
+and self references.
+
+The textual backend emits every symbolic address as an eight-byte `.quad`
+expression. Clang's assembler records the relocation and LLD supplies the
+symbol's final address when it lays out the executable. Static data containing
+a relocation belongs in `.data` even when all placeholder bytes are zero;
+absolute all-zero addresses can still use `.bss`.
+
+The restriction remains deliberately narrower than arbitrary constant
+evaluation: a static address must follow fields and constant array indices from
+a global object, and it cannot read or dereference a stored pointer. This keeps
+initialization independent of mutable state and runtime ordering.
+`examples/pointer_global_initializers.my` exercises direct, indexed, nested,
+forward, self-referential, converted, and absolute addresses before returning
+42 as native code.

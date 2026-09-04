@@ -16,13 +16,16 @@ storage deliberately.
 ### Globals start explicit and private
 
 Globals, like locals, require an initializer and are mutable by default.
-Integer, Boolean, array, and structure globals accept recursively typed
+Integer, Boolean, pointer, array, and structure globals accept recursively typed
 constant expressions, so startup does not hide runtime initialization code or
 an ordering protocol. Constant evaluation uses the same defined arithmetic,
 short-circuit, aggregate-value, and layout rules as runtime execution. Static
-structure padding is deterministically zero. Global linker visibility is
-private unless a future explicit export syntax is added; source-level
-visibility remains independent of declaration order.
+addresses are limited to globals and statically selected subobjects, then
+represented as symbol-plus-byte-addend linker relocations. This permits forward
+and self references without reading mutable global values or inventing startup
+code. Static structure padding is deterministically zero. Global linker
+visibility is private unless a future explicit export syntax is added;
+source-level visibility remains independent of declaration order.
 
 ### Only calls are expression statements
 
@@ -291,9 +294,9 @@ implementation milestone:
 
 ## Temporary implementation boundaries
 
-- Globals currently support compile-time integer, Boolean, array, and structure
-  values. Pointer globals, relocations, and imported or exported data symbols
-  are not implemented.
+- Globals currently support compile-time integer, Boolean, pointer, array, and
+  structure values, including relocatable addresses of globals and static
+  subobjects. Imported or exported data symbols are not implemented.
 - The compiler accepts one MyLang source file; separately assembled code can
   satisfy `extern "mylang"` declarations at link time.
 - Win64 imports support scalar signatures only. Win64 exports, foreign
