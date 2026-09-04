@@ -69,6 +69,8 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Win64 external calls for scalar register and stack arguments, shadow space,
   alignment, and narrow results. (complete)
 - Explicit MyLang-ABI exports for assembly-to-MyLang calls. (complete)
+- Private integer and Boolean globals with literal initialization, static
+  storage, natural alignment, and addressable RIP-relative access. (complete)
 - Win64 exports, foreign aggregate layouts and ABI classification, and broader
   assembly interoperability.
 

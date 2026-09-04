@@ -206,9 +206,11 @@ def generate(program: Program, analysis: Analysis | None = None) -> str:
         for function in program.functions
         if isinstance(function, Function) and function.export_abi is not None
     ]
+    global_sections = _generate_global_sections(program, analysis)
     return "\n".join(
         [
             ".intel_syntax noprefix",
+            *global_sections,
             ".text",
             ".globl main",
             *externals,
@@ -217,6 +219,37 @@ def generate(program: Program, analysis: Analysis | None = None) -> str:
             "",
         ]
     )
+
+
+def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]:
+    data: list[str] = []
+    bss: list[str] = []
+    directives = {8: ".byte", 16: ".word", 32: ".long", 64: ".quad"}
+    for declaration in program.globals:
+        type_ = analysis.resolve(declaration.type_syntax)
+        width = _memory_width(type_)
+        alignment = analysis.alignment_of(type_)
+        alignment_power = alignment.bit_length() - 1
+        value = analysis.global_value(declaration.name)
+        target = bss if value == 0 else data
+        target.extend(
+            [
+                f".p2align {alignment_power}",
+                f"{declaration.name}:",
+            ]
+        )
+        if value == 0:
+            target.append(f".zero {analysis.size_of(type_)}")
+        else:
+            bit_pattern = value & ((1 << width) - 1)
+            target.append(f"{directives[width]} {bit_pattern}")
+
+    sections: list[str] = []
+    if data:
+        sections.extend([".data", *data])
+    if bss:
+        sections.extend([".bss", *bss])
+    return sections
 
 
 def _generate_function(
@@ -839,6 +872,8 @@ def _generate_place_address(
     stack_depth: int = 0,
 ) -> list[str]:
     if isinstance(expression, NameExpression):
+        if analysis.is_global_reference(expression):
+            return [f"lea rax, [rip + {expression.name}]"]
         try:
             offset = local_offsets[expression.name]
         except KeyError as error:
@@ -902,8 +937,10 @@ def _generate_assignment(
     label_ids: Iterator[int],
 ) -> list[str]:
     target_type = analysis.type_of(statement.target)
-    if isinstance(statement.target, NameExpression) and not isinstance(
-        target_type, StructType | ArrayType
+    if (
+        isinstance(statement.target, NameExpression)
+        and not analysis.is_global_reference(statement.target)
+        and not isinstance(target_type, StructType | ArrayType)
     ):
         try:
             offset = local_offsets[statement.target.name]
@@ -1627,11 +1664,16 @@ def _generate_expression(
         )
 
     if isinstance(expression, NameExpression):
+        expression_type = analysis.type_of(expression)
+        if analysis.is_global_reference(expression):
+            return [
+                f"lea rax, [rip + {expression.name}]",
+                *_load_from_address(expression_type),
+            ]
         try:
             offset = local_offsets[expression.name]
         except KeyError as error:
             raise TypeError(f"unknown variable: {expression.name}") from error
-        expression_type = analysis.type_of(expression)
         if _is_aggregate_type(expression_type):
             return [_local_address(offset)]
         return [

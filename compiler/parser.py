@@ -30,6 +30,7 @@ from compiler.ast import (
     FenceKind,
     FenceStatement,
     Function,
+    GlobalVariableDeclaration,
     IndexExpression,
     IntegerLiteral,
     LayoutOperator,
@@ -185,6 +186,7 @@ class _Parser:
     def parse_program(self) -> Program:
         structs = []
         functions = []
+        globals_ = []
         while (
             self._check(TokenKind.STRUCT)
             or self._check(TokenKind.EXTERN)
@@ -199,9 +201,17 @@ class _Parser:
             elif self._check(TokenKind.EXPORT):
                 functions.append(self._parse_exported_function())
             else:
-                functions.append(self._parse_function())
+                declaration = self._parse_function_or_global()
+                if isinstance(declaration, Function):
+                    functions.append(declaration)
+                else:
+                    globals_.append(declaration)
         self._consume(TokenKind.EOF)
-        return Program(functions=tuple(functions), structs=tuple(structs))
+        return Program(
+            functions=tuple(functions),
+            structs=tuple(structs),
+            globals=tuple(globals_),
+        )
 
     def _parse_struct_definition(self) -> StructDefinition:
         self._consume(TokenKind.STRUCT)
@@ -237,6 +247,29 @@ class _Parser:
     def _parse_function(self, export_abi: str | None = None) -> Function:
         return_type = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
+        return self._finish_function(return_type, name, export_abi)
+
+    def _parse_function_or_global(self) -> Function | GlobalVariableDeclaration:
+        type_syntax = self._parse_type()
+        name = self._consume(TokenKind.IDENTIFIER)
+        if self._check(TokenKind.LEFT_PAREN):
+            return self._finish_function(type_syntax, name, None)
+        self._consume(TokenKind.EQUAL)
+        initializer = self._parse_expression()
+        self._consume(TokenKind.SEMICOLON)
+        return GlobalVariableDeclaration(
+            name=name.lexeme,
+            type_syntax=type_syntax,
+            initializer=initializer,
+            location=SourceLocation(line=name.line, column=name.column),
+        )
+
+    def _finish_function(
+        self,
+        return_type: TypeSyntax,
+        name: Token,
+        export_abi: str | None,
+    ) -> Function:
         parameters = self._parse_parameters()
         body = self._parse_block()
         return Function(

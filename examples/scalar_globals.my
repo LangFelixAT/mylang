@@ -1,0 +1,16 @@
+i64 set_answer() {
+    counter = amount + 2;
+    return 0;
+}
+
+u64 counter = 0;
+u64 amount = 40;
+bool enabled = true;
+
+i64 main() {
+    set_answer();
+    if (enabled) {
+        return bitcast<i64>(atomic_load(&counter, acquire));
+    }
+    return 1;
+}

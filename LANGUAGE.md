@@ -1166,3 +1166,31 @@ The file-backed `examples/exported_function.my` imports an assembly bridge,
 which calls back into its exported `exported_add` definition from
 `examples/exported_function.s`. The complete MyLang-to-assembly-to-MyLang path
 returns 42.
+
+## Version 31: scalar global variables
+
+Version 31 introduces static storage without introducing runtime initialization:
+
+```text
+u64 counter = 0;
+u64 amount = 40;
+bool enabled = true;
+
+i64 main() {
+    counter = amount + 2;
+    return bitcast<i64>(counter);
+}
+```
+
+Top-level integer and Boolean declarations are mutable, naturally aligned, and
+visible to every function regardless of source order. Locals and parameters
+shadow globals, while duplicate global names and function/global collisions are
+errors. Initializers are deliberately limited to integer and Boolean literals,
+including a negated signed literal.
+
+The x86-64 backend uses instruction-pointer-relative addressing for ordinary,
+volatile, and atomic access. Nonzero values are emitted in `.data`; zero values
+reserve loader-zeroed storage in `.bss`. The symbols remain linker-private.
+`examples/scalar_globals.my` combines reads, writes, address-taking, an atomic
+load, source-order-independent lookup, and both storage sections before
+returning 42 as native code.

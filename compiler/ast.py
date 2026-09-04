@@ -322,6 +322,14 @@ class VariableDeclaration:
 
 
 @dataclass(frozen=True, slots=True)
+class GlobalVariableDeclaration:
+    name: str
+    type_syntax: TypeSyntax
+    initializer: Expression
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class VolatileStoreStatement:
     pointer: Expression
     value: Expression
@@ -415,3 +423,4 @@ class ExternalFunctionDeclaration:
 class Program:
     functions: tuple[Function | ExternalFunctionDeclaration, ...]
     structs: tuple[StructDefinition, ...] = ()
+    globals: tuple[GlobalVariableDeclaration, ...] = ()

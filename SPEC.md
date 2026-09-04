@@ -38,6 +38,7 @@ diagnostics, while its concrete type is determined during semantic analysis.
 ```text
 program              = { top_level }, EOF;
 top_level            = struct_definition | function
+                     | global_variable_declaration
                      | external_function_declaration
                      | exported_function_definition;
 struct_definition    = "struct", IDENTIFIER, "{",
@@ -57,6 +58,10 @@ scalar_type          = "i8" | "u8" | "i16" | "u16"
                      | "i32" | "u32" | "i64" | "u64" | "bool";
 parameter_list       = parameter, { ",", parameter };
 parameter            = type, IDENTIFIER;
+global_variable_declaration =
+                       scalar_type, IDENTIFIER, "=",
+                       global_initializer, ";";
+global_initializer   = [ "-" ], INTEGER | "true" | "false";
 
 block                = "{", { statement }, "}";
 statement            = variable_declaration | assignment_statement
@@ -501,6 +506,17 @@ are observable and may be used as statements when their result is discarded.
 Every variable declaration has an initializer. The initializer is evaluated
 before the new name becomes visible. Parameters and variables are mutable.
 
+A top-level integer or Boolean declaration defines a mutable global variable
+with static storage duration. Its storage exists for the complete execution of
+the program. Global declarations currently require an integer or Boolean
+literal initializer; a signed integer initializer may use unary `-`. General
+constant expressions, pointers, arrays, and structures are deferred.
+
+All globals are known while every function body is checked, independent of
+source order. A local variable or parameter may shadow a global. Global names
+must be unique, and a global and function cannot use the same top-level name.
+Globals currently have private linker visibility.
+
 A function body owns the scope containing its parameters and outermost local
 variables. Every standalone block and every `if`, `else`, and `while` body creates
 a child lexical scope. A declaration may shadow a name from an outer scope, but
@@ -529,8 +545,9 @@ Unreachable source is still parsed and checked for name and type errors.
 
 ## Functions and programs
 
-Function names are unique and cannot be overloaded. Calls may refer to functions
-defined or declared later, and recursion is permitted. A call supplies exactly
+Function names are unique and cannot be overloaded or collide with global
+variable names. Calls may refer to functions defined or declared later, and
+recursion is permitted. A call supplies exactly
 one correctly typed argument per parameter. Structure and array arguments and
 return values have the same by-value semantics as aggregate assignment. Calls
 are expressions; a call may also be used as a statement when its result is

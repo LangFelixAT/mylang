@@ -2650,3 +2650,66 @@ def test_rejects_invalid_atomic_types_and_orders(body: str, message: str) -> Non
         analyze(program)
 
     assert message in str(error.value)
+
+
+def test_scalar_globals_are_visible_regardless_of_source_order_and_can_be_shadowed() -> (
+    None
+):
+    program = parse(
+        tokenize(
+            """i64 read_global() { return value; }
+i64 value = 42;
+i64 main() {
+    i64 value = 7;
+    value = value + 1;
+    return read_global();
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    global_read = program.functions[0].body.statements[0].expression
+    local_assignment = program.functions[1].body.statements[1]
+
+    assert analysis.type_of(global_read) == I64
+    assert analysis.is_global_reference(global_read)
+    assert not analysis.is_global_reference(local_assignment.target)
+    assert not analysis.is_global_reference(local_assignment.expression.left)
+    assert analysis.global_value("value") == 42
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "u64 value = 0; u64 value = 1; i64 main() { return 42; }",
+            "duplicate global variable 'value'",
+        ),
+        (
+            "u64 value = 0; i64 value() { return 1; } i64 main() { return 42; }",
+            "top-level name 'value' is already used by a global variable",
+        ),
+        (
+            "*u64 pointer = 0; i64 main() { return 42; }",
+            "scalar globals currently require an integer or 'bool' type",
+        ),
+        (
+            "[1]u64 values = [0]; i64 main() { return 42; }",
+            "scalar globals currently require an integer or 'bool' type",
+        ),
+        (
+            "u64 value = 20 + 22; i64 main() { return 42; }",
+            "global initializer must currently be an integer or Boolean literal",
+        ),
+        (
+            "bool enabled = 1; i64 main() { return 42; }",
+            "cannot initialize global 'enabled' of type 'bool' with 'i64'",
+        ),
+    ],
+)
+def test_rejects_invalid_scalar_globals(source: str, message: str) -> None:
+    with pytest.raises(SemanticError) as error:
+        analyze(parse(tokenize(source)))
+
+    assert message in str(error.value)

@@ -2691,3 +2691,103 @@ def test_generated_array_program_returns_expected_result(tmp_path: Path) -> None
     result = subprocess.run([executable_path], check=False)
 
     assert result.returncode == 42
+
+
+def test_scalar_globals_use_static_sections_and_rip_relative_access() -> None:
+    program = parse(
+        tokenize(
+            """u64 counter = 0;
+u64 amount = 40;
+bool enabled = true;
+i64 main() {
+    counter = amount + 2;
+    if (enabled) {
+        return bitcast<i64>(counter);
+    }
+    return 1;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert (
+        """.data
+.p2align 3
+amount:
+.quad 40
+.p2align 0
+enabled:
+.byte 1
+.bss
+.p2align 3
+counter:
+.zero 8
+.text
+"""
+        in assembly
+    )
+    assert "lea rax, [rip + amount]\n    mov rax, qword ptr [rax]" in assembly
+    assert "lea rax, [rip + counter]" in assembly
+    assert "mov qword ptr [rcx], rax" in assembly
+    assert "lea rax, [rip + enabled]\n    movzx rax, byte ptr [rax]" in assembly
+
+
+def test_scalar_global_storage_matches_every_type_width_and_alignment() -> None:
+    cases = [
+        ("i8 value = -1;", ".p2align 0\nvalue:\n.byte 255"),
+        ("u8 value = 1;", ".p2align 0\nvalue:\n.byte 1"),
+        ("i16 value = -2;", ".p2align 1\nvalue:\n.word 65534"),
+        ("u16 value = 2;", ".p2align 1\nvalue:\n.word 2"),
+        ("i32 value = -3;", ".p2align 2\nvalue:\n.long 4294967293"),
+        ("u32 value = 3;", ".p2align 2\nvalue:\n.long 3"),
+        (
+            "i64 value = -4;",
+            ".p2align 3\nvalue:\n.quad 18446744073709551612",
+        ),
+        ("u64 value = 4;", ".p2align 3\nvalue:\n.quad 4"),
+        ("bool value = false;", ".p2align 0\nvalue:\n.zero 1"),
+    ]
+
+    for declaration, expected in cases:
+        program = parse(tokenize(f"{declaration} i64 main() {{ return 42; }}"))
+
+        assert expected in generate(program)
+
+
+def test_generated_scalar_globals_program_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "scalar_globals.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "scalar_globals.s"
+    executable_path = tmp_path / "scalar_globals.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42

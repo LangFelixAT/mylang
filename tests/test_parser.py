@@ -1702,3 +1702,45 @@ def test_reports_malformed_array_syntax(source: str, message: str) -> None:
         parse(tokenize(source))
 
     assert message in str(error.value)
+
+
+def test_parses_scalar_globals_between_function_definitions() -> None:
+    program = parse(
+        tokenize(
+            """i64 helper() { return 0; }
+u64 counter = 0;
+bool enabled = true;
+i64 main() { return 42; }
+"""
+        )
+    )
+
+    assert [function.name for function in program.functions] == ["helper", "main"]
+    assert len(program.globals) == 2
+    assert program.globals[0] == ast.GlobalVariableDeclaration(
+        name="counter",
+        type_syntax=NamedTypeSyntax(name="u64"),
+        initializer=IntegerLiteral(value=0),
+        location=SourceLocation(2, 5),
+    )
+    assert program.globals[1] == ast.GlobalVariableDeclaration(
+        name="enabled",
+        type_syntax=NamedTypeSyntax(name="bool"),
+        initializer=BooleanLiteral(value=True),
+        location=SourceLocation(3, 6),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("u64 counter", "expected '=', found end of file"),
+        ("u64 counter =", "expected expression, found end of file"),
+        ("u64 counter = 0", "expected ';', found end of file"),
+    ],
+)
+def test_reports_truncated_global_declarations(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)

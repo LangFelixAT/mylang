@@ -45,6 +45,7 @@ from compiler.ast import (
     FieldAccessExpression,
     FenceStatement,
     Function,
+    GlobalVariableDeclaration,
     IfStatement,
     IndexExpression,
     IntegerLiteral,
@@ -90,6 +91,9 @@ class Analysis:
     _expression_types: dict[int, Type]
     _struct_types: dict[str, StructType]
     _struct_layouts: dict[str, StructLayout]
+    _globals: dict[str, Type]
+    _global_values: dict[str, int]
+    _global_references: set[int]
 
     def type_of(self, expression: Expression) -> Type:
         """Return the concrete type resolved for an expression."""
@@ -148,6 +152,16 @@ class Analysis:
         """Return a resolved field from a structure."""
 
         return self.layout_of(type_).field(name)
+
+    def global_value(self, name: str) -> int:
+        """Return the link-time integer representation of a global initializer."""
+
+        return self._global_values[name]
+
+    def is_global_reference(self, expression: NameExpression) -> bool:
+        """Return whether a resolved name expression denotes a global variable."""
+
+        return id(expression) in self._global_references
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,8 +313,36 @@ def analyze(program: Program) -> Analysis:
     """Validate names and types in a complete program."""
 
     struct_types, struct_layouts = _build_struct_types(program.structs)
+    globals_: dict[str, Type] = {}
+    for declaration in program.globals:
+        if declaration.name in globals_:
+            location = declaration.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"duplicate global variable {declaration.name!r}"
+            )
+        global_type = _resolve_program_type(
+            declaration.type_syntax,
+            struct_types,
+            declaration.location,
+        )
+        if not isinstance(global_type, IntegerType | BoolType):
+            location = declaration.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: scalar globals currently "
+                "require an integer or 'bool' type, "
+                f"found {format_type(global_type)!r}"
+            )
+        globals_[declaration.name] = global_type
+
     functions: dict[str, _FunctionSignature] = {}
     for function in program.functions:
+        if function.name in globals_:
+            location = function.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"top-level name {function.name!r} is already used by a global variable"
+            )
         if function.name in functions:
             location = function.location
             raise SemanticError(
@@ -411,11 +453,56 @@ def analyze(program: Program) -> Analysis:
         _expression_types={},
         _struct_types=struct_types,
         _struct_layouts=struct_layouts,
+        _globals=globals_,
+        _global_values={},
+        _global_references=set(),
     )
+    for declaration in program.globals:
+        _analyze_global_declaration(declaration, analysis)
     for signature in functions.values():
         if isinstance(signature.declaration, Function):
             _analyze_function(signature, analysis)
     return analysis
+
+
+def _analyze_global_declaration(
+    declaration: GlobalVariableDeclaration,
+    analysis: Analysis,
+) -> None:
+    initializer = declaration.initializer
+    if isinstance(initializer, BooleanLiteral):
+        value = int(initializer.value)
+    elif isinstance(initializer, IntegerLiteral):
+        value = initializer.value
+    elif (
+        isinstance(initializer, UnaryExpression)
+        and initializer.operator is UnaryOperator.NEGATE
+        and isinstance(initializer.operand, IntegerLiteral)
+    ):
+        value = -initializer.operand.value
+    else:
+        location = initializer.location or declaration.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: global initializer must currently "
+            "be an integer or Boolean literal"
+        )
+
+    declared_type = analysis._globals[declaration.name]
+    initializer_type = _analyze_expression(
+        initializer,
+        [],
+        analysis,
+        declaration.location,
+        expected_type=declared_type,
+    )
+    if initializer_type != declared_type:
+        location = declaration.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: cannot initialize global "
+            f"{declaration.name!r} of type {format_type(declared_type)!r} "
+            f"with {format_type(initializer_type)!r}"
+        )
+    analysis._global_values[declaration.name] = value
 
 
 def _analyze_function(
@@ -888,7 +975,7 @@ def _analyze_place(
     error_location: SourceLocation,
 ) -> Type:
     if isinstance(expression, NameExpression):
-        variable_type = _lookup_name(expression.name, scopes)
+        variable_type = _lookup_variable(expression, scopes, analysis)
         if variable_type is None:
             location = expression.location
             raise SemanticError(
@@ -1146,7 +1233,7 @@ def _analyze_expression(
         return _record_expression_type(analysis, expression, BOOL)
 
     if isinstance(expression, NameExpression):
-        variable_type = _lookup_name(expression.name, scopes)
+        variable_type = _lookup_variable(expression, scopes, analysis)
         if variable_type is None:
             location = expression.location
             raise SemanticError(
@@ -1933,3 +2020,17 @@ def _lookup_name(
         if name in scope:
             return scope[name]
     return None
+
+
+def _lookup_variable(
+    expression: NameExpression,
+    scopes: list[dict[str, Type]],
+    analysis: Analysis,
+) -> Type | None:
+    local_type = _lookup_name(expression.name, scopes)
+    if local_type is not None:
+        return local_type
+    global_type = analysis._globals.get(expression.name)
+    if global_type is not None:
+        analysis._global_references.add(id(expression))
+    return global_type

@@ -13,6 +13,14 @@ accidental reads of indeterminate values and makes a declaration's starting stat
 explicit. Later low-level memory operations may still expose raw or uninitialized
 storage deliberately.
 
+### Globals start explicit and private
+
+Globals, like locals, require an initializer and are mutable by default. The
+initial scalar implementation accepts literal initializers only, so startup
+does not hide runtime initialization code or an ordering protocol. Global
+linker visibility is private unless a future explicit export syntax is added;
+source-level visibility remains independent of declaration order.
+
 ### Only calls are expression statements
 
 `perform();` is useful when a function's result is intentionally ignored.
