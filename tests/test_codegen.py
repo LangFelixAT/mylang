@@ -130,6 +130,88 @@ i64 main() {
     )
 
 
+def test_generates_width_specific_x86_64_atomic_operations_and_fences() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u8 byte = 1;
+    u16 word = 2;
+    u32 dword = 3;
+    u64 qword = 4;
+    atomic_load(&byte, relaxed);
+    atomic_load(&word, acquire);
+    atomic_store(&dword, 5, release);
+    atomic_store(&qword, 6, seq_cst);
+    atomic_exchange(&byte, 7, acq_rel);
+    atomic_compare_exchange(&word, 2, 8, seq_cst, acquire);
+    atomic_fetch_add(&dword, 1, relaxed);
+    atomic_fetch_sub(&qword, 1, release);
+    atomic_fetch_and(&qword, 15, acquire);
+    atomic_fetch_or(&qword, 16, acq_rel);
+    atomic_fetch_xor(&qword, 3, seq_cst);
+    compiler_fence(acquire);
+    thread_fence(release);
+    thread_fence(seq_cst);
+    return 42;
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+
+    assert "movzx rax, byte ptr [rax]" in assembly
+    assert "movzx rax, word ptr [rax]" in assembly
+    assert "mov dword ptr [rcx], eax" in assembly
+    assert "xchg qword ptr [rcx], rax" in assembly
+    assert "xchg byte ptr [rcx], al" in assembly
+    assert "lock cmpxchg word ptr [rcx], dx" in assembly
+    assert "lock xadd dword ptr [rcx], eax" in assembly
+    assert "neg rax" in assembly
+    assert "lock xadd qword ptr [rcx], rax" in assembly
+    assert assembly.count("lock cmpxchg qword ptr [rcx], r8") == 3
+    assert "# compiler_fence acquire" in assembly
+    assert "# thread_fence release (no x86-64 instruction required)" in assembly
+    assert "mfence" in assembly
+    assert "ud2" in assembly
+
+
+def test_atomic_operations_evaluate_call_operands_left_to_right() -> None:
+    program = parse(
+        tokenize(
+            """*u64 pointer(*u64 value) {
+    return value;
+}
+
+u64 expected() {
+    return 1;
+}
+
+u64 desired() {
+    return 42;
+}
+
+i64 main() {
+    u64 value = 1;
+    atomic_compare_exchange(
+        pointer(&value), expected(), desired(), seq_cst, acquire
+    );
+    return bitcast<i64>(value);
+}
+"""
+        )
+    )
+
+    assembly = generate(program)
+    main_assembly = assembly[assembly.index("main:") :]
+
+    pointer_call = main_assembly.index("call pointer")
+    expected_call = main_assembly.index("call expected")
+    desired_call = main_assembly.index("call desired")
+    assert pointer_call < expected_call < desired_call
+    assert desired_call < main_assembly.index("test rcx, 7", desired_call)
+
+
 def test_generates_x86_64_bitwise_instructions() -> None:
     program = parse(
         tokenize(
@@ -2116,6 +2198,43 @@ def test_generated_volatile_access_program_returns_expected_result(
     analysis = analyze(program)
     assembly_path = tmp_path / "volatile_access.s"
     executable_path = tmp_path / "volatile_access.exe"
+    assembly_path.write_text(generate(program, analysis), encoding="utf-8")
+
+    build = subprocess.run(
+        [
+            clang,
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-Wl,/entry:main",
+            "-Wl,/subsystem:console",
+            str(assembly_path),
+            "-o",
+            str(executable_path),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+
+    result = subprocess.run([executable_path], check=False)
+
+    assert result.returncode == 42
+
+
+def test_generated_atomic_access_program_returns_expected_result(
+    tmp_path: Path,
+) -> None:
+    clang = shutil.which("clang")
+    assert clang is not None, "Clang must be installed to run this integration test"
+
+    source = (PROJECT_ROOT / "examples" / "atomic_access.my").read_text(
+        encoding="utf-8"
+    )
+    program = parse(tokenize(source))
+    analysis = analyze(program)
+    assembly_path = tmp_path / "atomic_access.s"
+    executable_path = tmp_path / "atomic_access.exe"
     assembly_path.write_text(generate(program, analysis), encoding="utf-8")
 
     build = subprocess.run(

@@ -1356,6 +1356,80 @@ def test_reports_truncated_volatile_access_syntax(source: str, message: str) -> 
     assert message in str(error.value)
 
 
+def test_parses_atomic_operations_orders_and_fences() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u64 value = 0;
+    *u64 pointer = &value;
+    u64 loaded = atomic_load(pointer, acquire);
+    atomic_store(pointer, 1, release);
+    u64 exchanged = atomic_exchange(pointer, 2, acq_rel);
+    u64 compared = atomic_compare_exchange(pointer, 2, 3, acq_rel, acquire);
+    u64 fetched = atomic_fetch_xor(pointer, 1, relaxed);
+    compiler_fence(acquire);
+    thread_fence(seq_cst);
+    return 42;
+}
+"""
+        )
+    )
+
+    statements = program.functions[0].body.statements
+    assert isinstance(statements[2].initializer, ast.AtomicLoadExpression)
+    assert statements[2].initializer.order is ast.MemoryOrder.ACQUIRE
+    assert isinstance(statements[3], ast.AtomicStoreStatement)
+    assert statements[3].order is ast.MemoryOrder.RELEASE
+    assert isinstance(statements[4].initializer, ast.AtomicExchangeExpression)
+    assert statements[4].initializer.order is ast.MemoryOrder.ACQ_REL
+    compare_exchange = statements[5].initializer
+    assert isinstance(compare_exchange, ast.AtomicCompareExchangeExpression)
+    assert compare_exchange.success_order is ast.MemoryOrder.ACQ_REL
+    assert compare_exchange.failure_order is ast.MemoryOrder.ACQUIRE
+    fetch = statements[6].initializer
+    assert isinstance(fetch, ast.AtomicFetchExpression)
+    assert fetch.operator is ast.AtomicFetchOperator.BITWISE_XOR
+    assert fetch.order is ast.MemoryOrder.RELAXED
+    assert statements[7] == ast.FenceStatement(
+        kind=ast.FenceKind.COMPILER,
+        order=ast.MemoryOrder.ACQUIRE,
+        location=SourceLocation(line=9, column=5),
+    )
+    assert statements[8] == ast.FenceStatement(
+        kind=ast.FenceKind.THREAD,
+        order=ast.MemoryOrder.SEQ_CST,
+        location=SourceLocation(line=10, column=5),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "i64 main() { return atomic_load(pointer,",
+            "expected memory order, found end of file",
+        ),
+        (
+            "i64 main() { atomic_store(pointer, 1, acquire",
+            "expected ')', found end of file",
+        ),
+        (
+            "i64 main() { return atomic_compare_exchange(pointer, 0, 1, acq_rel,",
+            "expected memory order, found end of file",
+        ),
+        (
+            "i64 main() { compiler_fence(",
+            "expected memory order, found end of file",
+        ),
+    ],
+)
+def test_reports_truncated_atomic_syntax(source: str, message: str) -> None:
+    with pytest.raises(ParserError) as error:
+        parse(tokenize(source))
+
+    assert message in str(error.value)
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [

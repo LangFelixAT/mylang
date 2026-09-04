@@ -148,9 +148,9 @@ form are deliberately rejected.
 Address conversion accepts arbitrary bit patterns, including zero, without
 validation or memory access. A bad, noncanonical, or misaligned address matters
 when it is dereferenced, not when it is calculated or converted. Pointer
-difference, a null literal, atomic access, and explicit fences remain future
-work. Whether raw pointer operations must appear in an `unsafe` region remains
-open.
+difference and a null literal remain future work. Atomic access has the
+additional rule that a dynamically misaligned address traps before the access.
+Whether raw pointer operations must appear in an `unsafe` region remains open.
 
 ### Compiler types are structural
 
@@ -199,9 +199,24 @@ hardware bits need not be canonical, and aggregates are excluded because one
 operation could not promise one indivisible machine access.
 
 Volatile access does not imply atomicity, inter-thread synchronization, or a
-compiler or CPU fence. Those guarantees will use separate explicit operations
-rather than becoming accidental consequences of an ordinary or volatile
-pointer.
+compiler or CPU fence. Atomicity is instead requested at the access site with
+`atomic_load`, `atomic_store`, exchange, compare-exchange, and fetch
+read-modify-write operations. This avoids C's split between qualified object
+types and a separate atomic API while keeping potentially expensive operations
+visible.
+
+The memory-order vocabulary follows the established `relaxed`, `acquire`,
+`release`, `acq_rel`, and `seq_cst` model. `consume` is deliberately omitted
+because its intended dependency semantics have historically been difficult for
+compilers to implement usefully. Compare-exchange is initially strong only and
+returns the observed old value, making success explicit as
+`observed == expected` without an in/out expected pointer.
+
+Atomic operations cover the target's naturally aligned, always-lock-free
+one-, two-, four-, and eight-byte integer and pointer operations. There is no
+hidden lock runtime. A dynamic alignment guard traps before a misaligned
+access. Compiler and thread fences are distinct statements so source code says
+whether it constrains only optimization or also machine-visible ordering.
 
 ### External boundaries declare their ABI
 

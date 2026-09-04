@@ -31,6 +31,25 @@ temporarily preserves that address using the ordinary expression stack
 discipline. Volatile operations add no calling-convention mechanism and imply
 no atomic or fence instruction.
 
+Atomic integer and pointer accesses use the same one-, two-, four-, or
+eight-byte widths and require natural alignment. The backend emits an alignment
+guard for widths greater than one byte and executes `ud2` before a misaligned
+access. All supported operations are lock-free on x86-64 and require no helper
+runtime.
+
+Atomic loads use `mov`. Relaxed and release stores use `mov`, while a
+sequentially consistent store uses memory `xchg`. Exchanges use memory `xchg`;
+compare-exchange uses `lock cmpxchg`; fetch-add and fetch-sub use `lock xadd`;
+and bitwise fetch operations use a `lock cmpxchg` retry loop. Locked
+read-modify-write instructions can provide stronger machine ordering than a
+source-level order requests, which remains a valid implementation of that
+weaker guarantee.
+
+A compiler fence emits no instruction but remains an optimization barrier in
+the compiler. Acquire, release, and acquire-release thread fences need no CPU
+instruction under the x86-64 memory model; a sequentially consistent thread
+fence emits `mfence`. Every thread fence is also a compiler barrier.
+
 Pointer `+` and `-` scale their `i64` or `u64` offset by the pointee's completed
 size and use ordinary wrapping 64-bit address arithmetic. Pointer indexing uses
 the same calculation without an array bounds check. `to_address`,

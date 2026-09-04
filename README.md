@@ -24,6 +24,9 @@ typed dereference loads and stores, nested pointers, pointer equality,
 element-scaled `+`/`-`, unchecked pointer indexing, exact `u64` address
 round-trips, explicit pointer reinterpretation, and exact-width
 `volatile_load`/`volatile_store` operations for integer and pointer values.
+Explicit lock-free atomic loads, stores, exchanges, compare-exchanges, integer
+fetch operations, five memory orders, and separate compiler/thread fences
+provide the first concurrency-facing machine primitives.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -89,6 +92,8 @@ address operations are mapped in
 [tests/ADDRESS_FOUNDATION.md](tests/ADDRESS_FOUNDATION.md), layout queries are
 mapped in [tests/LAYOUT_FOUNDATION.md](tests/LAYOUT_FOUNDATION.md), and volatile
 access is mapped in [tests/VOLATILE_FOUNDATION.md](tests/VOLATILE_FOUNDATION.md).
+Atomic access and fences are mapped in
+[tests/ATOMIC_FOUNDATION.md](tests/ATOMIC_FOUNDATION.md).
 
 ## Project principles
 

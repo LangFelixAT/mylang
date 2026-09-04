@@ -21,6 +21,12 @@ from compiler.types import (
 )
 
 from compiler.ast import (
+    AtomicCompareExchangeExpression,
+    AtomicExchangeExpression,
+    AtomicFetchExpression,
+    AtomicFetchOperator,
+    AtomicLoadExpression,
+    AtomicStoreStatement,
     ArrayLiteralExpression,
     AssignmentStatement,
     BinaryExpression,
@@ -36,12 +42,14 @@ from compiler.ast import (
     Expression,
     ExpressionStatement,
     FieldAccessExpression,
+    FenceStatement,
     Function,
     IfStatement,
     IndexExpression,
     IntegerLiteral,
     LayoutOperator,
     LayoutQueryExpression,
+    MemoryOrder,
     NameExpression,
     Program,
     ReturnStatement,
@@ -364,6 +372,12 @@ def _analyze_function(
         if isinstance(statement, VolatileStoreStatement):
             _analyze_volatile_store(statement, scopes, analysis)
             continue
+        if isinstance(statement, AtomicStoreStatement):
+            _analyze_atomic_store(statement, scopes, analysis)
+            continue
+        if isinstance(statement, FenceStatement):
+            _analyze_fence(statement)
+            continue
         if isinstance(statement, BlockStatement):
             _analyze_control_flow_block(
                 statement.body,
@@ -522,11 +536,19 @@ def _analyze_expression_statement(
     scopes: list[dict[str, Type]],
     analysis: Analysis,
 ) -> None:
-    if not isinstance(statement.expression, CallExpression | VolatileLoadExpression):
+    if not isinstance(
+        statement.expression,
+        CallExpression
+        | VolatileLoadExpression
+        | AtomicLoadExpression
+        | AtomicExchangeExpression
+        | AtomicCompareExchangeExpression
+        | AtomicFetchExpression,
+    ):
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            "only function calls and volatile loads can be used "
+            "only function calls and observable memory operations can be used "
             "as expression statements"
         )
     _analyze_expression(
@@ -539,6 +561,83 @@ def _analyze_expression_statement(
 
 def _is_volatile_value_type(type_: Type) -> bool:
     return isinstance(type_, IntegerType | PointerType)
+
+
+def _is_atomic_value_type(type_: Type) -> bool:
+    return isinstance(type_, IntegerType | PointerType)
+
+
+def _memory_order_name(order: MemoryOrder) -> str:
+    return order.name.lower()
+
+
+_ATOMIC_LOAD_ORDERS = frozenset(
+    {MemoryOrder.RELAXED, MemoryOrder.ACQUIRE, MemoryOrder.SEQ_CST}
+)
+_ATOMIC_STORE_ORDERS = frozenset(
+    {MemoryOrder.RELAXED, MemoryOrder.RELEASE, MemoryOrder.SEQ_CST}
+)
+_FENCE_ORDERS = frozenset(
+    {
+        MemoryOrder.ACQUIRE,
+        MemoryOrder.RELEASE,
+        MemoryOrder.ACQ_REL,
+        MemoryOrder.SEQ_CST,
+    }
+)
+_COMPARE_EXCHANGE_FAILURE_ORDERS = {
+    MemoryOrder.RELAXED: frozenset({MemoryOrder.RELAXED}),
+    MemoryOrder.ACQUIRE: frozenset({MemoryOrder.RELAXED, MemoryOrder.ACQUIRE}),
+    MemoryOrder.RELEASE: frozenset({MemoryOrder.RELAXED}),
+    MemoryOrder.ACQ_REL: frozenset({MemoryOrder.RELAXED, MemoryOrder.ACQUIRE}),
+    MemoryOrder.SEQ_CST: frozenset(
+        {MemoryOrder.RELAXED, MemoryOrder.ACQUIRE, MemoryOrder.SEQ_CST}
+    ),
+}
+
+
+def _validate_atomic_order(
+    operation: str,
+    order: MemoryOrder,
+    allowed: frozenset[MemoryOrder],
+    location: SourceLocation,
+) -> None:
+    if order not in allowed:
+        raise SemanticError(
+            f"{location.line}:{location.column}: {operation} does not support "
+            f"memory order {_memory_order_name(order)!r}"
+        )
+
+
+def _analyze_atomic_pointer(
+    pointer: Expression,
+    operation: str,
+    scopes: list[dict[str, Type]],
+    analysis: Analysis,
+    location: SourceLocation,
+    *,
+    integer_only: bool = False,
+) -> PointerType:
+    pointer_type = _analyze_expression(pointer, scopes, analysis, location)
+    if isinstance(pointer_type, _ContextualInteger):
+        pointer_type = _resolve_contextual_integer(pointer_type, I64, analysis)
+    if not isinstance(pointer_type, PointerType):
+        raise SemanticError(
+            f"{location.line}:{location.column}: {operation} requires a pointer "
+            f"as its first argument, found {format_type(pointer_type)!r}"
+        )
+    valid_pointee = (
+        isinstance(pointer_type.pointee, IntegerType)
+        if integer_only
+        else _is_atomic_value_type(pointer_type.pointee)
+    )
+    if not valid_pointee:
+        expected = "an integer" if integer_only else "an integer or pointer"
+        raise SemanticError(
+            f"{location.line}:{location.column}: {operation} requires a pointer "
+            f"to {expected}, found {format_type(pointer_type)!r}"
+        )
+    return pointer_type
 
 
 def _analyze_volatile_store(
@@ -579,6 +678,48 @@ def _analyze_volatile_store(
             "volatile_store value must have type "
             f"{format_type(pointer_type.pointee)!r}, "
             f"found {format_type(value_type)!r}"
+        )
+
+
+def _analyze_atomic_store(
+    statement: AtomicStoreStatement,
+    scopes: list[dict[str, Type]],
+    analysis: Analysis,
+) -> None:
+    _validate_atomic_order(
+        "atomic_store",
+        statement.order,
+        _ATOMIC_STORE_ORDERS,
+        statement.location,
+    )
+    pointer_type = _analyze_atomic_pointer(
+        statement.pointer,
+        "atomic_store",
+        scopes,
+        analysis,
+        statement.location,
+    )
+    value_type = _analyze_expression(
+        statement.value,
+        scopes,
+        analysis,
+        statement.location,
+        expected_type=pointer_type.pointee,
+    )
+    if value_type != pointer_type.pointee:
+        raise SemanticError(
+            f"{statement.location.line}:{statement.location.column}: "
+            "atomic_store value must have type "
+            f"{format_type(pointer_type.pointee)!r}, "
+            f"found {format_type(value_type)!r}"
+        )
+
+
+def _analyze_fence(statement: FenceStatement) -> None:
+    if statement.order not in _FENCE_ORDERS:
+        raise SemanticError(
+            f"{statement.location.line}:{statement.location.column}: "
+            "fences do not support memory order 'relaxed'"
         )
 
 
@@ -780,6 +921,12 @@ def _analyze_control_flow_block(
                 continue
             if isinstance(statement, VolatileStoreStatement):
                 _analyze_volatile_store(statement, scopes, analysis)
+                continue
+            if isinstance(statement, AtomicStoreStatement):
+                _analyze_atomic_store(statement, scopes, analysis)
+                continue
+            if isinstance(statement, FenceStatement):
+                _analyze_fence(statement)
                 continue
             if isinstance(statement, BlockStatement):
                 _analyze_control_flow_block(
@@ -1143,6 +1290,118 @@ def _analyze_expression(
                 f"{expression.location.line}:{expression.location.column}: "
                 "volatile_load requires a pointer to an integer or pointer, "
                 f"found {format_type(pointer_type)!r}"
+            )
+        return _record_expression_type(analysis, expression, pointer_type.pointee)
+
+    if isinstance(expression, AtomicLoadExpression):
+        _validate_atomic_order(
+            "atomic_load",
+            expression.order,
+            _ATOMIC_LOAD_ORDERS,
+            expression.location,
+        )
+        pointer_type = _analyze_atomic_pointer(
+            expression.pointer,
+            "atomic_load",
+            scopes,
+            analysis,
+            expression.location,
+        )
+        return _record_expression_type(analysis, expression, pointer_type.pointee)
+
+    if isinstance(expression, AtomicExchangeExpression):
+        pointer_type = _analyze_atomic_pointer(
+            expression.pointer,
+            "atomic_exchange",
+            scopes,
+            analysis,
+            expression.location,
+        )
+        value_type = _analyze_expression(
+            expression.value,
+            scopes,
+            analysis,
+            expression.location,
+            expected_type=pointer_type.pointee,
+        )
+        if value_type != pointer_type.pointee:
+            raise SemanticError(
+                f"{expression.location.line}:{expression.location.column}: "
+                "atomic_exchange value must have type "
+                f"{format_type(pointer_type.pointee)!r}, "
+                f"found {format_type(value_type)!r}"
+            )
+        return _record_expression_type(analysis, expression, pointer_type.pointee)
+
+    if isinstance(expression, AtomicCompareExchangeExpression):
+        allowed_failure_orders = _COMPARE_EXCHANGE_FAILURE_ORDERS[
+            expression.success_order
+        ]
+        if expression.failure_order not in allowed_failure_orders:
+            raise SemanticError(
+                f"{expression.location.line}:{expression.location.column}: "
+                "atomic_compare_exchange failure memory order "
+                f"{_memory_order_name(expression.failure_order)!r} is not valid "
+                "with success memory order "
+                f"{_memory_order_name(expression.success_order)!r}"
+            )
+        pointer_type = _analyze_atomic_pointer(
+            expression.pointer,
+            "atomic_compare_exchange",
+            scopes,
+            analysis,
+            expression.location,
+        )
+        for role, value in (
+            ("expected", expression.expected),
+            ("desired", expression.desired),
+        ):
+            value_type = _analyze_expression(
+                value,
+                scopes,
+                analysis,
+                expression.location,
+                expected_type=pointer_type.pointee,
+            )
+            if value_type != pointer_type.pointee:
+                raise SemanticError(
+                    f"{expression.location.line}:{expression.location.column}: "
+                    f"atomic_compare_exchange {role} value must have type "
+                    f"{format_type(pointer_type.pointee)!r}, "
+                    f"found {format_type(value_type)!r}"
+                )
+        return _record_expression_type(analysis, expression, pointer_type.pointee)
+
+    if isinstance(expression, AtomicFetchExpression):
+        operation_names = {
+            AtomicFetchOperator.ADD: "atomic_fetch_add",
+            AtomicFetchOperator.SUBTRACT: "atomic_fetch_sub",
+            AtomicFetchOperator.BITWISE_AND: "atomic_fetch_and",
+            AtomicFetchOperator.BITWISE_OR: "atomic_fetch_or",
+            AtomicFetchOperator.BITWISE_XOR: "atomic_fetch_xor",
+        }
+        operation = operation_names[expression.operator]
+        pointer_type = _analyze_atomic_pointer(
+            expression.pointer,
+            operation,
+            scopes,
+            analysis,
+            expression.location,
+            integer_only=True,
+        )
+        operand_type = _analyze_expression(
+            expression.operand,
+            scopes,
+            analysis,
+            expression.location,
+            expected_type=pointer_type.pointee,
+        )
+        if operand_type != pointer_type.pointee:
+            raise SemanticError(
+                f"{expression.location.line}:{expression.location.column}: "
+                f"{operation} operand must have type "
+                f"{format_type(pointer_type.pointee)!r}, "
+                f"found {format_type(operand_type)!r}"
             )
         return _record_expression_type(analysis, expression, pointer_type.pointee)
 

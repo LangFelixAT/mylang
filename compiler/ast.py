@@ -58,6 +58,33 @@ class LayoutOperator(Enum):
     ALIGNOF = auto()
 
 
+class MemoryOrder(Enum):
+    """Compile-time ordering requested for an atomic operation."""
+
+    RELAXED = auto()
+    ACQUIRE = auto()
+    RELEASE = auto()
+    ACQ_REL = auto()
+    SEQ_CST = auto()
+
+
+class AtomicFetchOperator(Enum):
+    """Atomic integer read-modify-write operations."""
+
+    ADD = auto()
+    SUBTRACT = auto()
+    BITWISE_AND = auto()
+    BITWISE_OR = auto()
+    BITWISE_XOR = auto()
+
+
+class FenceKind(Enum):
+    """Whether a fence constrains the compiler or other CPU threads."""
+
+    COMPILER = auto()
+    THREAD = auto()
+
+
 @dataclass(frozen=True, slots=True)
 class SourceLocation:
     line: int
@@ -202,6 +229,40 @@ class VolatileLoadExpression:
     location: SourceLocation
 
 
+@dataclass(frozen=True, slots=True)
+class AtomicLoadExpression:
+    pointer: Expression
+    order: MemoryOrder
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class AtomicExchangeExpression:
+    pointer: Expression
+    value: Expression
+    order: MemoryOrder
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class AtomicCompareExchangeExpression:
+    pointer: Expression
+    expected: Expression
+    desired: Expression
+    success_order: MemoryOrder
+    failure_order: MemoryOrder
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class AtomicFetchExpression:
+    operator: AtomicFetchOperator
+    pointer: Expression
+    operand: Expression
+    order: MemoryOrder
+    location: SourceLocation
+
+
 Expression: TypeAlias = (
     IntegerLiteral
     | BooleanLiteral
@@ -216,6 +277,10 @@ Expression: TypeAlias = (
     | ConversionExpression
     | LayoutQueryExpression
     | VolatileLoadExpression
+    | AtomicLoadExpression
+    | AtomicExchangeExpression
+    | AtomicCompareExchangeExpression
+    | AtomicFetchExpression
 )
 
 
@@ -264,6 +329,21 @@ class VolatileStoreStatement:
 
 
 @dataclass(frozen=True, slots=True)
+class AtomicStoreStatement:
+    pointer: Expression
+    value: Expression
+    order: MemoryOrder
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class FenceStatement:
+    kind: FenceKind
+    order: MemoryOrder
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class BlockStatement:
     body: Block
     location: SourceLocation
@@ -294,6 +374,8 @@ Statement: TypeAlias = (
     | WhileStatement
     | VariableDeclaration
     | VolatileStoreStatement
+    | AtomicStoreStatement
+    | FenceStatement
     | ReturnStatement
 )
 

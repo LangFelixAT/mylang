@@ -14,7 +14,11 @@ may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
 `else`, `while`, `break`, `continue`, `return`, `struct`, `bitcast`,
 `widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`,
-`alignof`, `volatile_load`, and `volatile_store`.
+`alignof`, `volatile_load`, `volatile_store`, `atomic_load`, `atomic_store`,
+`atomic_exchange`, `atomic_compare_exchange`, `atomic_fetch_add`,
+`atomic_fetch_sub`, `atomic_fetch_and`, `atomic_fetch_or`, `atomic_fetch_xor`,
+`compiler_fence`, `thread_fence`, `relaxed`, `acquire`, `release`, `acq_rel`,
+and `seq_cst`.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -44,7 +48,10 @@ parameter            = type, IDENTIFIER;
 block                = "{", { statement }, "}";
 statement            = variable_declaration | assignment_statement
                      | call_statement | volatile_load_statement
-                     | volatile_store_statement | block | if_statement
+                     | volatile_store_statement
+                     | atomic_expression_statement
+                     | atomic_store_statement | fence_statement
+                     | block | if_statement
                      | while_statement | return_statement
                      | break_statement | continue_statement;
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
@@ -53,6 +60,14 @@ call_statement       = call_expression, ";";
 volatile_load_statement = volatile_load_expression, ";";
 volatile_store_statement = "volatile_store", "(", expression, ",",
                            expression, ")", ";";
+atomic_expression_statement = atomic_load_expression, ";"
+                     | atomic_exchange_expression, ";"
+                     | atomic_compare_exchange_expression, ";"
+                     | atomic_fetch_expression, ";";
+atomic_store_statement = "atomic_store", "(", expression, ",",
+                         expression, ",", memory_order, ")", ";";
+fence_statement      = ("compiler_fence" | "thread_fence"), "(",
+                       memory_order, ")", ";";
 if_statement         = "if", "(", expression, ")", block,
                        [ "else", (if_statement | block) ];
 while_statement      = "while", "(", expression, ")", block;
@@ -79,6 +94,10 @@ primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | call_expression | struct_literal
                      | conversion_expression | layout_query
                      | volatile_load_expression
+                     | atomic_load_expression
+                     | atomic_exchange_expression
+                     | atomic_compare_exchange_expression
+                     | atomic_fetch_expression
                      | "(", expression, ")";
 call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
 struct_literal       = IDENTIFIER, "{", [ field_initializer_list ], "}";
@@ -94,6 +113,20 @@ conversion_expression = (("bitcast" | "widen" | "truncate"
                       | "to_address", "(", expression, ")";
 layout_query         = ("sizeof" | "alignof"), "<", type, ">", "(", ")";
 volatile_load_expression = "volatile_load", "(", expression, ")";
+atomic_load_expression = "atomic_load", "(", expression, ",",
+                         memory_order, ")";
+atomic_exchange_expression = "atomic_exchange", "(", expression, ",",
+                             expression, ",", memory_order, ")";
+atomic_compare_exchange_expression =
+                       "atomic_compare_exchange", "(", expression, ",",
+                       expression, ",", expression, ",", memory_order,
+                       ",", memory_order, ")";
+atomic_fetch_expression = ("atomic_fetch_add" | "atomic_fetch_sub"
+                        | "atomic_fetch_and" | "atomic_fetch_or"
+                        | "atomic_fetch_xor"), "(", expression, ",",
+                          expression, ",", memory_order, ")";
+memory_order         = "relaxed" | "acquire" | "release" | "acq_rel"
+                     | "seq_cst";
 argument_list        = expression, { ",", expression };
 ```
 
@@ -386,9 +419,69 @@ value form; unsigned narrow loads zero-extend.
 Every volatile access is an observable side effect. The compiler must not
 remove, merge, duplicate, or invent one, and volatile accesses occur in source
 order relative to one another. Volatile does not make an access atomic, provide
-inter-thread synchronization, or insert a compiler or CPU memory fence. Those
-are separate future operations. As with ordinary pointer access, an invalid or
-misaligned address can fault when accessed.
+inter-thread synchronization, or insert a compiler or CPU memory fence. As with
+ordinary pointer access, an invalid or misaligned address can fault when
+accessed.
+
+## Atomic memory access and fences
+
+Atomic behavior is requested at each access rather than being a property of a
+declared storage type. `atomic_load(pointer, order)` reads and returns the
+pointee value. `atomic_store(pointer, value, order);` writes a value and returns
+nothing. `atomic_exchange(pointer, value, order)` writes the value and returns
+the previous one. `atomic_compare_exchange(pointer, expected, desired,
+success_order, failure_order)` compares without spurious failure: if the stored
+value equals `expected`, it replaces it with `desired`; in either case it
+returns the value observed before the attempt. Comparing the returned value
+with `expected` therefore determines success.
+
+`atomic_fetch_add`, `atomic_fetch_sub`, `atomic_fetch_and`, `atomic_fetch_or`,
+and `atomic_fetch_xor` atomically apply their named operation and return the
+previous value. Fetch operations accept fixed-width integers. Load, store,
+exchange, and compare-exchange accept fixed-width integers and raw pointers.
+`bool` and aggregate values are excluded. All pointer and value operands are
+evaluated once from left to right before alignment validation and the access.
+
+Every atomic access is indivisible and participates in one modification order
+for its addressed memory location. All concurrent accesses that conflict on a
+location must use atomic operations; mixing an ordinary or volatile access
+with a concurrent atomic or writing access has no language guarantee.
+Operations on different locations receive additional ordering only from their
+memory order or fences:
+
+- `relaxed` supplies atomicity and per-location modification order only.
+- `release` prevents earlier operations in the same thread from moving after
+  the atomic operation.
+- `acquire` prevents later operations in the same thread from moving before
+  the atomic operation.
+- `acq_rel` combines acquire and release behavior.
+- `seq_cst` additionally participates in one total order of sequentially
+  consistent operations.
+
+A release operation synchronizes with an acquire operation that observes its
+value or a value carried forward through its release sequence. Effects before
+the release then happen before effects after the acquire. This relationship,
+not atomicity alone, is what safely publishes other memory.
+
+Loads allow `relaxed`, `acquire`, or `seq_cst`; stores allow `relaxed`,
+`release`, or `seq_cst`; read-modify-write operations allow every order.
+Compare-exchange applies its success order to a successful read-modify-write
+and its failure order to the unsuccessful load. A failure order cannot contain
+release behavior or be stronger than the success order. The allowed pairs are:
+`relaxed/relaxed`, `acquire/relaxed|acquire`,
+`release/relaxed`, `acq_rel/relaxed|acquire`, and
+`seq_cst/relaxed|acquire|seq_cst`.
+
+`compiler_fence(order);` constrains compiler reordering but emits no CPU fence.
+`thread_fence(order);` constrains both compiler and machine-visible ordering.
+Fences accept `acquire`, `release`, `acq_rel`, or `seq_cst`; a relaxed fence
+would do nothing and is rejected.
+
+Atomic accesses must be naturally aligned to their width. The x86-64 target
+supports one-, two-, four-, and eight-byte atomic values, guarantees these
+operations are lock-free, and traps with `ud2` before a dynamically misaligned
+access. Invalid addresses can still cause a hardware fault. Atomic operations
+are observable and may be used as statements when their result is discarded.
 
 ## Variables and scopes
 
@@ -428,8 +521,9 @@ defined later in the same program, and recursion is permitted. A call supplies
 exactly one correctly typed argument per parameter. Structure and array arguments
 and return values have the same by-value semantics as aggregate assignment. Calls
 are expressions; a call may also be used as a statement when its result is
-intentionally ignored. A volatile load may likewise be a statement because the
-read itself is observable. Other expressions cannot be statements.
+intentionally ignored. A volatile load or value-returning atomic operation may
+likewise be a statement because the access itself is observable. Other
+expressions cannot be statements.
 
 A hosted program defines exactly one parameterless function named `main` with
 return type `i64`:

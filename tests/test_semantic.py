@@ -2326,3 +2326,99 @@ i64 main() {
         "volatile_store requires a pointer to an integer or pointer, found '*Pair'"
         in str(error.value)
     )
+
+
+def test_atomic_operations_accept_integer_and_pointer_values() -> None:
+    program = parse(
+        tokenize(
+            """i64 main() {
+    u64 value = 0;
+    *u64 pointer = &value;
+    u64 loaded = atomic_load(pointer, acquire);
+    atomic_store(pointer, 1, release);
+    u64 exchanged = atomic_exchange(pointer, 2, acq_rel);
+    u64 compared = atomic_compare_exchange(pointer, 2, 3, seq_cst, acquire);
+    u64 added = atomic_fetch_add(pointer, 4, relaxed);
+    u64 subtracted = atomic_fetch_sub(pointer, 1, release);
+    u64 masked = atomic_fetch_and(pointer, 255, acquire);
+    atomic_fetch_or(pointer, 1, acq_rel);
+    atomic_fetch_xor(pointer, 1, seq_cst);
+    *u64 stored_pointer = pointer;
+    **u64 pointer_slot = &stored_pointer;
+    *u64 old_pointer = atomic_exchange(pointer_slot, pointer, seq_cst);
+    *u64 observed_pointer = atomic_compare_exchange(
+        pointer_slot, pointer, old_pointer, acquire, acquire
+    );
+    compiler_fence(acquire);
+    thread_fence(seq_cst);
+    return 42;
+}
+"""
+        )
+    )
+
+    analysis = analyze(program)
+    statements = program.functions[0].body.statements
+
+    assert analysis.type_of(statements[2].initializer) == U64
+    assert analysis.type_of(statements[4].initializer) == U64
+    assert analysis.type_of(statements[5].initializer) == U64
+    assert analysis.type_of(statements[6].initializer) == U64
+    assert analysis.type_of(statements[10].expression) == U64
+    assert analysis.type_of(statements[13].initializer) == PointerType(U64)
+    assert analysis.type_of(statements[14].initializer) == PointerType(U64)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "u64 value = 0; return atomic_load(value, relaxed);",
+            "atomic_load requires a pointer as its first argument, found 'u64'",
+        ),
+        (
+            "bool value = false; *bool pointer = &value; "
+            "atomic_load(pointer, relaxed); return 42;",
+            "atomic_load requires a pointer to an integer or pointer, found '*bool'",
+        ),
+        (
+            "u64 value = 0; *u64 pointer = &value; "
+            "atomic_store(pointer, true, relaxed); return 42;",
+            "atomic_store value must have type 'u64', found 'bool'",
+        ),
+        (
+            "u64 value = 0; *u64 pointer = &value; "
+            "return bitcast<i64>(atomic_load(pointer, release));",
+            "atomic_load does not support memory order 'release'",
+        ),
+        (
+            "u64 value = 0; *u64 pointer = &value; "
+            "atomic_store(pointer, 1, acquire); return 42;",
+            "atomic_store does not support memory order 'acquire'",
+        ),
+        (
+            "u64 value = 0; *u64 pointer = &value; "
+            "return bitcast<i64>(atomic_compare_exchange("
+            "pointer, 0, 1, release, acquire));",
+            "failure memory order 'acquire' is not valid with success memory order "
+            "'release'",
+        ),
+        (
+            "u64 value = 0; *u64 pointer = &value; *u64 stored = pointer; "
+            "**u64 pointer_slot = &stored; "
+            "atomic_fetch_add(pointer_slot, 1, relaxed); return 42;",
+            "atomic_fetch_add requires a pointer to an integer, found '**u64'",
+        ),
+        (
+            "compiler_fence(relaxed); return 42;",
+            "fences do not support memory order 'relaxed'",
+        ),
+    ],
+)
+def test_rejects_invalid_atomic_types_and_orders(body: str, message: str) -> None:
+    program = parse(tokenize(f"i64 main() {{ {body} }}"))
+
+    with pytest.raises(SemanticError) as error:
+        analyze(program)
+
+    assert message in str(error.value)

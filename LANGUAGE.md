@@ -1047,3 +1047,41 @@ those are separate future facilities. The file-backed
 `examples/volatile_access.my` acceptance program exercises integer widths,
 pointer values, discarded reads, nested pointers, and call operands before
 returning 42 as native code.
+
+## Version 27: atomic memory access and fences
+
+Version 27 adds explicit concurrency-facing operations without introducing
+atomic-qualified storage:
+
+```text
+u64 observed = atomic_compare_exchange(
+    &state, expected, desired, acq_rel, acquire
+);
+thread_fence(seq_cst);
+```
+
+Atomic loads, stores, exchanges, strong compare-exchanges, and integer fetch
+operations request atomic behavior at each access site. Fixed-width integers
+and pointers are supported where x86-64 provides naturally aligned, always
+lock-free one-, two-, four-, and eight-byte operations. Misaligned atomic
+addresses trap before access rather than silently losing atomicity or calling a
+hidden lock runtime.
+
+The memory orders are `relaxed`, `acquire`, `release`, `acq_rel`, and
+`seq_cst`. Load, store, read-modify-write, compare-exchange failure, and fence
+positions each reject orders that have no valid meaning there. `consume` and
+weak compare-exchange are intentionally deferred. Compare-exchange returns the
+observed old value and never fails spuriously.
+
+Compiler fences and thread fences are separate statements. This preserves the
+important distinction between constraining compiler transformations and
+requesting machine-visible inter-thread ordering. On x86-64, only a
+sequentially consistent thread fence needs an explicit `mfence`; weaker fences
+still carry their language-level compiler-ordering contract.
+
+The backend uses ordinary moves where x86-64 already supplies the requested
+atomicity and ordering, `xchg` for exchange and sequentially consistent stores,
+`lock cmpxchg` for compare-exchange and bitwise retry loops, and `lock xadd` for
+fetch-add/subtract. The file-backed `examples/atomic_access.my` program
+exercises every operation family and memory order before returning 42 as
+native code.

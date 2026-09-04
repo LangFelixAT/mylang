@@ -39,6 +39,22 @@ _KEYWORDS = {
     "alignof": TokenKind.ALIGNOF,
     "volatile_load": TokenKind.VOLATILE_LOAD,
     "volatile_store": TokenKind.VOLATILE_STORE,
+    "atomic_load": TokenKind.ATOMIC_LOAD,
+    "atomic_store": TokenKind.ATOMIC_STORE,
+    "atomic_exchange": TokenKind.ATOMIC_EXCHANGE,
+    "atomic_compare_exchange": TokenKind.ATOMIC_COMPARE_EXCHANGE,
+    "atomic_fetch_add": TokenKind.ATOMIC_FETCH_ADD,
+    "atomic_fetch_sub": TokenKind.ATOMIC_FETCH_SUB,
+    "atomic_fetch_and": TokenKind.ATOMIC_FETCH_AND,
+    "atomic_fetch_or": TokenKind.ATOMIC_FETCH_OR,
+    "atomic_fetch_xor": TokenKind.ATOMIC_FETCH_XOR,
+    "compiler_fence": TokenKind.COMPILER_FENCE,
+    "thread_fence": TokenKind.THREAD_FENCE,
+    "relaxed": TokenKind.RELAXED,
+    "acquire": TokenKind.ACQUIRE,
+    "release": TokenKind.RELEASE,
+    "acq_rel": TokenKind.ACQ_REL,
+    "seq_cst": TokenKind.SEQ_CST,
 }
 
 _DOUBLE_CHARACTER_TOKENS = {

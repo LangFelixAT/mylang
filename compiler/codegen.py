@@ -4,6 +4,12 @@ from collections.abc import Iterator
 from itertools import count
 
 from compiler.ast import (
+    AtomicCompareExchangeExpression,
+    AtomicExchangeExpression,
+    AtomicFetchExpression,
+    AtomicFetchOperator,
+    AtomicLoadExpression,
+    AtomicStoreStatement,
     ArrayLiteralExpression,
     AssignmentStatement,
     BinaryExpression,
@@ -19,12 +25,15 @@ from compiler.ast import (
     Expression,
     ExpressionStatement,
     FieldAccessExpression,
+    FenceKind,
+    FenceStatement,
     Function,
     IfStatement,
     IndexExpression,
     IntegerLiteral,
     LayoutOperator,
     LayoutQueryExpression,
+    MemoryOrder,
     NameExpression,
     Program,
     ReturnStatement,
@@ -87,6 +96,18 @@ def _expression_tree(expression: Expression) -> Iterator[Expression]:
         yield from _expression_tree(expression.operand)
     elif isinstance(expression, VolatileLoadExpression):
         yield from _expression_tree(expression.pointer)
+    elif isinstance(expression, AtomicLoadExpression):
+        yield from _expression_tree(expression.pointer)
+    elif isinstance(expression, AtomicExchangeExpression):
+        yield from _expression_tree(expression.pointer)
+        yield from _expression_tree(expression.value)
+    elif isinstance(expression, AtomicCompareExchangeExpression):
+        yield from _expression_tree(expression.pointer)
+        yield from _expression_tree(expression.expected)
+        yield from _expression_tree(expression.desired)
+    elif isinstance(expression, AtomicFetchExpression):
+        yield from _expression_tree(expression.pointer)
+        yield from _expression_tree(expression.operand)
     elif isinstance(expression, CallExpression):
         for argument in expression.arguments:
             yield from _expression_tree(argument)
@@ -111,6 +132,9 @@ def _block_expressions(block: Block) -> Iterator[Expression]:
             yield from _expression_tree(statement.target)
             yield from _expression_tree(statement.expression)
         elif isinstance(statement, VolatileStoreStatement):
+            yield from _expression_tree(statement.pointer)
+            yield from _expression_tree(statement.value)
+        elif isinstance(statement, AtomicStoreStatement):
             yield from _expression_tree(statement.pointer)
             yield from _expression_tree(statement.value)
         elif isinstance(statement, ExpressionStatement | ReturnStatement):
@@ -292,6 +316,21 @@ def _generate_function(
             )
             continue
 
+        if isinstance(statement, AtomicStoreStatement):
+            instructions.extend(
+                _generate_atomic_store(
+                    statement,
+                    local_offsets,
+                    analysis,
+                    label_ids,
+                )
+            )
+            continue
+
+        if isinstance(statement, FenceStatement):
+            instructions.extend(_generate_fence(statement))
+            continue
+
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
                 _generate_expression(
@@ -381,6 +420,11 @@ def _block_contains_call(block: Block) -> bool:
             or _expression_contains_call(statement.value)
         ):
             return True
+        if isinstance(statement, AtomicStoreStatement) and (
+            _expression_contains_call(statement.pointer)
+            or _expression_contains_call(statement.value)
+        ):
+            return True
         if isinstance(statement, ExpressionStatement) and _expression_contains_call(
             statement.expression
         ):
@@ -421,6 +465,22 @@ def _expression_contains_call(expression: Expression) -> bool:
         return _expression_contains_call(expression.operand)
     if isinstance(expression, VolatileLoadExpression):
         return _expression_contains_call(expression.pointer)
+    if isinstance(expression, AtomicLoadExpression):
+        return _expression_contains_call(expression.pointer)
+    if isinstance(expression, AtomicExchangeExpression):
+        return _expression_contains_call(
+            expression.pointer
+        ) or _expression_contains_call(expression.value)
+    if isinstance(expression, AtomicCompareExchangeExpression):
+        return (
+            _expression_contains_call(expression.pointer)
+            or _expression_contains_call(expression.expected)
+            or _expression_contains_call(expression.desired)
+        )
+    if isinstance(expression, AtomicFetchExpression):
+        return _expression_contains_call(
+            expression.pointer
+        ) or _expression_contains_call(expression.operand)
     if isinstance(expression, FieldAccessExpression):
         return _expression_contains_call(expression.base)
     if isinstance(expression, StructLiteralExpression):
@@ -483,6 +543,48 @@ def _store_to_address(type_: Type) -> str:
     except KeyError as error:
         raise TypeError(f"unsupported memory width: {width}") from error
     return f"mov {size_name} ptr [rcx], {source_register}"
+
+
+def _memory_operand(type_: Type, address_register: str) -> str:
+    size_names = {8: "byte", 16: "word", 32: "dword", 64: "qword"}
+    width = _memory_width(type_)
+    try:
+        size_name = size_names[width]
+    except KeyError as error:
+        raise TypeError(f"unsupported atomic memory width: {width}") from error
+    return f"{size_name} ptr [{address_register}]"
+
+
+def _register_for_width(register: str, type_: Type) -> str:
+    registers = {
+        "rax": {8: "al", 16: "ax", 32: "eax", 64: "rax"},
+        "rdx": {8: "dl", 16: "dx", 32: "edx", 64: "rdx"},
+        "r8": {8: "r8b", 16: "r8w", 32: "r8d", 64: "r8"},
+    }
+    width = _memory_width(type_)
+    try:
+        return registers[register][width]
+    except KeyError as error:
+        raise TypeError(
+            f"unsupported atomic register {register!r} or width {width}"
+        ) from error
+
+
+def _atomic_alignment_guard(
+    type_: Type,
+    label_ids: Iterator[int],
+    address_register: str = "rax",
+) -> list[str]:
+    alignment = _memory_width(type_) // 8
+    if alignment == 1:
+        return []
+    aligned_label = f".Latomic_aligned_{next(label_ids)}"
+    return [
+        f"test {address_register}, {alignment - 1}",
+        f"je {aligned_label}",
+        "ud2",
+        f"{aligned_label}:",
+    ]
 
 
 def _local_address(
@@ -862,6 +964,235 @@ def _generate_volatile_store(
     ]
 
 
+def _generate_atomic_store(
+    statement: AtomicStoreStatement,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+) -> list[str]:
+    pointer_type = analysis.type_of(statement.pointer)
+    if not isinstance(pointer_type, PointerType):
+        raise TypeError("atomic store requires a pointer")
+    pointee_type = pointer_type.pointee
+    instructions = [
+        *_generate_expression(
+            statement.pointer,
+            local_offsets,
+            analysis,
+            label_ids,
+        ),
+        "push rax",
+        *_generate_expression(
+            statement.value,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth=1,
+        ),
+        "pop rcx",
+        *_atomic_alignment_guard(
+            pointee_type,
+            label_ids,
+            address_register="rcx",
+        ),
+    ]
+    if statement.order is MemoryOrder.SEQ_CST:
+        return [
+            *instructions,
+            f"xchg {_memory_operand(pointee_type, 'rcx')}, "
+            f"{_register_for_width('rax', pointee_type)}",
+        ]
+    return [*instructions, _store_to_address(pointee_type)]
+
+
+def _generate_fence(statement: FenceStatement) -> list[str]:
+    order = statement.order.name.lower()
+    if statement.kind is FenceKind.COMPILER:
+        return [f"# compiler_fence {order}"]
+    if statement.order is MemoryOrder.SEQ_CST:
+        return ["mfence"]
+    return [f"# thread_fence {order} (no x86-64 instruction required)"]
+
+
+def _generate_atomic_load(
+    expression: AtomicLoadExpression,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int,
+) -> list[str]:
+    pointer_type = analysis.type_of(expression.pointer)
+    if not isinstance(pointer_type, PointerType):
+        raise TypeError("atomic load requires a pointer")
+    return [
+        *_generate_expression(
+            expression.pointer,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        ),
+        *_atomic_alignment_guard(pointer_type.pointee, label_ids),
+        *_load_from_address(pointer_type.pointee),
+    ]
+
+
+def _generate_atomic_exchange(
+    expression: AtomicExchangeExpression,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int,
+) -> list[str]:
+    pointer_type = analysis.type_of(expression.pointer)
+    if not isinstance(pointer_type, PointerType):
+        raise TypeError("atomic exchange requires a pointer")
+    pointee_type = pointer_type.pointee
+    return [
+        *_generate_expression(
+            expression.pointer,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        ),
+        "push rax",
+        *_generate_expression(
+            expression.value,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth + 1,
+        ),
+        "pop rcx",
+        *_atomic_alignment_guard(
+            pointee_type,
+            label_ids,
+            address_register="rcx",
+        ),
+        f"xchg {_memory_operand(pointee_type, 'rcx')}, "
+        f"{_register_for_width('rax', pointee_type)}",
+        *_integer_normalization(pointee_type),
+    ]
+
+
+def _generate_atomic_compare_exchange(
+    expression: AtomicCompareExchangeExpression,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int,
+) -> list[str]:
+    pointer_type = analysis.type_of(expression.pointer)
+    if not isinstance(pointer_type, PointerType):
+        raise TypeError("atomic compare-exchange requires a pointer")
+    pointee_type = pointer_type.pointee
+    return [
+        *_generate_expression(
+            expression.pointer,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        ),
+        "push rax",
+        *_generate_expression(
+            expression.expected,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth + 1,
+        ),
+        "push rax",
+        *_generate_expression(
+            expression.desired,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth + 2,
+        ),
+        "mov rdx, rax",
+        "pop rax",
+        "pop rcx",
+        *_atomic_alignment_guard(
+            pointee_type,
+            label_ids,
+            address_register="rcx",
+        ),
+        f"lock cmpxchg {_memory_operand(pointee_type, 'rcx')}, "
+        f"{_register_for_width('rdx', pointee_type)}",
+        *_integer_normalization(pointee_type),
+    ]
+
+
+def _generate_atomic_fetch(
+    expression: AtomicFetchExpression,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int,
+) -> list[str]:
+    pointer_type = analysis.type_of(expression.pointer)
+    if not isinstance(pointer_type, PointerType):
+        raise TypeError("atomic fetch operation requires a pointer")
+    pointee_type = pointer_type.pointee
+    instructions = [
+        *_generate_expression(
+            expression.pointer,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        ),
+        "push rax",
+        *_generate_expression(
+            expression.operand,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth + 1,
+        ),
+        "pop rcx",
+        *_atomic_alignment_guard(
+            pointee_type,
+            label_ids,
+            address_register="rcx",
+        ),
+    ]
+    if expression.operator in {
+        AtomicFetchOperator.ADD,
+        AtomicFetchOperator.SUBTRACT,
+    }:
+        if expression.operator is AtomicFetchOperator.SUBTRACT:
+            instructions.append("neg rax")
+        return [
+            *instructions,
+            f"lock xadd {_memory_operand(pointee_type, 'rcx')}, "
+            f"{_register_for_width('rax', pointee_type)}",
+            *_integer_normalization(pointee_type),
+        ]
+
+    operations = {
+        AtomicFetchOperator.BITWISE_AND: "and",
+        AtomicFetchOperator.BITWISE_OR: "or",
+        AtomicFetchOperator.BITWISE_XOR: "xor",
+    }
+    retry_label = f".Latomic_fetch_retry_{next(label_ids)}"
+    return [
+        *instructions,
+        "mov rdx, rax",
+        "mov rax, rcx",
+        *_load_from_address(pointee_type),
+        f"{retry_label}:",
+        "mov r8, rax",
+        f"{operations[expression.operator]} r8, rdx",
+        f"lock cmpxchg {_memory_operand(pointee_type, 'rcx')}, "
+        f"{_register_for_width('r8', pointee_type)}",
+        f"jne {retry_label}",
+        *_integer_normalization(pointee_type),
+    ]
+
+
 def _generate_return(
     statement: ReturnStatement,
     local_offsets: dict[object, int],
@@ -945,6 +1276,19 @@ def _generate_control_flow_block(
                     label_ids,
                 )
             )
+            continue
+        if isinstance(statement, AtomicStoreStatement):
+            instructions.extend(
+                _generate_atomic_store(
+                    statement,
+                    block_offsets,
+                    analysis,
+                    label_ids,
+                )
+            )
+            continue
+        if isinstance(statement, FenceStatement):
+            instructions.extend(_generate_fence(statement))
             continue
         if isinstance(statement, ExpressionStatement):
             instructions.extend(
@@ -1134,6 +1478,42 @@ def _generate_expression(
             ),
             *_load_from_address(pointer_type.pointee),
         ]
+
+    if isinstance(expression, AtomicLoadExpression):
+        return _generate_atomic_load(
+            expression,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+
+    if isinstance(expression, AtomicExchangeExpression):
+        return _generate_atomic_exchange(
+            expression,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+
+    if isinstance(expression, AtomicCompareExchangeExpression):
+        return _generate_atomic_compare_exchange(
+            expression,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
+
+    if isinstance(expression, AtomicFetchExpression):
+        return _generate_atomic_fetch(
+            expression,
+            local_offsets,
+            analysis,
+            label_ids,
+            stack_depth,
+        )
 
     if isinstance(expression, ArrayLiteralExpression):
         try:

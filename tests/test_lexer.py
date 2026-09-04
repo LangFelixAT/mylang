@@ -136,6 +136,35 @@ def test_tokenizes_volatile_access_keywords() -> None:
     ]
 
 
+def test_tokenizes_atomic_access_and_order_keywords() -> None:
+    tokens = tokenize(
+        "atomic_load atomic_store atomic_exchange atomic_compare_exchange "
+        "atomic_fetch_add atomic_fetch_sub atomic_fetch_and atomic_fetch_or "
+        "atomic_fetch_xor compiler_fence thread_fence relaxed acquire release "
+        "acq_rel seq_cst"
+    )
+
+    assert [token.kind for token in tokens] == [
+        TokenKind.ATOMIC_LOAD,
+        TokenKind.ATOMIC_STORE,
+        TokenKind.ATOMIC_EXCHANGE,
+        TokenKind.ATOMIC_COMPARE_EXCHANGE,
+        TokenKind.ATOMIC_FETCH_ADD,
+        TokenKind.ATOMIC_FETCH_SUB,
+        TokenKind.ATOMIC_FETCH_AND,
+        TokenKind.ATOMIC_FETCH_OR,
+        TokenKind.ATOMIC_FETCH_XOR,
+        TokenKind.COMPILER_FENCE,
+        TokenKind.THREAD_FENCE,
+        TokenKind.RELAXED,
+        TokenKind.ACQUIRE,
+        TokenKind.RELEASE,
+        TokenKind.ACQ_REL,
+        TokenKind.SEQ_CST,
+        TokenKind.EOF,
+    ]
+
+
 def test_tokenizes_boolean_syntax_and_comparison_operators() -> None:
     tokens = tokenize("bool flag = true == false != 1 < 2;")
 

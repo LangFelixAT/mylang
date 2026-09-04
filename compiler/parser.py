@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 from compiler.ast import (
+    AtomicCompareExchangeExpression,
+    AtomicExchangeExpression,
+    AtomicFetchExpression,
+    AtomicFetchOperator,
+    AtomicLoadExpression,
+    AtomicStoreStatement,
     ArrayLiteralExpression,
     ArrayTypeSyntax,
     AssignmentStatement,
@@ -20,11 +26,14 @@ from compiler.ast import (
     ExpressionStatement,
     FieldAccessExpression,
     FieldInitializer,
+    FenceKind,
+    FenceStatement,
     Function,
     IndexExpression,
     IntegerLiteral,
     LayoutOperator,
     LayoutQueryExpression,
+    MemoryOrder,
     IfStatement,
     NameExpression,
     NamedTypeSyntax,
@@ -76,6 +85,22 @@ _TOKEN_NAMES = {
     TokenKind.ALIGNOF: "'alignof'",
     TokenKind.VOLATILE_LOAD: "'volatile_load'",
     TokenKind.VOLATILE_STORE: "'volatile_store'",
+    TokenKind.ATOMIC_LOAD: "'atomic_load'",
+    TokenKind.ATOMIC_STORE: "'atomic_store'",
+    TokenKind.ATOMIC_EXCHANGE: "'atomic_exchange'",
+    TokenKind.ATOMIC_COMPARE_EXCHANGE: "'atomic_compare_exchange'",
+    TokenKind.ATOMIC_FETCH_ADD: "'atomic_fetch_add'",
+    TokenKind.ATOMIC_FETCH_SUB: "'atomic_fetch_sub'",
+    TokenKind.ATOMIC_FETCH_AND: "'atomic_fetch_and'",
+    TokenKind.ATOMIC_FETCH_OR: "'atomic_fetch_or'",
+    TokenKind.ATOMIC_FETCH_XOR: "'atomic_fetch_xor'",
+    TokenKind.COMPILER_FENCE: "'compiler_fence'",
+    TokenKind.THREAD_FENCE: "'thread_fence'",
+    TokenKind.RELAXED: "'relaxed'",
+    TokenKind.ACQUIRE: "'acquire'",
+    TokenKind.RELEASE: "'release'",
+    TokenKind.ACQ_REL: "'acq_rel'",
+    TokenKind.SEQ_CST: "'seq_cst'",
     TokenKind.IDENTIFIER: "identifier",
     TokenKind.INTEGER: "integer",
     TokenKind.LEFT_PAREN: "'('",
@@ -126,6 +151,22 @@ _TYPE_KINDS = frozenset(
         TokenKind.BOOL,
     }
 )
+
+_MEMORY_ORDERS = {
+    TokenKind.RELAXED: MemoryOrder.RELAXED,
+    TokenKind.ACQUIRE: MemoryOrder.ACQUIRE,
+    TokenKind.RELEASE: MemoryOrder.RELEASE,
+    TokenKind.ACQ_REL: MemoryOrder.ACQ_REL,
+    TokenKind.SEQ_CST: MemoryOrder.SEQ_CST,
+}
+
+_ATOMIC_FETCH_OPERATORS = {
+    TokenKind.ATOMIC_FETCH_ADD: AtomicFetchOperator.ADD,
+    TokenKind.ATOMIC_FETCH_SUB: AtomicFetchOperator.SUBTRACT,
+    TokenKind.ATOMIC_FETCH_AND: AtomicFetchOperator.BITWISE_AND,
+    TokenKind.ATOMIC_FETCH_OR: AtomicFetchOperator.BITWISE_OR,
+    TokenKind.ATOMIC_FETCH_XOR: AtomicFetchOperator.BITWISE_XOR,
+}
 
 
 class ParserError(ValueError):
@@ -305,6 +346,10 @@ class _Parser:
             return self._parse_continue_statement()
         if self._check(TokenKind.VOLATILE_STORE):
             return self._parse_volatile_store_statement()
+        if self._check(TokenKind.ATOMIC_STORE):
+            return self._parse_atomic_store_statement()
+        if self._peek().kind in {TokenKind.COMPILER_FENCE, TokenKind.THREAD_FENCE}:
+            return self._parse_fence_statement()
         return self._parse_expression_or_assignment_statement()
 
     def _parse_block_statement(self) -> BlockStatement:
@@ -348,6 +393,40 @@ class _Parser:
         return VolatileStoreStatement(
             pointer=pointer,
             value=value,
+            location=SourceLocation(line=token.line, column=token.column),
+        )
+
+    def _parse_atomic_store_statement(self) -> AtomicStoreStatement:
+        token = self._consume(TokenKind.ATOMIC_STORE)
+        self._consume(TokenKind.LEFT_PAREN)
+        pointer = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        value = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        order = self._parse_memory_order()
+        self._consume(TokenKind.RIGHT_PAREN)
+        self._consume(TokenKind.SEMICOLON)
+        return AtomicStoreStatement(
+            pointer=pointer,
+            value=value,
+            order=order,
+            location=SourceLocation(line=token.line, column=token.column),
+        )
+
+    def _parse_fence_statement(self) -> FenceStatement:
+        token = self._advance()
+        kind = (
+            FenceKind.COMPILER
+            if token.kind is TokenKind.COMPILER_FENCE
+            else FenceKind.THREAD
+        )
+        self._consume(TokenKind.LEFT_PAREN)
+        order = self._parse_memory_order()
+        self._consume(TokenKind.RIGHT_PAREN)
+        self._consume(TokenKind.SEMICOLON)
+        return FenceStatement(
+            kind=kind,
+            order=order,
             location=SourceLocation(line=token.line, column=token.column),
         )
 
@@ -685,6 +764,18 @@ class _Parser:
         if self._check(TokenKind.VOLATILE_LOAD):
             return self._parse_volatile_load_expression()
 
+        if self._check(TokenKind.ATOMIC_LOAD):
+            return self._parse_atomic_load_expression()
+
+        if self._check(TokenKind.ATOMIC_EXCHANGE):
+            return self._parse_atomic_exchange_expression()
+
+        if self._check(TokenKind.ATOMIC_COMPARE_EXCHANGE):
+            return self._parse_atomic_compare_exchange_expression()
+
+        if self._peek().kind in _ATOMIC_FETCH_OPERATORS:
+            return self._parse_atomic_fetch_expression()
+
         if self._check(TokenKind.LEFT_PAREN):
             self._advance()
             expression = self._parse_expression()
@@ -817,6 +908,85 @@ class _Parser:
             pointer=pointer,
             location=SourceLocation(line=token.line, column=token.column),
         )
+
+    def _parse_atomic_load_expression(self) -> AtomicLoadExpression:
+        token = self._consume(TokenKind.ATOMIC_LOAD)
+        self._consume(TokenKind.LEFT_PAREN)
+        pointer = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        order = self._parse_memory_order()
+        self._consume(TokenKind.RIGHT_PAREN)
+        return AtomicLoadExpression(
+            pointer=pointer,
+            order=order,
+            location=SourceLocation(line=token.line, column=token.column),
+        )
+
+    def _parse_atomic_exchange_expression(self) -> AtomicExchangeExpression:
+        token = self._consume(TokenKind.ATOMIC_EXCHANGE)
+        self._consume(TokenKind.LEFT_PAREN)
+        pointer = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        value = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        order = self._parse_memory_order()
+        self._consume(TokenKind.RIGHT_PAREN)
+        return AtomicExchangeExpression(
+            pointer=pointer,
+            value=value,
+            order=order,
+            location=SourceLocation(line=token.line, column=token.column),
+        )
+
+    def _parse_atomic_compare_exchange_expression(
+        self,
+    ) -> AtomicCompareExchangeExpression:
+        token = self._consume(TokenKind.ATOMIC_COMPARE_EXCHANGE)
+        self._consume(TokenKind.LEFT_PAREN)
+        pointer = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        expected = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        desired = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        success_order = self._parse_memory_order()
+        self._consume(TokenKind.COMMA)
+        failure_order = self._parse_memory_order()
+        self._consume(TokenKind.RIGHT_PAREN)
+        return AtomicCompareExchangeExpression(
+            pointer=pointer,
+            expected=expected,
+            desired=desired,
+            success_order=success_order,
+            failure_order=failure_order,
+            location=SourceLocation(line=token.line, column=token.column),
+        )
+
+    def _parse_atomic_fetch_expression(self) -> AtomicFetchExpression:
+        token = self._advance()
+        operator = _ATOMIC_FETCH_OPERATORS[token.kind]
+        self._consume(TokenKind.LEFT_PAREN)
+        pointer = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        operand = self._parse_expression()
+        self._consume(TokenKind.COMMA)
+        order = self._parse_memory_order()
+        self._consume(TokenKind.RIGHT_PAREN)
+        return AtomicFetchExpression(
+            operator=operator,
+            pointer=pointer,
+            operand=operand,
+            order=order,
+            location=SourceLocation(line=token.line, column=token.column),
+        )
+
+    def _parse_memory_order(self) -> MemoryOrder:
+        token = self._peek()
+        if token.kind not in _MEMORY_ORDERS:
+            found = repr(token.lexeme) if token.lexeme else "end of file"
+            self._error(token, f"expected memory order, found {found}")
+        self._advance()
+        return _MEMORY_ORDERS[token.kind]
 
     def _consume(self, kind: TokenKind) -> Token:
         token = self._peek()

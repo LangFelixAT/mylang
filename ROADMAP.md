@@ -63,7 +63,7 @@ edge cases listed there as open remain to be decided at the relevant milestone.
   complete type, returning exact byte counts as `u64`. (complete)
 - Volatile memory access: explicit exact-width integer and pointer loads/stores
   with observable source-ordered semantics. (complete)
-- Atomic memory access and explicit compiler/CPU fences.
+- Atomic memory access and explicit compiler/CPU fences. (complete)
 - External boundaries: explicit calling conventions, foreign layouts, external
   functions, and assembly interoperability.
 
