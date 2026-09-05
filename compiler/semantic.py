@@ -1,6 +1,7 @@
 """Validate meaning that cannot be checked by the parser alone."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from collections.abc import Callable
 from enum import Enum, auto
 
 from compiler.types import (
@@ -25,12 +26,14 @@ from compiler.types import (
 )
 from compiler.constants import (
     ConstantValue,
+    ScalarConstant,
     ConstantEvaluationError,
     evaluate_constant,
 )
 
 from compiler.ast import (
     ConstTypeSyntax,
+    ConstantDeclaration,
     AtomicCompareExchangeExpression,
     AtomicExchangeExpression,
     AtomicFetchExpression,
@@ -71,7 +74,6 @@ from compiler.ast import (
     PointerTypeSyntax,
     ArrayTypeSyntax,
     StructDefinition,
-    StructFieldDeclaration,
     StructLiteralExpression,
     TypeSyntax,
     UnaryExpression,
@@ -81,6 +83,9 @@ from compiler.ast import (
     VolatileStoreStatement,
     WhileStatement,
 )
+
+
+Scope = dict[str, Type | ScalarConstant]
 
 
 class SemanticError(ValueError):
@@ -105,6 +110,40 @@ class Analysis:
     _globals: dict[str, Type]
     _global_constants: dict[str, ConstantValue]
     _global_references: set[int]
+    _constant_declarations: dict[str, ConstantDeclaration] = field(default_factory=dict)
+    _named_constants: dict[str, ScalarConstant] = field(default_factory=dict)
+    _constant_references: dict[int, ScalarConstant] = field(default_factory=dict)
+    _resolving_constants: set[str] = field(default_factory=set)
+    _struct_definitions: dict[str, StructDefinition] = field(default_factory=dict)
+    _resolving_layouts: set[str] = field(default_factory=set)
+    _resolved_types: dict[int, Type] = field(default_factory=dict)
+
+    def constant_reference(self, expression: NameExpression) -> ScalarConstant | None:
+        """Return the compile-time value bound to this exact name occurrence."""
+
+        return self._constant_references.get(id(expression))
+
+    def named_constant(self, name: str) -> ScalarConstant | None:
+        """Lazily evaluate top-level names, rejecting dependency cycles."""
+
+        if name in self._named_constants:
+            return self._named_constants[name]
+        declaration = self._constant_declarations.get(name)
+        if declaration is None:
+            return None
+        if name in self._resolving_constants:
+            location = declaration.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: cyclic constexpr dependency "
+                f"involving {name!r}"
+            )
+        self._resolving_constants.add(name)
+        try:
+            value = _evaluate_constant_declaration(declaration, [], self)
+            self._named_constants[name] = value
+            return value
+        finally:
+            self._resolving_constants.remove(name)
 
     def type_of(self, expression: Expression) -> Type:
         """Return the concrete type resolved for an expression."""
@@ -146,10 +185,19 @@ class Analysis:
             )
         return False
 
-    def resolve(self, type_syntax: TypeSyntax) -> Type:
-        """Resolve parsed type syntax in this program."""
+    def resolve(self, type_syntax: TypeSyntax, scopes: list[Scope] | None = None) -> Type:
+        """Resolve and cache a type in the lexical scope of its source occurrence."""
 
-        return resolve_type_syntax(type_syntax, self._struct_types)
+        key = id(type_syntax)
+        if key not in self._resolved_types:
+            location = type_syntax.location or SourceLocation(1, 1)
+            self._resolved_types[key] = _resolve_program_type(
+                type_syntax,
+                self._struct_types,
+                location,
+                lambda count: _evaluate_count(count, scopes or [], self, location),
+            )
+        return self._resolved_types[key]
 
     def function_abi(self, name: str) -> str:
         """Return the calling convention used to call a known function."""
@@ -162,7 +210,36 @@ class Analysis:
     def layout_of(self, type_: StructType) -> StructLayout:
         """Return the natural layout of a nominal structure type."""
 
-        return self._struct_layouts[type_.name]
+        name = type_.name
+        if name in self._struct_layouts:
+            return self._struct_layouts[name]
+        definition = self._struct_definitions[name]
+        if name in self._resolving_layouts:
+            location = definition.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"struct {name!r} contains a recursive value or cyclic layout dependency"
+            )
+        self._resolving_layouts.add(name)
+        try:
+            offset = 0
+            alignment = 1
+            fields = []
+            for declaration in definition.fields:
+                field_type = self.resolve(declaration.type_syntax)
+                field_size = self.size_of(field_type)
+                field_alignment = self.alignment_of(field_type)
+                offset = _align_up(offset, field_alignment)
+                fields.append(StructField(declaration.name, field_type, offset))
+                offset += field_size
+                alignment = max(alignment, field_alignment)
+            layout = StructLayout(
+                type_, tuple(fields), _align_up(offset, alignment), alignment,
+            )
+            self._struct_layouts[name] = layout
+            return layout
+        finally:
+            self._resolving_layouts.remove(name)
 
     def size_of(self, type_: Type) -> int:
         """Return the storage size of a resolved type in bytes."""
@@ -234,9 +311,10 @@ def _resolve_program_type(
     type_syntax: TypeSyntax,
     struct_types: dict[str, StructType],
     fallback_location: SourceLocation,
+    resolve_count: Callable[[int | Expression], int] | None = None,
 ) -> Type:
     try:
-        return resolve_type_syntax(type_syntax, struct_types)
+        return resolve_type_syntax(type_syntax, struct_types, resolve_count)
     except TypeError:
         named_syntax = type_syntax
         while isinstance(
@@ -256,13 +334,14 @@ def _resolve_program_type(
         ) from None
 
 
-def _build_struct_types(
+def _register_struct_types(
     definitions: tuple[StructDefinition, ...],
-) -> tuple[dict[str, StructType], dict[str, StructLayout]]:
-    struct_types: dict[str, StructType] = {}
-    definitions_by_name: dict[str, StructDefinition] = {}
+    analysis: Analysis,
+) -> None:
+    """Register all names before lazily resolving constant-dependent layouts."""
+
     for definition in definitions:
-        if definition.name in BUILTIN_TYPES or definition.name in struct_types:
+        if definition.name in BUILTIN_TYPES or definition.name in analysis._struct_types:
             location = definition.location
             raise SemanticError(
                 f"{location.line}:{location.column}: duplicate type {definition.name!r}"
@@ -273,100 +352,49 @@ def _build_struct_types(
                 f"{location.line}:{location.column}: "
                 f"struct {definition.name!r} must declare at least one field"
             )
-        struct_types[definition.name] = StructType(definition.name)
-        definitions_by_name[definition.name] = definition
-
-    resolved_fields: dict[str, tuple[tuple[StructFieldDeclaration, Type], ...]] = {}
-    for definition in definitions:
+        analysis._struct_types[definition.name] = StructType(definition.name)
+        analysis._struct_definitions[definition.name] = definition
         names: set[str] = set()
-        fields = []
-        for field in definition.fields:
-            if field.name in names:
-                location = field.location
+        for member in definition.fields:
+            if member.name in names:
+                location = member.location
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
-                    f"duplicate field {field.name!r} "
+                    f"duplicate field {member.name!r} "
                     f"in struct {definition.name!r}"
                 )
-            names.add(field.name)
-            fields.append(
-                (
-                    field,
-                    _resolve_program_type(
-                        field.type_syntax,
-                        struct_types,
-                        field.location,
-                    ),
-                )
-            )
-        resolved_fields[definition.name] = tuple(fields)
-
-    layouts: dict[str, StructLayout] = {}
-    visiting: set[str] = set()
-
-    def size_and_alignment(type_: Type) -> tuple[int, int]:
-        type_ = unqualified(type_)
-        if isinstance(type_, IntegerType):
-            size = type_.width // 8
-            return size, size
-        if isinstance(type_, BoolType):
-            return 1, 1
-        if isinstance(type_, PointerType):
-            return 8, 8
-        if isinstance(type_, ArrayType):
-            element_size, element_alignment = size_and_alignment(type_.element_type)
-            return type_.length * element_size, element_alignment
-        if isinstance(type_, StructType):
-            layout = build_layout(type_.name)
-            return layout.size, layout.alignment
-        raise TypeError(f"unsupported field type: {type(type_).__name__}")
-
-    def build_layout(name: str) -> StructLayout:
-        if name in layouts:
-            return layouts[name]
-        if name in visiting:
-            definition = definitions_by_name[name]
-            location = definition.location
-            raise SemanticError(
-                f"{location.line}:{location.column}: "
-                f"struct {name!r} contains a recursive value"
-            )
-        visiting.add(name)
-        offset = 0
-        alignment = 1
-        fields = []
-        for declaration, field_type in resolved_fields[name]:
-            field_size, field_alignment = size_and_alignment(field_type)
-            offset = _align_up(offset, field_alignment)
-            fields.append(
-                StructField(
-                    name=declaration.name,
-                    type=field_type,
-                    offset=offset,
-                )
-            )
-            offset += field_size
-            alignment = max(alignment, field_alignment)
-        layout = StructLayout(
-            type=struct_types[name],
-            fields=tuple(fields),
-            size=_align_up(offset, alignment),
-            alignment=alignment,
-        )
-        layouts[name] = layout
-        visiting.remove(name)
-        return layout
-
-    for name in struct_types:
-        build_layout(name)
-    return struct_types, layouts
+            names.add(member.name)
 
 
 def analyze(program: Program, *, require_main: bool = True) -> Analysis:
     """Validate names and types in a source unit."""
 
-    struct_types, struct_layouts = _build_struct_types(program.structs)
     globals_: dict[str, Type] = {}
+    functions: dict[str, _FunctionSignature] = {}
+    analysis = Analysis(
+        _functions=functions,
+        _expression_types={},
+        _struct_types={},
+        _struct_layouts={},
+        _globals=globals_,
+        _global_constants={},
+        _global_references=set(),
+    )
+    occupied_names = {item.name for item in (*program.globals, *program.functions)}
+    for declaration in program.constants:
+        if declaration.name in occupied_names:
+            location = declaration.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                f"duplicate top-level name {declaration.name!r}"
+            )
+        occupied_names.add(declaration.name)
+        analysis._constant_declarations[declaration.name] = declaration
+    _register_struct_types(program.structs, analysis)
+    for name in analysis._constant_declarations:
+        analysis.named_constant(name)
+    for type_ in analysis._struct_types.values():
+        analysis.layout_of(type_)
     for declaration in program.globals:
         if declaration.name in globals_:
             location = declaration.location
@@ -374,11 +402,7 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
                 f"{location.line}:{location.column}: "
                 f"duplicate global variable {declaration.name!r}"
             )
-        global_type = _resolve_program_type(
-            declaration.type_syntax,
-            struct_types,
-            declaration.location,
-        )
+        global_type = analysis.resolve(declaration.type_syntax)
         if not isinstance(
             unqualified(global_type),
             IntegerType | BoolType | PointerType | ArrayType | StructType,
@@ -412,7 +436,6 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
             )
         globals_[declaration.name] = global_type
 
-    functions: dict[str, _FunctionSignature] = {}
     for function in program.functions:
         if function.name in globals_:
             location = function.location
@@ -459,17 +482,9 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
                 parameter_names.add(parameter.name)
         signature = _FunctionSignature(
             declaration=function,
-            return_type=_resolve_program_type(
-                function.return_type_syntax,
-                struct_types,
-                function.location,
-            ),
+            return_type=analysis.resolve(function.return_type_syntax),
             parameter_types=tuple(
-                _resolve_program_type(
-                    parameter.type_syntax,
-                    struct_types,
-                    parameter.location,
-                )
+                analysis.resolve(parameter.type_syntax)
                 for parameter in function.parameters
             ),
         )
@@ -532,15 +547,6 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
     ):
         raise SemanticError("program must define a 'main' function")
 
-    analysis = Analysis(
-        _functions=functions,
-        _expression_types={},
-        _struct_types=struct_types,
-        _struct_layouts=struct_layouts,
-        _globals=globals_,
-        _global_constants={},
-        _global_references=set(),
-    )
     for declaration in program.globals:
         if isinstance(declaration, GlobalVariableDeclaration):
             _analyze_global_declaration(declaration, analysis)
@@ -588,7 +594,7 @@ def _analyze_function(
     function = signature.declaration
     if not isinstance(function, Function):
         raise TypeError("cannot analyze a bodyless external function")
-    scopes: list[dict[str, Type]] = [{}]
+    scopes: list[Scope] = [{}]
     for parameter, parameter_type in zip(
         function.parameters,
         signature.parameter_types,
@@ -602,6 +608,9 @@ def _analyze_function(
             )
         scopes[-1][parameter.name] = parameter_type
     for statement in function.body.statements:
+        if isinstance(statement, ConstantDeclaration):
+            _analyze_local_constant(statement, scopes, analysis)
+            continue
         if isinstance(statement, VariableDeclaration):
             _analyze_variable_declaration(statement, scopes, analysis)
             continue
@@ -660,7 +669,7 @@ def _analyze_function(
             continue
         raise TypeError(f"unsupported statement: {type(statement).__name__}")
 
-    if _FlowOutcome.FALLTHROUGH in _block_outcomes(function.body):
+    if _FlowOutcome.FALLTHROUGH in _block_outcomes(function.body, analysis):
         location = function.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
@@ -669,19 +678,31 @@ def _analyze_function(
         )
 
 
-def _block_outcomes(block: Block) -> set[_FlowOutcome]:
+def _known_boolean(expression: Expression, analysis: Analysis) -> bool | None:
+    """Recognize literal and named Boolean constants without general folding."""
+
+    if isinstance(expression, BooleanLiteral):
+        return expression.value
+    if isinstance(expression, NameExpression):
+        value = analysis.constant_reference(expression)
+        if value is not None and value.type == BOOL:
+            return bool(value.value)
+    return None
+
+
+def _block_outcomes(block: Block, analysis: Analysis) -> set[_FlowOutcome]:
     outcomes = {_FlowOutcome.FALLTHROUGH}
     for statement in block.statements:
         if _FlowOutcome.FALLTHROUGH not in outcomes:
             break
         outcomes.remove(_FlowOutcome.FALLTHROUGH)
-        outcomes.update(_statement_outcomes(statement))
+        outcomes.update(_statement_outcomes(statement, analysis))
     return outcomes
 
 
-def _statement_outcomes(statement: object) -> set[_FlowOutcome]:
+def _statement_outcomes(statement: object, analysis: Analysis) -> set[_FlowOutcome]:
     if isinstance(statement, BlockStatement):
-        return _block_outcomes(statement.body)
+        return _block_outcomes(statement.body, analysis)
     if isinstance(statement, ReturnStatement):
         return {_FlowOutcome.RETURN}
     if isinstance(statement, BreakStatement):
@@ -689,25 +710,23 @@ def _statement_outcomes(statement: object) -> set[_FlowOutcome]:
     if isinstance(statement, ContinueStatement):
         return {_FlowOutcome.CONTINUE}
     if isinstance(statement, IfStatement):
-        if isinstance(statement.condition, BooleanLiteral):
-            if statement.condition.value:
-                return _block_outcomes(statement.then_body)
+        known = _known_boolean(statement.condition, analysis)
+        if known is not None:
+            if known:
+                return _block_outcomes(statement.then_body, analysis)
             if statement.else_body is None:
                 return {_FlowOutcome.FALLTHROUGH}
-            return _block_outcomes(statement.else_body)
-        outcomes = _block_outcomes(statement.then_body)
+            return _block_outcomes(statement.else_body, analysis)
+        outcomes = _block_outcomes(statement.then_body, analysis)
         if statement.else_body is None:
             outcomes.add(_FlowOutcome.FALLTHROUGH)
         else:
-            outcomes.update(_block_outcomes(statement.else_body))
+            outcomes.update(_block_outcomes(statement.else_body, analysis))
         return outcomes
     if isinstance(statement, WhileStatement):
-        body_outcomes = _block_outcomes(statement.body)
+        body_outcomes = _block_outcomes(statement.body, analysis)
         outcomes = set()
-        if not (
-            isinstance(statement.condition, BooleanLiteral)
-            and statement.condition.value
-        ):
+        if _known_boolean(statement.condition, analysis) is not True:
             outcomes.add(_FlowOutcome.FALLTHROUGH)
         if _FlowOutcome.BREAK in body_outcomes:
             outcomes.add(_FlowOutcome.FALLTHROUGH)
@@ -717,9 +736,90 @@ def _statement_outcomes(statement: object) -> set[_FlowOutcome]:
     return {_FlowOutcome.FALLTHROUGH}
 
 
+def _evaluate_required_constant(
+    expression: Expression,
+    analysis: Analysis,
+    location: SourceLocation,
+    purpose: str,
+) -> ScalarConstant:
+    try:
+        value = evaluate_constant(expression, analysis)
+    except ConstantEvaluationError as error:
+        location = getattr(error.expression, "location", None) or location
+        raise SemanticError(
+            f"{location.line}:{location.column}: {purpose} "
+            f"requires a constant expression: {error}"
+        ) from None
+    if not isinstance(value, ScalarConstant):
+        raise SemanticError(
+            f"{location.line}:{location.column}: {purpose} requires "
+            "an integer or Boolean value known before linking"
+        )
+    return value
+
+
+def _evaluate_count(
+    count: int | Expression,
+    scopes: list[Scope],
+    analysis: Analysis,
+    location: SourceLocation,
+) -> int:
+    if isinstance(count, int):
+        return count
+    location = getattr(count, "location", None) or location
+    type_ = _analyze_expression(count, scopes, analysis, location, expected_type=U64)
+    if type_ != U64:
+        raise SemanticError(
+            f"{location.line}:{location.column}: array count must have type 'u64', "
+            f"found {format_type(type_)!r}"
+        )
+    value = _evaluate_required_constant(count, analysis, location, "array count")
+    return int(value.value)
+
+
+def _evaluate_constant_declaration(
+    declaration: ConstantDeclaration,
+    scopes: list[Scope],
+    analysis: Analysis,
+) -> ScalarConstant:
+    location = declaration.location
+    type_ = analysis.resolve(declaration.type_syntax, scopes)
+    if not isinstance(type_, IntegerType | BoolType):
+        raise SemanticError(
+            f"{location.line}:{location.column}: constexpr requires "
+            "an unqualified integer or bool type"
+        )
+    actual = _analyze_expression(
+        declaration.initializer, scopes, analysis, location, expected_type=type_,
+    )
+    if actual != type_:
+        raise SemanticError(
+            f"{location.line}:{location.column}: cannot initialize constexpr "
+            f"{declaration.name!r} of type {format_type(type_)!r} "
+            f"with {format_type(actual)!r}"
+        )
+    return _evaluate_required_constant(
+        declaration.initializer, analysis, location, "constexpr initializer",
+    )
+
+
+def _analyze_local_constant(
+    declaration: ConstantDeclaration,
+    scopes: list[Scope],
+    analysis: Analysis,
+) -> None:
+    if declaration.name in scopes[-1]:
+        location = declaration.location
+        raise SemanticError(
+            f"{location.line}:{location.column}: duplicate variable {declaration.name!r}"
+        )
+    value = _evaluate_constant_declaration(declaration, scopes, analysis)
+    scopes[-1][declaration.name] = value
+
+
 def _analyze_variable_declaration(
     statement: VariableDeclaration,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
 ) -> None:
     current_scope = scopes[-1]
@@ -728,11 +828,7 @@ def _analyze_variable_declaration(
         raise SemanticError(
             f"{location.line}:{location.column}: duplicate variable {statement.name!r}"
         )
-    declared_type = _resolve_program_type(
-        statement.type_syntax,
-        analysis._struct_types,
-        statement.location,
-    )
+    declared_type = analysis.resolve(statement.type_syntax, scopes)
     initializer_type = _analyze_expression(
         statement.initializer,
         scopes,
@@ -754,7 +850,7 @@ def _analyze_variable_declaration(
 def _analyze_return_statement(
     statement: ReturnStatement,
     return_type: Type,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
 ) -> None:
     expression_type = _analyze_expression(
@@ -775,7 +871,7 @@ def _analyze_return_statement(
 
 def _analyze_expression_statement(
     statement: ExpressionStatement,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
 ) -> None:
     if not isinstance(
@@ -854,7 +950,7 @@ def _validate_atomic_order(
 def _analyze_atomic_pointer(
     pointer: Expression,
     operation: str,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
     location: SourceLocation,
     *,
@@ -886,7 +982,7 @@ def _analyze_atomic_pointer(
 
 def _analyze_volatile_store(
     statement: VolatileStoreStatement,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
 ) -> None:
     pointer_type = _analyze_expression(
@@ -928,7 +1024,7 @@ def _analyze_volatile_store(
 
 def _analyze_atomic_store(
     statement: AtomicStoreStatement,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
 ) -> None:
     _validate_atomic_order(
@@ -983,7 +1079,7 @@ def _analyze_loop_control(
 
 def _analyze_index_expression(
     expression: IndexExpression,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
     error_location: SourceLocation,
     *,
@@ -1035,15 +1131,22 @@ def _analyze_index_expression(
             f"{index_kind} index must have type 'u64', "
             f"found {format_type(index_type)!r}"
         )
+    known_index = None
+    if isinstance(expression.index, IntegerLiteral):
+        known_index = expression.index.value
+    elif isinstance(expression.index, NameExpression):
+        constant = analysis.constant_reference(expression.index)
+        if constant is not None:
+            known_index = int(constant.value)
     if (
         isinstance(base_type, ArrayType)
-        and isinstance(expression.index, IntegerLiteral)
-        and expression.index.value >= base_type.length
+        and known_index is not None
+        and known_index >= base_type.length
     ):
         location = expression.index.location or expression.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
-            f"array index {expression.index.value} is outside "
+            f"array index {known_index} is outside "
             f"array type {format_type(base_type)!r}"
         )
     return _record_expression_type(analysis, expression, element_type)
@@ -1051,12 +1154,18 @@ def _analyze_index_expression(
 
 def _analyze_place(
     expression: Expression,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
     error_location: SourceLocation,
 ) -> Type:
     if isinstance(expression, NameExpression):
         variable_type = _lookup_variable(expression, scopes, analysis)
+        if analysis.constant_reference(expression) is not None:
+            location = expression.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: constexpr name "
+                f"{expression.name!r} has no addressable storage"
+            )
         if variable_type is None:
             location = expression.location
             raise SemanticError(
@@ -1126,7 +1235,7 @@ def _require_writable(type_: Type, analysis: Analysis, location: SourceLocation)
 
 def _analyze_assignment(
     statement: AssignmentStatement,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
 ) -> None:
     target_type = _analyze_place(
@@ -1161,7 +1270,7 @@ def _analyze_assignment(
 
 def _analyze_control_flow_block(
     block: Block,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
     return_type: Type,
     loop_depth: int,
@@ -1169,6 +1278,9 @@ def _analyze_control_flow_block(
     scopes.append({})
     try:
         for statement in block.statements:
+            if isinstance(statement, ConstantDeclaration):
+                _analyze_local_constant(statement, scopes, analysis)
+                continue
             if isinstance(statement, VariableDeclaration):
                 _analyze_variable_declaration(statement, scopes, analysis)
                 continue
@@ -1234,7 +1346,7 @@ def _analyze_control_flow_block(
 
 def _analyze_if_statement(
     statement: IfStatement,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
     return_type: Type,
     loop_depth: int,
@@ -1272,7 +1384,7 @@ def _analyze_if_statement(
 
 def _analyze_while_statement(
     statement: WhileStatement,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
     return_type: Type,
     loop_depth: int,
@@ -1302,7 +1414,7 @@ def _analyze_while_statement(
 
 def _analyze_expression(
     expression: Expression,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
     error_location: SourceLocation,
     expected_type: Type | None = None,
@@ -1321,7 +1433,7 @@ def _analyze_expression(
 
 def _analyze_value(
     expression: Expression,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
     error_location: SourceLocation,
     expected_type: Type | None = None,
@@ -1370,10 +1482,13 @@ def _analyze_value(
                     f"found {len(expression.elements)}"
                 )
         else:
-            if expression.repeat_count != expected_type.length:
+            repeat_count = _evaluate_count(
+                expression.repeat_count, scopes, analysis, location,
+            )
+            if repeat_count != expected_type.length:
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
-                    f"array repetition count {expression.repeat_count} "
+                    f"array repetition count {repeat_count} "
                     f"does not match expected length {expected_type.length}"
                 )
             if len(expression.elements) != 1:
@@ -1405,11 +1520,7 @@ def _analyze_value(
         )
 
     if isinstance(expression, StructLiteralExpression):
-        struct_type = _resolve_program_type(
-            expression.type_syntax,
-            analysis._struct_types,
-            expression.location or error_location,
-        )
+        struct_type = analysis.resolve(expression.type_syntax, scopes)
         if not isinstance(struct_type, StructType):
             location = expression.location or error_location
             raise SemanticError(
@@ -1536,11 +1647,7 @@ def _analyze_value(
 
     if isinstance(expression, LayoutQueryExpression):
         operator_location = expression.location or error_location
-        queried_type = _resolve_program_type(
-            expression.type_syntax,
-            analysis._struct_types,
-            operator_location,
-        )
+        queried_type = analysis.resolve(expression.type_syntax, scopes)
         if expression.operator is LayoutOperator.SIZEOF:
             size = analysis.size_of(queried_type)
             if size > U64.maximum:
@@ -1707,11 +1814,7 @@ def _analyze_value(
                 analysis,
             )
         target_type = (
-            _resolve_program_type(
-                expression.target_type_syntax,
-                analysis._struct_types,
-                operator_location,
-            )
+            analysis.resolve(expression.target_type_syntax, scopes)
             if expression.target_type_syntax is not None
             else None
         )
@@ -2153,8 +2256,8 @@ def _record_expression_type(
 
 def _lookup_name(
     name: str,
-    scopes: list[dict[str, Type]],
-) -> Type | None:
+    scopes: list[Scope],
+) -> Type | ScalarConstant | None:
     for scope in reversed(scopes):
         if name in scope:
             return scope[name]
@@ -2163,12 +2266,19 @@ def _lookup_name(
 
 def _lookup_variable(
     expression: NameExpression,
-    scopes: list[dict[str, Type]],
+    scopes: list[Scope],
     analysis: Analysis,
 ) -> Type | None:
-    local_type = _lookup_name(expression.name, scopes)
-    if local_type is not None:
-        return local_type
+    binding = _lookup_name(expression.name, scopes)
+    if isinstance(binding, ScalarConstant):
+        analysis._constant_references[id(expression)] = binding
+        return binding.type
+    if binding is not None:
+        return binding
+    constant = analysis.named_constant(expression.name)
+    if constant is not None:
+        analysis._constant_references[id(expression)] = constant
+        return constant.type
     global_type = analysis._globals.get(expression.name)
     if global_type is not None:
         analysis._global_references.add(id(expression))

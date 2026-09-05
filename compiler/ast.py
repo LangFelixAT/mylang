@@ -111,7 +111,7 @@ class PointerTypeSyntax:
 class ArrayTypeSyntax:
     """A fixed-size array type as written in source code."""
 
-    length: int
+    length: int | Expression
     element_type: TypeSyntax
     location: SourceLocation | None = field(default=None, compare=False)
 
@@ -192,7 +192,7 @@ class FieldAccessExpression:
 @dataclass(frozen=True, slots=True)
 class ArrayLiteralExpression:
     elements: tuple[Expression, ...]
-    repeat_count: int | None
+    repeat_count: int | Expression | None
     location: SourceLocation | None = field(default=None, compare=False)
 
 
@@ -332,6 +332,16 @@ class VariableDeclaration:
 
 
 @dataclass(frozen=True, slots=True)
+class ConstantDeclaration:
+    """A typed compile-time name with no addressable storage."""
+
+    name: str
+    type_syntax: TypeSyntax
+    initializer: Expression
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class GlobalVariableDeclaration:
     name: str
     type_syntax: TypeSyntax
@@ -403,6 +413,7 @@ Statement: TypeAlias = (
     | IfStatement
     | WhileStatement
     | VariableDeclaration
+    | ConstantDeclaration
     | VolatileStoreStatement
     | AtomicStoreStatement
     | FenceStatement
@@ -446,3 +457,4 @@ class Program:
     functions: tuple[Function | ExternalFunctionDeclaration, ...]
     structs: tuple[StructDefinition, ...] = ()
     globals: tuple[GlobalDeclaration, ...] = ()
+    constants: tuple[ConstantDeclaration, ...] = ()

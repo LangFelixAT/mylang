@@ -11,6 +11,7 @@ class TokenKind(Enum):
 
     STRUCT = auto()
     CONST = auto()
+    CONSTEXPR = auto()
     EXTERN = auto()
     EXPORT = auto()
     RETURN = auto()

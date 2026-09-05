@@ -1,0 +1,75 @@
+constexpr u64 SIZE = BASE * 2;
+constexpr u64 BASE = 2;
+constexpr i64 ANSWER = 6 * 7;
+constexpr bool ENABLED = SIZE == 4;
+constexpr bool SKIPPED = true || (1 / 0 == 0);
+constexpr i8 SIGNED = 127 + 1;
+constexpr u8 UNSIGNED = 255 + 1;
+constexpr u64 MASK = 0xffff_ffff_ffff_ffff;
+
+struct Packet {
+    const i64 tag;
+    [SIZE]u8 data;
+}
+constexpr u64 PACKET_SIZE = sizeof<Packet>();
+constexpr u64 PACKET_ALIGNMENT = alignof<Packet>();
+
+const [SIZE]i64 initial = [ANSWER; SIZE];
+*const i64 pointer = &initial[BASE - 1];
+Packet packet = Packet { tag: ANSWER, data: [42; SIZE] };
+i64 calls = 0;
+
+i64 element() { calls = calls + 1; return ANSWER; }
+[SIZE]i64 copy([SIZE]i64 input) { return input; }
+i64 seventh(i64 a, i64 b, i64 c, i64 d, i64 e, i64 f, i64 g) { return g; }
+
+i64 main() {
+    if (!ENABLED || !SKIPPED) { return 1; }
+    if (SIGNED != -128 || UNSIGNED != 0 || MASK != 0xffff_ffff_ffff_ffff) { return 2; }
+    if (PACKET_SIZE != 16 || PACKET_ALIGNMENT != 8) { return 3; }
+    if (*pointer != ANSWER || packet.data[SIZE - 1] != 42) { return 4; }
+    constexpr i16 SMALL = -32768;
+    constexpr u16 WIDE = 65535;
+    constexpr i32 SIGNED32 = 2147483647 + 1;
+    constexpr u32 UNSIGNED32 = 4294967295;
+    if (widen<i64>(SMALL) != -32768 || widen<i64>(WIDE) != 65535) { return 5; }
+    if (widen<i64>(SIGNED32) != -2147483648 || widen<u64>(UNSIGNED32) != 4294967295) { return 6; }
+
+    [SIZE]i64 values = copy(initial);
+    constexpr u64 LOCAL = BASE + 1;
+    [LOCAL]i64 repeated = [element(); LOCAL];
+    if (calls != 1 || repeated[LOCAL - 1] != 42) { return 7; }
+    constexpr u64 ZERO = 0;
+    [ZERO]i64 empty = [element(); ZERO];
+    if (calls != 2 || sizeof<[ZERO]i64>() != 0) { return 8; }
+    {
+        constexpr u64 SIZE = SIZE + 1;
+        [SIZE]u8 local = [42; SIZE];
+        constexpr u64 BYTES = sizeof<[SIZE]u8>();
+        if (BYTES != 5 || local[SIZE - 1] != 42) { return 9; }
+    }
+    if (sizeof<[SIZE]u8>() != 4) { return 10; }
+
+    i64 result = 0;
+    {
+        constexpr i64 result = ANSWER;
+        if (result != 42) { return 11; }
+    }
+    if (result != 0) { return 12; }
+    {
+        constexpr i64 VALUE = ANSWER;
+        {
+            i64 VALUE = 1;
+            result = VALUE;
+        }
+        if (VALUE != 42 || result != 1) { return 13; }
+    }
+    constexpr bool LOOP = true;
+    while (LOOP) {
+        constexpr i64 VALUE = ANSWER;
+        result = seventh(0, 0, 0, 0, 0, 0, VALUE);
+        break;
+    }
+    values[0] = result;
+    return values[0];
+}

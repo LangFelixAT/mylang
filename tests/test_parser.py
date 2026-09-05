@@ -1676,12 +1676,12 @@ def test_parses_array_types_literals_and_indexing() -> None:
 @pytest.mark.parametrize(
     ("source", "message"),
     [
-        ("i64 main() { [", "expected integer, found end of file"),
+        ("i64 main() { [", "expected expression, found end of file"),
         ("i64 main() { [4", "expected ']', found end of file"),
         ("i64 main() { [4]", "expected ';', found end of file"),
         (
             "i64 main() { [2]i64 values = [1; }",
-            "expected integer, found '}'",
+            "expected expression, found '}'",
         ),
         (
             "i64 main() { [2]i64 values = [1; 2, 3]; return 42; }",

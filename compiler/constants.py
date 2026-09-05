@@ -53,6 +53,8 @@ class ConstantContext(Protocol):
 
     def is_global_reference(self, expression: NameExpression) -> bool: ...
 
+    def constant_reference(self, expression: NameExpression) -> ScalarConstant | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class ScalarConstant:
@@ -461,6 +463,9 @@ def _evaluate_scalar_constant(
     if isinstance(expression, BinaryExpression):
         return _evaluate_binary(expression, result_type, context)
     if isinstance(expression, NameExpression):
+        value = context.constant_reference(expression)
+        if value is not None:
+            return value
         raise ConstantEvaluationError(
             expression,
             "variable references are not allowed in a constant expression",
@@ -533,6 +538,8 @@ def _validate_constant_expression(
         _validate_constant_expression(expression.right, context)
         return
     if isinstance(expression, NameExpression):
+        if context.constant_reference(expression) is not None:
+            return
         raise ConstantEvaluationError(
             expression,
             "variable references are not allowed in a constant expression",

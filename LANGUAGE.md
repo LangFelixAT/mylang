@@ -1398,3 +1398,33 @@ boundaries, memory operations, malformed input, and static section selection.
 Its native acceptance test independently compiles `const_library.my` and
 `const_foundation.my`, verifies read-only COFF/PE section flags and relocations,
 then runs the linked program, which returns 42.
+
+## Version 38: named compile-time scalar values
+
+Version 38 adds `constexpr T name = expression;` for fixed-width integers and
+Booleans. These names carry typed compile-time values, not ordinary const
+objects. They allocate no stack/static storage, have no address, and produce
+no linker symbol. Their initializers reuse the existing evaluator and defined
+scalar semantics rather than adding a second arithmetic implementation.
+
+Top-level constants support forward references; local constants follow lexical
+scope and become visible after initialization. Runtime variables, including
+ordinary const objects, cannot supply a compile-time value. Pointer and
+aggregate constexpr values, imported/exported constexpr symbols, and constexpr
+functions are not part of this milestone.
+
+Array type lengths and literal repetition counts now accept `u64` constant
+expressions, including constexpr names and layout queries. Struct layout and
+constant evaluation resolve dependencies lazily and diagnose cycles. Each
+resolved type occurrence is cached with its lexical meaning so later shadowing
+cannot change code generation. Literal and named constexpr Boolean conditions
+participate in return-path checking, and named constexpr array indices receive
+the same compile-time bounds diagnostics as literal indices.
+
+`tests/test_constexpr.py` covers typed values, wrapping and short-circuiting,
+scope/shadowing, forward references, constant/layout cycles, invalid storage
+and runtime dependencies, count expressions, malformed input, and zero-storage
+code generation. Its native acceptance program
+`tests/programs/constexpr_foundation.my` exercises static data, layout queries,
+array parameters and returns, local scopes, all integer widths, and single
+evaluation of repeated elements (including zero-length arrays), returning 42.

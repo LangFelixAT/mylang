@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TypeAlias
 
 from compiler.ast import (
     ArrayTypeSyntax,
     ConstTypeSyntax,
+    Expression,
     NamedTypeSyntax,
     PointerTypeSyntax,
     TypeSyntax,
@@ -166,11 +167,14 @@ def format_type(type_: Type) -> str:
 def resolve_type_syntax(
     type_syntax: TypeSyntax,
     named_types: Mapping[str, Type] | None = None,
+    resolve_count: Callable[[int | Expression], int] | None = None,
 ) -> Type:
     """Resolve parsed type syntax to the corresponding semantic type."""
 
     if isinstance(type_syntax, ConstTypeSyntax):
-        return qualified(resolve_type_syntax(type_syntax.inner, named_types))
+        return qualified(
+            resolve_type_syntax(type_syntax.inner, named_types, resolve_count)
+        )
     if isinstance(type_syntax, NamedTypeSyntax):
         if type_syntax.name in BUILTIN_TYPES:
             return BUILTIN_TYPES[type_syntax.name]
@@ -178,11 +182,20 @@ def resolve_type_syntax(
             return named_types[type_syntax.name]
         raise TypeError(f"unknown type name: {type_syntax.name}")
     if isinstance(type_syntax, PointerTypeSyntax):
-        return PointerType(resolve_type_syntax(type_syntax.pointee, named_types))
+        return PointerType(
+            resolve_type_syntax(type_syntax.pointee, named_types, resolve_count)
+        )
     if isinstance(type_syntax, ArrayTypeSyntax):
-        element = resolve_type_syntax(type_syntax.element_type, named_types)
+        element = resolve_type_syntax(
+            type_syntax.element_type, named_types, resolve_count
+        )
+        length = type_syntax.length
+        if resolve_count is not None:
+            length = resolve_count(length)
+        if not isinstance(length, int):
+            raise TypeError("array length expression requires semantic analysis")
         array = ArrayType(
-            length=type_syntax.length,
+            length=length,
             element_type=unqualified(element),
         )
         return qualified(array) if isinstance(element, ConstType) else array

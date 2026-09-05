@@ -63,6 +63,12 @@ They perform no call or memory access.
 
 ## Static storage
 
+Integer and Boolean `constexpr` declarations allocate no stack or static
+storage and expose no linker symbols. Their uses produce immediate values in
+the usual canonical expression-result representation. Constexpr names used
+in array counts are resolved before layout and do not add runtime size
+parameters, allocation, or a new calling convention.
+
 Const qualification changes neither layout nor calling convention. Outer
 parameter const protects the private callee copy; nested pointer permissions
 remain part of the source-level contract. Qualifiers need no extra bits or

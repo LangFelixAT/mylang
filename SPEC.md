@@ -13,6 +13,7 @@ Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
 `else`, `while`, `break`, `continue`, `return`, `struct`, `extern`, `export`,
+`const`, `constexpr`,
 `bitcast`,
 `widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`,
 `alignof`, `volatile_load`, `volatile_store`, `atomic_load`, `atomic_store`,
@@ -39,6 +40,7 @@ diagnostics, while its concrete type is determined during semantic analysis.
 ```text
 program              = { top_level }, EOF;
 top_level            = struct_definition | function
+                     | constant_declaration
                      | global_variable_declaration
                      | external_global_declaration
                      | exported_global_definition
@@ -56,7 +58,7 @@ exported_function_definition =
                        "export", STRING, type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
 type                 = "const", type | "*", type | array_type | scalar_type | IDENTIFIER;
-array_type           = "[", INTEGER, "]", type;
+array_type           = "[", expression, "]", type;
 scalar_type          = "i8" | "u8" | "i16" | "u16"
                      | "i32" | "u32" | "i64" | "u64" | "bool";
 parameter_list       = parameter, { ",", parameter };
@@ -71,6 +73,7 @@ exported_global_definition =
 
 block                = "{", { statement }, "}";
 statement            = variable_declaration | assignment_statement
+                     | constant_declaration
                      | call_statement | volatile_load_statement
                      | volatile_store_statement
                      | atomic_expression_statement
@@ -79,6 +82,7 @@ statement            = variable_declaration | assignment_statement
                      | while_statement | return_statement
                      | break_statement | continue_statement;
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
+constant_declaration = "constexpr", type, IDENTIFIER, "=", expression, ";";
 assignment_statement = expression, "=", expression, ";";
 call_statement       = call_expression, ";";
 volatile_load_statement = volatile_load_expression, ";";
@@ -130,7 +134,7 @@ field_initializer_list = field_initializer, { ",", field_initializer },
 field_initializer    = IDENTIFIER, ":", expression;
 array_literal        = "[", [ array_elements | array_repetition ], "]";
 array_elements       = expression, { ",", expression }, [ "," ];
-array_repetition     = expression, ";", INTEGER;
+array_repetition     = expression, ";", expression;
 conversion_expression = (("bitcast" | "widen" | "truncate"
                           | "from_address" | "ptrcast"),
                           "<", type, ">", "(", expression, ")")
@@ -241,6 +245,50 @@ initializers, assignments, arguments, and returned values must match their
 destination value type, with the immediate pointer permission reduction
 described below as the only implicit pointer conversion.
 
+## Named compile-time values
+
+`constexpr T name = expression;` defines a typed compile-time value rather
+than an object. `T` must be an unqualified fixed-width integer type or `bool`.
+The initializer is required, must match that type, and must evaluate during
+compilation using the existing scalar constant-expression rules. Contextual
+literals, overflow, shifts, explicit conversions, and short-circuit evaluation
+behave as they do in other constant expressions.
+
+```text
+constexpr u64 BUFFER_SIZE = 256;
+constexpr u64 DOUBLE_SIZE = BUFFER_SIZE * 2;
+const [BUFFER_SIZE]u8 zeros = [0; BUFFER_SIZE];
+```
+
+Named values can appear in runtime expressions, global initializers, other
+constexpr initializers, array lengths, and repetition counts. They retain their
+declared types: a constexpr `i64` does not implicitly become `u64` just because
+its value fits. There is no stack slot, static object, address, or linker symbol
+for a constexpr declaration. Assigning to it, taking its address, importing or
+exporting it, and declaring constexpr functions are not supported.
+
+Top-level constexpr names are visible throughout their source unit, independent
+of declaration order. They share the top-level value namespace with globals
+and functions; duplicate names are errors. Constants and struct layouts may
+depend on each other only when the dependency graph is acyclic. Cycles are
+rejected, including dependencies mentioned in short-circuited branches.
+Every declaration is checked even if unused.
+
+Local constexpr declarations follow ordinary lexical scope. They become visible
+after their initializer, may refer to earlier local constexpr names, and may
+shadow outer names. The initializer sees an existing outer binding of the same
+name, not the new binding. Variables, parameters, and constexpr names cannot
+duplicate one another within a scope. A runtime binding that shadows a constexpr
+name cannot be used as a compile-time value. Type expressions use the bindings
+visible at their source occurrence, unaffected by later shadowing.
+
+Reading ordinary variables (even const ones), calling functions, dereferencing
+pointers, and volatile/atomic accesses remain forbidden in constant expressions.
+Short-circuiting skips evaluation, not syntax/type validation. Pure absolute
+address conversions may produce a known scalar integer; a symbolic address
+requiring linker relocation cannot be a constexpr value. Pointer and aggregate
+constexpr values and compile-time execution of user functions remain future work.
+
 ## Const storage and pointer permissions
 
 `const T` qualifies storage of type `T` as read-only. It may appear on local
@@ -312,8 +360,8 @@ for local writes.
 
 Const globals use the normal constant-initializer and linkage rules. A const
 object is not a named compile-time value: even a const global's name cannot be
-read by another global initializer. Named compile-time values are a later
-feature. Top-level const globals occupy read-only static storage, including
+read by another global initializer. Use `constexpr` for a named compile-time
+value instead. Top-level const globals occupy read-only static storage, including
 zero-filled objects and objects with relocatable addresses. Mutable globals
 containing individual const fields retain writable storage for their other
 fields. Imports and exports must agree on nested permissions and global storage
@@ -365,7 +413,13 @@ x86-64 layout is deterministic but is not yet a stable foreign or packed layout.
 
 `[N]T` is an array containing exactly `N` values of type `T`. The length is part
 of the type, so `[2]i64` and `[3]i64` are different types. Array syntax is
-recursive and composes with pointers and other arrays:
+recursive and composes with pointers and other arrays.
+
+Array lengths and repetition counts are constant expressions of type `u64`,
+not just integer tokens. Unsuffixed literals receive `u64` context. Counts may
+use constexpr names and layout queries, but not runtime variables or ordinary
+const objects. There are no variable-length runtime arrays. Count arithmetic
+follows the normal wrapping `u64` rules.
 
 ```text
 [4]i64 values = [0; 4];
@@ -409,7 +463,7 @@ values[index] = 42;
 *i64 pointer = &values[index];
 ```
 
-A constant index outside `0` through `N - 1` is rejected during semantic
+A literal or constexpr-name index outside `0` through `N - 1` is rejected during semantic
 analysis. A dynamic out-of-bounds index traps before memory is accessed; the
 x86-64 backend currently emits `ud2` for that trap. If the array base is a
 place, indexing produces a place, allowing assignment, address-of, nested
@@ -620,7 +674,7 @@ top-level name may be declared only once per source unit; an import and a
 definition of the same name are therefore an error.
 
 A scalar constant expression may recursively contain integer and Boolean
-literals; `-`, `~`, and `!`; every scalar arithmetic, bitwise, shift,
+literals and constexpr names; `-`, `~`, and `!`; every scalar arithmetic, bitwise, shift,
 comparison, equality, and logical operator; `bitcast`, `widen`, and
 `truncate`; and `sizeof` or `alignof`. It uses the same contextual typing,
 wrapping, division, remainder, shift, comparison, conversion, and evaluation
@@ -635,8 +689,8 @@ stored value.
 Reading a variable, calling a function, dereferencing a pointer, or performing
 a volatile or atomic operation is not allowed in a constant expression. In
 particular, neither a mutable nor a const global can initialize another by
-reading its value;
-named compile-time constants are a later language feature.
+reading its value. A constexpr name is a compile-time value rather than a
+variable read, so it is permitted.
 
 A static address expression may take the address of a global or one of its
 statically selected subobjects. Field selection follows structure layout, and
@@ -700,8 +754,9 @@ function's declared return type.
 
 Execution must not be able to reach a function's closing brace. A function is
 therefore valid when every reachable path returns or when a reachable path runs
-forever. Literal `true` and `false` conditions are considered during this check;
-other conditions are treated conservatively as potentially true or false. A
+forever. Literal `true`/`false` and constexpr Boolean name conditions are
+considered during this check; other conditions are treated conservatively as
+potentially true or false. A
 reachable `break` can make an otherwise infinite loop reach the following
 statement.
 

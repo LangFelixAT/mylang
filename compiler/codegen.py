@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from itertools import count
 
 from compiler.ast import (
+    ConstantDeclaration,
     AtomicCompareExchangeExpression,
     AtomicExchangeExpression,
     AtomicFetchExpression,
@@ -394,6 +395,8 @@ def _generate_function(
             )
 
     for statement in statements:
+        if isinstance(statement, ConstantDeclaration):
+            continue
         if isinstance(statement, VariableDeclaration):
             offset = next(slot_offsets)
             declared_type = analysis.resolve(statement.type_syntax)
@@ -1364,6 +1367,8 @@ def _generate_control_flow_block(
     block_offsets = local_offsets.copy()
     instructions: list[str] = []
     for statement in block.statements:
+        if isinstance(statement, ConstantDeclaration):
+            continue
         if isinstance(statement, VariableDeclaration):
             offset = next(slot_offsets)
             declared_type = analysis.resolve(statement.type_syntax)
@@ -1734,6 +1739,9 @@ def _generate_expression(
 
     if isinstance(expression, NameExpression):
         expression_type = analysis.type_of(expression)
+        constant = analysis.constant_reference(expression)
+        if constant is not None:
+            return [f"mov rax, {int(constant.value)}"]
         if analysis.is_global_reference(expression):
             instructions = [f"lea rax, [rip + {expression.name}]"]
             if _is_aggregate_type(expression_type):

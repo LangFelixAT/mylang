@@ -55,6 +55,10 @@ subobjects. `const *T` and `*const T` distinguish fixed pointer storage from
 read-only pointees. Value copying, immediate pointer permission reduction, and
 const-aware ordinary/volatile/atomic access retain the existing representation
 and ABI without adding a runtime.
+Typed integer/Boolean `constexpr` names provide compile-time values without
+addressable storage. They support forward top-level dependencies, lexical local
+scope, global initializers, and `u64` constant-expression array lengths and
+repetition counts. Cyclic constant/layout dependencies are diagnosed.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -158,6 +162,10 @@ Const storage and pointer-permission regressions live in
 [const_library.my](tests/programs/const_library.my) and
 [const_foundation.my](tests/programs/const_foundation.my) separately, verifies
 read-only object/executable sections and relocations, and executes the result.
+Named compile-time values and expression-based array counts are covered by
+[tests/test_constexpr.py](tests/test_constexpr.py), including compilation and
+native execution of
+[constexpr_foundation.my](tests/programs/constexpr_foundation.my).
 
 ## Project principles
 

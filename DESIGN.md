@@ -41,8 +41,8 @@ freezing objects reached through pointers. Value copies remove only outer
 storage const, and whole-object assignment cannot overwrite const fields.
 
 Const locals may be initialized at runtime. Const globals retain the existing
-static-initializer restriction and use read-only storage. A later named
-compile-time-value feature will have a distinct role rather than making
+static-initializer restriction and use read-only storage. Named `constexpr`
+values have a distinct role rather than making
 ordinary objects double as compiler substitutions.
 
 Pointers can implicitly lose immediate write permission, never gain it.
@@ -50,6 +50,20 @@ Deep implicit qualification and reinterpretations that alter nested const
 permissions are rejected. Explicit integer address round trips remain a raw
 escape, not a safe const cast. Const is not ownership, non-aliasing, or evidence
 that memory cannot change through another writable view.
+
+### Compile-time names are typed values, not objects or textual macros
+
+`constexpr` binds a fixed-width integer or Boolean value during compilation.
+It uses ordinary type checking, arithmetic semantics, and lexical scope, with
+no addressable object or linker symbol. This keeps a named buffer length
+distinct from a read-only runtime object and avoids a textual preprocessing
+mechanism. It does not introduce compile-time function execution.
+
+Top-level constants use forward lookup like globals; local constants follow
+ordinary declaration-before-use scope. Array counts are `u64` constant
+expressions rather than runtime-sized arrays. Constant evaluation and struct
+layout resolve dependencies lazily with cycle diagnostics. Resolved type
+occurrences retain their lexical meaning for code generation.
 
 ### Source units are independently compiled
 
@@ -316,8 +330,7 @@ implementation milestone:
 - dedicated null syntax and pointer-difference semantics;
 - the representation, encoding, termination, storage, and mutability rules for
   character, byte-string, and text-string literals;
-- the syntax and evaluation scope of named compile-time constants, distinct
-  from the implemented ordinary const objects;
+- any future aggregate/pointer constexpr values and compile-time function execution;
 - the exact `for` syntax and whether `switch` or another multi-way control-flow
   construct belongs in the language;
 - the semantics and syntax of enums, unions, function pointers, and type

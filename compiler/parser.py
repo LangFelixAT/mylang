@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from compiler.ast import (
+    ConstantDeclaration,
     ConstTypeSyntax,
     AtomicCompareExchangeExpression,
     AtomicExchangeExpression,
@@ -61,6 +62,7 @@ from compiler.ast import (
 from compiler.tokens import Token, TokenKind
 
 _TOKEN_NAMES = {
+    TokenKind.CONSTEXPR: "'constexpr'",
     TokenKind.CONST: "'const'",
     TokenKind.STRUCT: "'struct'",
     TokenKind.EXTERN: "'extern'",
@@ -190,14 +192,18 @@ class _Parser:
         structs = []
         functions = []
         globals_ = []
+        constants = []
         while (
             self._check(TokenKind.STRUCT)
+            or self._check(TokenKind.CONSTEXPR)
             or self._check(TokenKind.EXTERN)
             or self._check(TokenKind.EXPORT)
             or self._check(TokenKind.STAR)
             or self._starts_type()
         ):
-            if self._check(TokenKind.STRUCT):
+            if self._check(TokenKind.CONSTEXPR):
+                constants.append(self._parse_constant_declaration())
+            elif self._check(TokenKind.STRUCT):
                 structs.append(self._parse_struct_definition())
             elif self._check(TokenKind.EXTERN):
                 declaration = self._parse_external_declaration()
@@ -222,6 +228,7 @@ class _Parser:
             functions=tuple(functions),
             structs=tuple(structs),
             globals=tuple(globals_),
+            constants=tuple(constants),
         )
 
     def _parse_struct_definition(self) -> StructDefinition:
@@ -361,6 +368,23 @@ class _Parser:
             location=SourceLocation(line=name.line, column=name.column),
         )
 
+    def _parse_constant_declaration(self) -> ConstantDeclaration:
+        self._consume(TokenKind.CONSTEXPR)
+        declaration = self._parse_variable_declaration()
+        return ConstantDeclaration(
+            name=declaration.name,
+            type_syntax=declaration.type_syntax,
+            initializer=declaration.initializer,
+            location=declaration.location,
+        )
+
+    def _parse_array_count(self) -> int | Expression:
+        # Preserve the compact representation of literal lengths.
+        expression = self._parse_expression()
+        if isinstance(expression, IntegerLiteral):
+            return expression.value
+        return expression
+
     def _parse_type(self) -> TypeSyntax:
         if self._check(TokenKind.CONST):
             token = self._advance()
@@ -379,11 +403,10 @@ class _Parser:
             )
         if self._check(TokenKind.LEFT_BRACKET):
             bracket = self._advance()
-            length = self._consume(TokenKind.INTEGER)
+            length = self._parse_array_count()
             self._consume(TokenKind.RIGHT_BRACKET)
-            assert length.value is not None
             return ArrayTypeSyntax(
-                length=length.value,
+                length=length,
                 element_type=self._parse_type(),
                 location=SourceLocation(line=bracket.line, column=bracket.column),
             )
@@ -407,13 +430,18 @@ class _Parser:
                 index += 1
                 continue
             if self._tokens[index].kind is TokenKind.LEFT_BRACKET:
-                if (
-                    self._tokens[index + 1].kind is not TokenKind.INTEGER
-                    or self._tokens[index + 2].kind is not TokenKind.RIGHT_BRACKET
-                ):
-                    return True
                 has_array_constructor = True
-                index += 3
+                depth = 1
+                index += 1
+                while depth:
+                    kind = self._tokens[index].kind
+                    if kind is TokenKind.EOF:
+                        return True
+                    if kind is TokenKind.LEFT_BRACKET:
+                        depth += 1
+                    elif kind is TokenKind.RIGHT_BRACKET:
+                        depth -= 1
+                    index += 1
                 continue
             break
         kind = self._tokens[index].kind
@@ -435,6 +463,8 @@ class _Parser:
         return Block(statements=tuple(statements))
 
     def _parse_statement(self) -> Statement:
+        if self._check(TokenKind.CONSTEXPR):
+            return self._parse_constant_declaration()
         if self._check(TokenKind.LEFT_BRACE):
             return self._parse_block_statement()
         if self._starts_type():
@@ -837,9 +867,7 @@ class _Parser:
                 elements.append(self._parse_expression())
                 if self._check(TokenKind.SEMICOLON):
                     self._advance()
-                    count_token = self._consume(TokenKind.INTEGER)
-                    assert count_token.value is not None
-                    repeat_count = count_token.value
+                    repeat_count = self._parse_array_count()
                 else:
                     while self._check(TokenKind.COMMA):
                         self._advance()
