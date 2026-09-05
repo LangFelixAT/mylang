@@ -1,0 +1,69 @@
+struct Record {
+    const i16 tag;
+    [2]i64 values;
+    *const i64 view;
+}
+struct Holder { *i64 target; }
+
+extern "mylang" const i64 answer;
+extern "mylang" const [2]i64 zeros;
+extern "mylang" const Record record;
+extern "mylang" const *const i64 selected;
+extern "mylang" i64 read(const Record value, const i64 extra);
+
+i64 runtime() { return 42; }
+*const i64 readonly_view(*i64 p) { return p; }
+[2]i64 copy_array(const [2]i64 a) { return a; }
+Record copy_record(const Record r) { return r; }
+i64 seventh(i64 a, i64 b, i64 c, i64 d, i64 e, i64 f, const i64 g) {
+    return g;
+}
+
+i64 main() {
+    const i64 local = runtime();
+    const bool enabled = true;
+    const i8 negative = -1;
+    const u16 positive = 65535;
+    if (!enabled || widen<i64>(negative) != -1 || widen<i64>(positive) != 65535) { return 1; }
+    if (answer != 42 || zeros[0] != 0 || *selected != 22) { return 2; }
+    if (record.tag != -1 || *record.view != 42) { return 3; }
+    if (read(record, 0) != 42 || seventh(0, 0, 0, 0, 0, 0, local) != 42) { return 4; }
+
+    Record copied = copy_record(record);
+    copied.values[0] = 21;
+    if (copied.values[0] != 21 || record.values[0] != 20) { return 5; }
+    const [2][2]i64 matrix = [[20, 22], [0, 42]];
+    [2]i64 row = copy_array(matrix[1]);
+    row[0] = 42;
+    if (matrix[1][0] != 0 || row[0] != 42) { return 6; }
+    *const i64 item = &matrix[0][0];
+    if (*(item + 1) != 22 || item[0] != 20) { return 7; }
+
+    i64 mutable = 0;
+    const *i64 fixed = &mutable;
+    *fixed = 20;
+    const Holder holder = Holder { target: &mutable };
+    *holder.target = 21;
+    *const i64 view = readonly_view(&mutable);
+    mutable = 42;
+    if (*view != 42 || view != &mutable || &mutable != view) { return 8; }
+    *i64 pointer = &mutable;
+    *const *i64 pointer_view = &pointer;
+    **pointer_view = 42;
+    const *const i64 frozen_view = &mutable;
+    if (*atomic_load(&frozen_view, acquire) != 42) { return 9; }
+    if (volatile_load(&local) != 42 || atomic_load(&negative, relaxed) != -1) { return 10; }
+    if (volatile_load(&positive) != 65535) { return 11; }
+
+    *const i64 slot = &mutable;
+    atomic_store(&slot, &mutable, release);
+    volatile_store(&slot, &mutable);
+    if (atomic_exchange(&slot, &local, seq_cst) != &mutable) { return 12; }
+    if (atomic_compare_exchange(&slot, &local, &mutable, seq_cst, acquire) != &local) { return 13; }
+    *const u8 bytes = ptrcast<*const u8>(&answer);
+    if (bytes[0] != 42 || bytes[1] != 0) { return 14; }
+    *i64 raw = from_address<*i64>(to_address(view));
+    *raw = 42;
+    if (sizeof<const Record>() != sizeof<Record>() || alignof<const Record>() != alignof<Record>()) { return 15; }
+    return local;
+}

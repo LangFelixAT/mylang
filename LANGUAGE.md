@@ -1363,3 +1363,38 @@ separate compiler processes and assembled into separate objects. They exchange
 aggregate arguments and returns, a mutable exported global, and a relocation to
 that global while deliberately reusing one private symbol name; the linked
 program returns 42.
+
+## Version 37: const storage and pointer permissions
+
+Version 37 adds recursive prefix `const` qualification without changing object
+layout or the calling convention:
+
+```text
+const i64 answer = 42;
+*const i64 view = &answer;
+```
+
+Const applies to locals, parameters, globals, and fields. It propagates into
+aggregate subobjects but stops at pointer targets. Reading or copying a const
+object removes only outer storage const. Initializers may initialize const
+fields; subsequent writes, including whole-aggregate assignments that overwrite
+const fields, are rejected.
+
+The type checker distinguishes a read-only pointer object (`const *T`) from
+a pointer to read-only storage (`*const T`). Immediate write permissions may
+be reduced implicitly, but cannot be increased. Deep qualification conversions
+and pointer reinterpretations that bypass nested permissions are rejected.
+Volatile and atomic reads accept readonly targets; all modifying operations
+require writable storage.
+
+Const globals use the hosted backend's read-only `.rdata` section, including
+zero initializers and symbolic address relocations. Const locals may initialize
+at runtime, and const names are not compile-time substitutions. Explicit raw
+address conversions remain a permission escape, not a memory-safety guarantee.
+
+`tests/test_const.py` checks syntax, qualification normalization, ordinary and
+indirect write rejection, aggregate propagation and copying, function
+boundaries, memory operations, malformed input, and static section selection.
+Its native acceptance test independently compiles `const_library.my` and
+`const_foundation.my`, verifies read-only COFF/PE section flags and relocations,
+then runs the linked program, which returns 42.

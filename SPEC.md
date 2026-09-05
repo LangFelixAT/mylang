@@ -55,7 +55,7 @@ external_function_declaration =
 exported_function_definition =
                        "export", STRING, type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
-type                 = "*", type | array_type | scalar_type | IDENTIFIER;
+type                 = "const", type | "*", type | array_type | scalar_type | IDENTIFIER;
 array_type           = "[", INTEGER, "]", type;
 scalar_type          = "i8" | "u8" | "i16" | "u16"
                      | "i32" | "u32" | "i64" | "u64" | "bool";
@@ -238,8 +238,86 @@ the left is `true`.
 `==` and `!=` require matching integer, Boolean, or pointer operands and produce
 `bool`. Structure and array equality are deliberately not implicit. Variable
 initializers, assignments, arguments, and returned values must match their
-destination type
-exactly.
+destination value type, with the immediate pointer permission reduction
+described below as the only implicit pointer conversion.
+
+## Const storage and pointer permissions
+
+`const T` qualifies storage of type `T` as read-only. It may appear on local
+variables, parameters, globals, struct fields, and within pointer/array types:
+
+```text
+const i64 answer = 42;         // read-only integer object
+*const i64 view = &answer;     // mutable pointer to a read-only integer
+const *i64 fixed = &value;     // read-only pointer to a writable integer
+const *const i64 both = &answer;
+```
+
+Reading an object produces its value without its outer storage qualification.
+Nested pointer permissions remain part of that value's type. A const scalar or
+aggregate may therefore initialize a new mutable value copy. Ordinary locals
+still require initializers, and a const local initializer may execute at
+runtime. A const parameter protects the callee's private parameter copy, not
+the caller's argument; argument compatibility ignores that outer const.
+Function return types cannot have outer const, since a returned value does not
+qualify its destination storage. Returning a pointer such as `*const T` is
+supported.
+
+Qualification propagates from a const struct or array to its fields or elements,
+including nested aggregates, but stops at a pointer's target. For example,
+a const struct containing `*i64 p` cannot replace `p` but can write through it.
+Explicit const fields must be initialized and cannot later be assigned. A
+whole-aggregate assignment is also rejected if it would overwrite any const
+subobject; initializing, passing, and returning complete value copies remain
+valid. Other writable fields may still be assigned.
+
+Repeated const is idempotent. Array element qualification is normalized:
+`[N]const T` and `const [N]T` mean the same thing, recursively through nested
+arrays but not through pointers. This distinguishes `const [N]*T` (read-only
+pointer elements) from `[N]*const T` (writable pointers to read-only targets).
+Const does not change size, alignment, offsets, or object representation.
+
+Address-taking requires addressable storage, not writable storage: `&` preserves
+the complete qualified place type. Dereference, pointer indexing, and pointer
+offsets retain pointee permissions. Assignments and all writes through pointers
+require writable storage. `volatile_load` and `atomic_load` accept read-only
+integer or pointer storage and produce ordinary values; volatile/atomic stores,
+exchanges, compare-exchanges, and fetch operations require writable targets.
+All existing width, alignment, and memory-order rules still apply.
+
+A pointer may implicitly reduce its immediate pointee permission: `*T` can
+initialize `*const T`, with the remaining type exactly unchanged. This applies
+to initialization, assignment, arguments, and returns. Equality also accepts
+operands where either pointer can undergo this reduction to match the other.
+Permission cannot implicitly increase, and recursive qualification conversions
+are not supported: `**T` cannot become `**const T` or `*const *const T`.
+The immediate conversion `**T` to `*const *T` is valid.
+
+`ptrcast` cannot discard immediate const. Reinterpreting an unqualified
+pointee's shape is permitted only when neither that source nor target shape
+contains nested const, including through struct fields, arrays, or pointers.
+Otherwise the unqualified pointee types must be identical. This conservative
+rule prevents ordinary reinterpretation from bypassing const fields or nested
+pointer permissions. Integer and pointer conversion targets cannot themselves
+have outer const; nested pointer qualification is supported.
+
+Const is neither ownership nor a promise of non-aliasing. A read-only view of
+mutable data may observe changes made through another writable pointer.
+`to_address` still exposes all address bits and `from_address` explicitly
+constructs the requested pointer type; the integer carries no permission
+metadata. Such raw address round trips can bypass const checking, and writes
+into physically read-only memory may fault. Const does not introduce C-style
+aliasing/provenance assumptions, a memory-safety guarantee, or runtime checks
+for local writes.
+
+Const globals use the normal constant-initializer and linkage rules. A const
+object is not a named compile-time value: even a const global's name cannot be
+read by another global initializer. Named compile-time values are a later
+feature. Top-level const globals occupy read-only static storage, including
+zero-filled objects and objects with relocatable addresses. Mutable globals
+containing individual const fields retain writable storage for their other
+fields. Imports and exports must agree on nested permissions and global storage
+qualification as well as layout; the linker does not verify this contract.
 
 ## Structures and layout
 
@@ -265,10 +343,10 @@ Pair pair = Pair { left: 20, right: 22 };
 
 Initializers may appear in any order and are evaluated from left to right in
 source order. Every declared field must appear exactly once, and each value must
-exactly match its field type.
+be compatible with its field type under the initialization rules above.
 
 Field access uses postfix `.` and may chain. If the base is a place, the field
-is also a place, so it may be assigned or addressed. Parentheses make pointer
+is also a place, so it may be addressed, or assigned when writable. Parentheses make pointer
 field access explicit: `(*pointer).field` is supported, while `->` is not
 currently separate syntax.
 
@@ -311,7 +389,8 @@ result into every element:
 
 The repetition count must equal the destination array length. Array literals
 receive their array and element types from their destination context; every
-element must exactly match the element type. Elements of an explicit literal
+element must be compatible with the element type under the initialization rules.
+Elements of an explicit literal
 are evaluated from left to right. Zero-length arrays are valid and use `[]` as
 their explicit literal. A repetition with count zero still evaluates its value
 once before performing zero copies.
@@ -363,7 +442,8 @@ being truncated. Every alignment supported by the current x86-64 target fits in
 `*T` is a raw pointer to `T`; pointer types may nest, as in `**i64`. On the
 x86-64 target every pointer is an eight-byte machine address. Pointer values may
 be stored in variables, passed as arguments, returned from functions, and
-compared with `==` or `!=` when their types match exactly.
+compared with `==` or `!=` when their types match, including the immediate
+const permission reduction described above.
 
 A pointer may be displaced with `pointer + offset` or `pointer - offset`, where
 the left operand has type `*T` and the offset has type `i64` or `u64`. The offset
@@ -391,19 +471,21 @@ u64 address = to_address(pointer);
 `u64`. `from_address<*T>` accepts exactly `u64` and returns a pointer with those
 bits; every value, including zero and noncanonical or misaligned addresses, may
 be constructed without accessing memory. `ptrcast<*U>` accepts a raw pointer,
-preserves all address bits, and changes only its pointee type. Conversion and
+preserves all address bits, and changes only its pointee type subject to the
+const permission restrictions above. Conversion and
 address arithmetic do not access memory and therefore do not fault by
 themselves. There is no null literal yet; address zero can be constructed
 explicitly with `from_address<*T>(0)`.
 
-A storage location, or place, is an expression that identifies writable storage.
+A storage location, or place, is an expression that identifies addressable
+storage, which may be writable or const.
 A variable name is a place, dereferencing a pointer produces a place, and
 selecting a field from a structure place, indexing an array place, or indexing
 a pointer produces a place. Unary
 `&` accepts only a place of type `T` and produces `*T`; it rejects temporary
 values such as arithmetic results and function-call results. Unary `*` accepts
 `*T` and loads a `T` value when used as an expression. Because the dereference is
-also a place, `*pointer = value;` stores a `T` value through the pointer.
+also a place, `*pointer = value;` stores a `T` value when that storage is writable.
 Parentheses preserve whether an expression is a place.
 
 An assignment evaluates its target address first and its value expression
@@ -514,10 +596,12 @@ are observable and may be used as statements when their result is discarded.
 ## Variables and scopes
 
 Every variable declaration has an initializer. The initializer is evaluated
-before the new name becomes visible. Parameters and variables are mutable.
+before the new name becomes visible. Parameters and variables are mutable by
+default; `const` applies the storage rules above.
 
 A plain or exported top-level integer, Boolean, pointer, array, or structure
-definition creates a mutable global variable with static storage duration. Its
+definition creates a global variable with static storage duration, mutable
+unless qualified `const`. Its
 storage exists for the complete execution of the program. Its initializer must
 be a compile-time expression with the declared type.
 
@@ -526,7 +610,7 @@ and allocates no storage in the current source unit. `export "mylang" T name =
 expression;` defines ordinary initialized storage and makes its exact,
 unmangled name visible to other linked objects. A definition without `export`
 is linker-private. All three forms produce ordinary typed places within their
-source unit, so reads, writes, address-taking, fields, indices, volatile
+source unit, so permitted reads, writes, address-taking, fields, indices, volatile
 operations, atomics, and static address relocations behave uniformly.
 
 `"mylang"` is currently the only data-linkage name. It specifies the symbol and
@@ -550,7 +634,8 @@ stored value.
 
 Reading a variable, calling a function, dereferencing a pointer, or performing
 a volatile or atomic operation is not allowed in a constant expression. In
-particular, one mutable global cannot initialize another by reading its value;
+particular, neither a mutable nor a const global can initialize another by
+reading its value;
 named compile-time constants are a later language feature.
 
 A static address expression may take the address of a global or one of its
@@ -584,7 +669,9 @@ Static aggregate values use the ordinary array and natural structure layouts.
 Integer fields use little-endian byte order on the current x86-64 target, and
 every structure padding byte is initialized to zero. Symbolic addresses are
 represented as a global symbol plus a wrapped 64-bit byte addend and become
-eight-byte linker relocations. If the complete object representation is zero
+eight-byte linker relocations. A top-level const object is emitted in the
+hosted Windows backend's read-only `.rdata` section, even if it is all zero or
+contains relocations. For a mutable object, if its complete representation is zero
 and contains no relocation, storage is reserved in `.bss`; otherwise its
 complete representation, including zero padding and symbolic address slots, is
 emitted in `.data`.
@@ -626,7 +713,8 @@ Function names are unique and cannot be overloaded or collide with global
 variable names. Calls may refer to functions defined or declared later, and
 recursion is permitted. A call supplies exactly
 one correctly typed argument per parameter. Structure and array arguments and
-return values have the same by-value semantics as aggregate assignment. Calls
+return values use complete value copies, including initialization of const
+subobjects rather than reassignment of them. Calls
 are expressions; a call may also be used as a statement when its result is
 intentionally ignored. A volatile load or value-returning atomic operation may
 likewise be a statement because the access itself is observable. Other

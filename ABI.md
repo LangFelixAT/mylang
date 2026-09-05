@@ -63,6 +63,11 @@ They perform no call or memory access.
 
 ## Static storage
 
+Const qualification changes neither layout nor calling convention. Outer
+parameter const protects the private callee copy; nested pointer permissions
+remain part of the source-level contract. Qualifiers need no extra bits or
+runtime conversion instructions.
+
 An integer, Boolean, or pointer global occupies its language-visible width
 rather than the eight-byte slot used for scalar locals: one, two, four, or
 eight bytes for integers, one byte for `bool`, and eight bytes for a pointer.
@@ -73,12 +78,20 @@ field/index access, volatile
 operations, and atomic operations all reach the same static storage without
 embedding an absolute address.
 
-A nonzero initializer or any initializer containing a symbolic address is
-emitted in the object file's `.data` section. An all-zero initializer without a
-symbolic address reserves space in `.bss`; the program loader supplies
+A mutable object's nonzero initializer or initializer containing a symbolic
+address is emitted in the object file's `.data` section. An all-zero mutable
+initializer without a symbolic address reserves space in `.bss`; the program loader supplies
 zero-filled memory without storing those zero bytes in the executable.
 Aggregate constants are serialized in x86-64 little-endian order, and structure
 padding is deterministically zero.
+
+Top-level const definitions use `.section .rdata,"dr"` in the hosted Windows
+COFF backend. The object and linked PE section are readable but not writable.
+Zero-filled const objects stay in this section rather than `.bss`, and symbolic
+addresses use the same relocations as mutable data. Structs with individual
+const fields but writable outer storage still use `.data`/`.bss`.
+The future ELF target will need its corresponding read-only section contract;
+this milestone does not add an ELF backend.
 
 A pointer to a global or static subobject is emitted as an eight-byte
 `symbol + addend` expression. The assembler records a relocation in the object
@@ -120,8 +133,8 @@ addresses. The caller restores all temporary, padding, and outgoing argument
 space after the call.
 
 Every callee copies its incoming parameters into private stack slots. Parameters
-therefore behave like mutable local variables and recursive invocations do not
-share their storage.
+therefore behave like local variables, read-only when declared const, and
+recursive invocations do not share their storage.
 
 An aggregate argument occupies one argument position containing the address of
 the caller's aggregate value. Before executing the function body, the callee
@@ -196,7 +209,7 @@ information is currently written to the object file: matching function
 signatures, aggregate definitions, layouts, and global types are a source-level
 contract that independently compiled units must state consistently.
 
-Every global definition is already represented completely by `.data`, `.bss`,
+Every global definition is already represented completely by `.data`, `.bss`, `.rdata`,
 and relocations in its own object. Separate compilation therefore adds no
 constructor, hidden startup function, or cross-unit initialization order.
 

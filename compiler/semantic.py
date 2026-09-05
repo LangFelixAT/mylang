@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 from compiler.types import (
+    ConstType,
+    unqualified,
+    qualified,
+    can_initialize,
     BOOL,
     BUILTIN_TYPES,
     I64,
@@ -26,6 +30,7 @@ from compiler.constants import (
 )
 
 from compiler.ast import (
+    ConstTypeSyntax,
     AtomicCompareExchangeExpression,
     AtomicExchangeExpression,
     AtomicFetchExpression,
@@ -104,7 +109,42 @@ class Analysis:
     def type_of(self, expression: Expression) -> Type:
         """Return the concrete type resolved for an expression."""
 
+        return unqualified(self.place_type(expression))
+
+    def place_type(self, expression: Expression) -> Type:
+        """Return an expression's type including any outer storage permission."""
+
         return self._expression_types[id(expression)]
+
+    def is_writable(self, type_: Type) -> bool:
+        """Whole-object writes must not overwrite a const subobject."""
+
+        if isinstance(type_, ConstType):
+            return False
+        if isinstance(type_, ArrayType):
+            return self.is_writable(type_.element_type)
+        if isinstance(type_, StructType):
+            return all(
+                self.is_writable(field.type)
+                for field in self.layout_of(type_).fields
+            )
+        return True
+
+    def contains_const(self, type_: Type, visited: frozenset[str] = frozenset()) -> bool:
+        """Find nested permissions, including behind pointers, without cycling."""
+
+        if isinstance(type_, ConstType):
+            return True
+        if isinstance(type_, PointerType):
+            return self.contains_const(type_.pointee, visited)
+        if isinstance(type_, ArrayType):
+            return self.contains_const(type_.element_type, visited)
+        if isinstance(type_, StructType) and type_.name not in visited:
+            return any(
+                self.contains_const(field.type, visited | {type_.name})
+                for field in self.layout_of(type_).fields
+            )
+        return False
 
     def resolve(self, type_syntax: TypeSyntax) -> Type:
         """Resolve parsed type syntax in this program."""
@@ -127,6 +167,7 @@ class Analysis:
     def size_of(self, type_: Type) -> int:
         """Return the storage size of a resolved type in bytes."""
 
+        type_ = unqualified(type_)
         if isinstance(type_, IntegerType):
             return type_.width // 8
         if isinstance(type_, BoolType):
@@ -142,6 +183,7 @@ class Analysis:
     def alignment_of(self, type_: Type) -> int:
         """Return the natural alignment of a resolved type in bytes."""
 
+        type_ = unqualified(type_)
         if isinstance(type_, IntegerType):
             return type_.width // 8
         if isinstance(type_, BoolType):
@@ -197,8 +239,12 @@ def _resolve_program_type(
         return resolve_type_syntax(type_syntax, struct_types)
     except TypeError:
         named_syntax = type_syntax
-        while isinstance(named_syntax, PointerTypeSyntax | ArrayTypeSyntax):
-            if isinstance(named_syntax, PointerTypeSyntax):
+        while isinstance(
+            named_syntax, PointerTypeSyntax | ArrayTypeSyntax | ConstTypeSyntax
+        ):
+            if isinstance(named_syntax, ConstTypeSyntax):
+                named_syntax = named_syntax.inner
+            elif isinstance(named_syntax, PointerTypeSyntax):
                 named_syntax = named_syntax.pointee
             else:
                 named_syntax = named_syntax.element_type
@@ -259,6 +305,7 @@ def _build_struct_types(
     visiting: set[str] = set()
 
     def size_and_alignment(type_: Type) -> tuple[int, int]:
+        type_ = unqualified(type_)
         if isinstance(type_, IntegerType):
             size = type_.width // 8
             return size, size
@@ -333,7 +380,7 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
             declaration.location,
         )
         if not isinstance(
-            global_type,
+            unqualified(global_type),
             IntegerType | BoolType | PointerType | ArrayType | StructType,
         ):
             location = declaration.location
@@ -445,7 +492,7 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
                 ),
                 start=1,
             ):
-                if isinstance(parameter_type, StructType | ArrayType):
+                if isinstance(unqualified(parameter_type), StructType | ArrayType):
                     location = parameter.location
                     raise SemanticError(
                         f"{location.line}:{location.column}: external ABI 'win64' "
@@ -470,6 +517,12 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
             location = function.location
             raise SemanticError(
                 f"{location.line}:{location.column}: main function must return 'i64'"
+            )
+        if isinstance(signature.return_type, ConstType):
+            location = function.location
+            raise SemanticError(
+                f"{location.line}:{location.column}: "
+                "function return type cannot have outer const"
             )
         functions[function.name] = signature
 
@@ -510,7 +563,7 @@ def _analyze_global_declaration(
         declaration.location,
         expected_type=declared_type,
     )
-    if initializer_type != declared_type:
+    if not can_initialize(initializer_type, declared_type):
         location = declaration.location
         raise SemanticError(
             f"{location.line}:{location.column}: cannot initialize global "
@@ -687,7 +740,7 @@ def _analyze_variable_declaration(
         statement.location,
         expected_type=declared_type,
     )
-    if initializer_type != declared_type:
+    if not can_initialize(initializer_type, declared_type):
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
@@ -711,7 +764,7 @@ def _analyze_return_statement(
         statement.location,
         expected_type=return_type,
     )
-    if expression_type != return_type:
+    if not can_initialize(expression_type, return_type):
         location = statement.location
         raise SemanticError(
             f"{location.line}:{location.column}: "
@@ -749,11 +802,11 @@ def _analyze_expression_statement(
 
 
 def _is_volatile_value_type(type_: Type) -> bool:
-    return isinstance(type_, IntegerType | PointerType)
+    return isinstance(unqualified(type_), IntegerType | PointerType)
 
 
 def _is_atomic_value_type(type_: Type) -> bool:
-    return isinstance(type_, IntegerType | PointerType)
+    return isinstance(unqualified(type_), IntegerType | PointerType)
 
 
 def _memory_order_name(order: MemoryOrder) -> str:
@@ -816,7 +869,7 @@ def _analyze_atomic_pointer(
             f"as its first argument, found {format_type(pointer_type)!r}"
         )
     valid_pointee = (
-        isinstance(pointer_type.pointee, IntegerType)
+        isinstance(unqualified(pointer_type.pointee), IntegerType)
         if integer_only
         else _is_atomic_value_type(pointer_type.pointee)
     )
@@ -826,6 +879,8 @@ def _analyze_atomic_pointer(
             f"{location.line}:{location.column}: {operation} requires a pointer "
             f"to {expected}, found {format_type(pointer_type)!r}"
         )
+    if operation != "atomic_load":
+        _require_writable(pointer_type.pointee, analysis, location)
     return pointer_type
 
 
@@ -854,6 +909,7 @@ def _analyze_volatile_store(
             "volatile_store requires a pointer to an integer or pointer, "
             f"found {format_type(pointer_type)!r}"
         )
+    _require_writable(pointer_type.pointee, analysis, statement.location)
     value_type = _analyze_expression(
         statement.value,
         scopes,
@@ -861,7 +917,7 @@ def _analyze_volatile_store(
         statement.location,
         expected_type=pointer_type.pointee,
     )
-    if value_type != pointer_type.pointee:
+    if not can_initialize(value_type, pointer_type.pointee):
         raise SemanticError(
             f"{statement.location.line}:{statement.location.column}: "
             "volatile_store value must have type "
@@ -895,7 +951,7 @@ def _analyze_atomic_store(
         statement.location,
         expected_type=pointer_type.pointee,
     )
-    if value_type != pointer_type.pointee:
+    if not can_initialize(value_type, pointer_type.pointee):
         raise SemanticError(
             f"{statement.location.line}:{statement.location.column}: "
             "atomic_store value must have type "
@@ -950,6 +1006,8 @@ def _analyze_index_expression(
                 error_location,
             )
         element_type = base_type.element_type
+        if isinstance(analysis.place_type(expression.base), ConstType):
+            element_type = qualified(element_type)
         index_kind = "array"
     elif isinstance(base_type, PointerType):
         element_type = base_type.pointee
@@ -1021,6 +1079,8 @@ def _analyze_place(
             analysis,
             error_location,
         )
+        base_is_const = isinstance(base_type, ConstType)
+        base_type = unqualified(base_type)
         if not isinstance(base_type, StructType):
             location = expression.location
             raise SemanticError(
@@ -1034,7 +1094,8 @@ def _analyze_place(
                 f"{location.line}:{location.column}: "
                 f"struct {base_type.name!r} has no field {expression.field!r}"
             )
-        return _record_expression_type(analysis, expression, field.type)
+        field_type = qualified(field.type) if base_is_const else field.type
+        return _record_expression_type(analysis, expression, field_type)
     if (
         isinstance(expression, UnaryExpression)
         and expression.operator is UnaryOperator.DEREFERENCE
@@ -1047,12 +1108,20 @@ def _analyze_place(
         )
         if isinstance(place_type, _ContextualInteger):
             raise TypeError("a storage location cannot be a contextual integer")
-        return place_type
+        return analysis.place_type(expression)
     location = expression.location or error_location
     raise SemanticError(
         f"{location.line}:{location.column}: "
         "assignment target must be an assignable storage location"
     )
+
+
+def _require_writable(type_: Type, analysis: Analysis, location: SourceLocation) -> None:
+    if not analysis.is_writable(type_):
+        raise SemanticError(
+            f"{location.line}:{location.column}: cannot modify const storage "
+            f"of type {format_type(type_)!r}"
+        )
 
 
 def _analyze_assignment(
@@ -1066,6 +1135,7 @@ def _analyze_assignment(
         analysis,
         statement.location,
     )
+    _require_writable(target_type, analysis, statement.location)
     expression_type = _analyze_expression(
         statement.expression,
         scopes,
@@ -1073,7 +1143,7 @@ def _analyze_assignment(
         statement.location,
         expected_type=target_type,
     )
-    if expression_type != target_type:
+    if not can_initialize(expression_type, target_type):
         location = statement.location
         if isinstance(statement.target, NameExpression):
             raise SemanticError(
@@ -1237,6 +1307,25 @@ def _analyze_expression(
     error_location: SourceLocation,
     expected_type: Type | None = None,
 ) -> Type | _ContextualInteger:
+    """Read values without outer storage const, retaining nested permissions."""
+
+    result = _analyze_value(
+        expression,
+        scopes,
+        analysis,
+        error_location,
+        unqualified(expected_type) if expected_type is not None else None,
+    )
+    return result if isinstance(result, _ContextualInteger) else unqualified(result)
+
+
+def _analyze_value(
+    expression: Expression,
+    scopes: list[dict[str, Type]],
+    analysis: Analysis,
+    error_location: SourceLocation,
+    expected_type: Type | None = None,
+) -> Type | _ContextualInteger:
     if isinstance(expression, IntegerLiteral):
         if expected_type is None:
             return _ContextualInteger(
@@ -1297,7 +1386,7 @@ def _analyze_expression(
                 location,
                 expected_type=expected_type.element_type,
             )
-            if element_type != expected_type.element_type:
+            if not can_initialize(element_type, expected_type.element_type):
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
                     f"array element requires "
@@ -1351,7 +1440,7 @@ def _analyze_expression(
                 initializer.location,
                 expected_type=field.type,
             )
-            if initializer_type != field.type:
+            if not can_initialize(initializer_type, field.type):
                 location = initializer.location
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
@@ -1390,7 +1479,12 @@ def _analyze_expression(
                 f"{location.line}:{location.column}: "
                 f"struct {base_type.name!r} has no field {expression.field!r}"
             )
-        return _record_expression_type(analysis, expression, field.type)
+        field_type = (
+            qualified(field.type)
+            if isinstance(analysis.place_type(expression.base), ConstType)
+            else field.type
+        )
+        return _record_expression_type(analysis, expression, field_type)
 
     if isinstance(expression, CallExpression):
         if expression.name not in analysis._functions:
@@ -1426,7 +1520,7 @@ def _analyze_expression(
                 expression.location,
                 expected_type=parameter_type,
             )
-            if argument_type != parameter_type:
+            if not can_initialize(argument_type, parameter_type):
                 location = expression.location
                 raise SemanticError(
                     f"{location.line}:{location.column}: "
@@ -1513,7 +1607,7 @@ def _analyze_expression(
             expression.location,
             expected_type=pointer_type.pointee,
         )
-        if value_type != pointer_type.pointee:
+        if not can_initialize(value_type, pointer_type.pointee):
             raise SemanticError(
                 f"{expression.location.line}:{expression.location.column}: "
                 "atomic_exchange value must have type "
@@ -1552,7 +1646,7 @@ def _analyze_expression(
                 expression.location,
                 expected_type=pointer_type.pointee,
             )
-            if value_type != pointer_type.pointee:
+            if not can_initialize(value_type, pointer_type.pointee):
                 raise SemanticError(
                     f"{expression.location.line}:{expression.location.column}: "
                     f"atomic_compare_exchange {role} value must have type "
@@ -1648,6 +1742,25 @@ def _analyze_expression(
                     f"found {format_type(source_type)!r} and "
                     f"{format_type(target_type)!r}"
                 )
+            source_pointee = unqualified(source_type.pointee)
+            target_pointee = unqualified(target_type.pointee)
+            drops_const = (
+                isinstance(source_type.pointee, ConstType)
+                and not isinstance(target_type.pointee, ConstType)
+            )
+            changes_nested_permissions = (
+                source_pointee != target_pointee
+                and (
+                    analysis.contains_const(source_pointee)
+                    or analysis.contains_const(target_pointee)
+                )
+            )
+            if drops_const or changes_nested_permissions:
+                raise SemanticError(
+                    f"{operator_location.line}:{operator_location.column}: "
+                    "ptrcast cannot discard const or reinterpret "
+                    "nested const permissions"
+                )
             return _record_expression_type(analysis, expression, target_type)
         if target_type is None:
             raise TypeError("integer conversion requires a target type")
@@ -1720,7 +1833,7 @@ def _analyze_expression(
             if not is_place:
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "
-                    "operator '&' requires an assignable storage location"
+                    "operator '&' requires an addressable storage location"
                 )
             operand_type = _analyze_place(
                 expression.operand,
@@ -1980,7 +2093,10 @@ def _analyze_expression(
                     f"operator {operator!r} is not defined for "
                     f"{aggregate_kind} type {format_type(left_type)!r}"
                 )
-            if left_type != right_type:
+            if not (
+                can_initialize(left_type, right_type)
+                or can_initialize(right_type, left_type)
+            ):
                 operator = equality_operators[expression.operator]
                 raise SemanticError(
                     f"{operator_location.line}:{operator_location.column}: "

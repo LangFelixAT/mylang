@@ -94,13 +94,19 @@ Settle a coherent kernel-capable source language before treating its syntax and
 type system as stable. Features are added only after their semantics and
 low-level costs are explicit.
 
+Const storage and pointer permissions are complete. Next come named
+compile-time values, literal storage and encoding, and `for` loops. Ordinary
+const objects are distinct from future compile-time names.
+
+- Const locals, parameters, globals, fields, and pointer permissions, including
+  read-only static storage and cross-unit acceptance coverage. (complete)
+
 - Add ordinary iteration syntax, beginning with `for`, and decide whether
   `switch` or other control-flow forms earn language support.
 - Define character, byte-string, and text-string literals, including encoding,
   termination, storage, mutability, and escape rules.
 - Add named compile-time constants and decide the roles of enums and unions.
-- Design `const`, pointer mutability, and the boundary between checked slices
-  and raw pointers.
+- Define the boundary between checked slices and raw pointers.
 - Add function pointers and type aliases.
 - Decide whether modules/imports should provide higher-level source
   organization beyond explicit import/export linkage.

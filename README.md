@@ -34,12 +34,14 @@ arguments, shadow space, alignment, and canonicalized narrow results.
 `export "mylang"` exposes selected function and global definitions;
 `extern "mylang"` imports functions and globals supplied by another linked
 object, while unmarked definitions remain linker-private.
-Private mutable globals provide naturally aligned static storage, typed
+Globals provide naturally aligned static storage, typed
 constant-expression initialization, source-order-independent lookup, local
 shadowing, and ordinary addressable access. Constant evaluation
 supports scalar operators, explicit integer conversions, layout queries, and
 short-circuiting with the same defined behavior as runtime execution. Zero
-values occupy `.bss` while nonzero values occupy `.data`. Arrays and structures
+mutable values occupy `.bss` while nonzero mutable values occupy `.data`.
+Const globals occupy read-only `.rdata`, including zeros and relocations.
+Arrays and structures
 may also live in static storage with recursive constant initialization,
 deterministic zero padding, natural layout, and ordinary aggregate value
 semantics. Pointer globals and pointer fields may use absolute addresses or
@@ -48,6 +50,11 @@ the assembler and linker resolve symbolic addresses without runtime startup
 code. Independent source units can be compiled in explicit `--library` mode
 without `main`, assembled separately, and linked through their declared public
 function and data symbols; private names remain local to each object.
+Prefix `const` supports read-only locals, parameters, globals, and aggregate
+subobjects. `const *T` and `*const T` distinguish fixed pointer storage from
+read-only pointees. Value copying, immediate pointer permission reduction, and
+const-aware ordinary/volatile/atomic access retain the existing representation
+and ABI without adding a runtime.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -146,6 +153,11 @@ Imported and exported data symbols are mapped in
 [tests/GLOBAL_LINKAGE_FOUNDATION.md](tests/GLOBAL_LINKAGE_FOUNDATION.md).
 Independent source-unit compilation is mapped in
 [tests/SEPARATE_COMPILATION_FOUNDATION.md](tests/SEPARATE_COMPILATION_FOUNDATION.md).
+Const storage and pointer-permission regressions live in
+[tests/test_const.py](tests/test_const.py); its native test compiles
+[const_library.my](tests/programs/const_library.my) and
+[const_foundation.my](tests/programs/const_foundation.my) separately, verifies
+read-only object/executable sections and relocations, and executes the result.
 
 ## Project principles
 

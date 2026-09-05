@@ -6,7 +6,13 @@ from dataclasses import dataclass
 from collections.abc import Mapping
 from typing import TypeAlias
 
-from compiler.ast import ArrayTypeSyntax, NamedTypeSyntax, PointerTypeSyntax, TypeSyntax
+from compiler.ast import (
+    ArrayTypeSyntax,
+    ConstTypeSyntax,
+    NamedTypeSyntax,
+    PointerTypeSyntax,
+    TypeSyntax,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +64,38 @@ class StructType:
     name: str
 
 
-Type: TypeAlias = IntegerType | BoolType | PointerType | ArrayType | StructType
+@dataclass(frozen=True, slots=True)
+class ConstType:
+    """Read-only storage; its representation is identical to the inner type."""
+
+    inner: Type
+
+
+Type: TypeAlias = IntegerType | BoolType | PointerType | ArrayType | StructType | ConstType
+
+
+def unqualified(type_: Type) -> Type:
+    """Remove outer storage qualification, keeping all nested permissions."""
+
+    return type_.inner if isinstance(type_, ConstType) else type_
+
+
+def qualified(type_: Type) -> ConstType:
+    """Apply idempotent read-only storage qualification."""
+
+    return ConstType(unqualified(type_))
+
+
+def can_initialize(source: Type, target: Type) -> bool:
+    """Allow a value copy or an immediate, never deep, pointer permission reduction."""
+
+    source, target = unqualified(source), unqualified(target)
+    return source == target or (
+        isinstance(source, PointerType)
+        and isinstance(target, PointerType)
+        and isinstance(target.pointee, ConstType)
+        and unqualified(source.pointee) == target.pointee.inner
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +148,8 @@ BUILTIN_TYPES: dict[str, Type] = {
 def format_type(type_: Type) -> str:
     """Return the canonical MyLang spelling of a resolved type."""
 
+    if isinstance(type_, ConstType):
+        return f"const {format_type(type_.inner)}"
     if isinstance(type_, IntegerType):
         return type_.spelling
     if isinstance(type_, BoolType):
@@ -130,6 +169,8 @@ def resolve_type_syntax(
 ) -> Type:
     """Resolve parsed type syntax to the corresponding semantic type."""
 
+    if isinstance(type_syntax, ConstTypeSyntax):
+        return qualified(resolve_type_syntax(type_syntax.inner, named_types))
     if isinstance(type_syntax, NamedTypeSyntax):
         if type_syntax.name in BUILTIN_TYPES:
             return BUILTIN_TYPES[type_syntax.name]
@@ -139,8 +180,10 @@ def resolve_type_syntax(
     if isinstance(type_syntax, PointerTypeSyntax):
         return PointerType(resolve_type_syntax(type_syntax.pointee, named_types))
     if isinstance(type_syntax, ArrayTypeSyntax):
-        return ArrayType(
+        element = resolve_type_syntax(type_syntax.element_type, named_types)
+        array = ArrayType(
             length=type_syntax.length,
-            element_type=resolve_type_syntax(type_syntax.element_type, named_types),
+            element_type=unqualified(element),
         )
+        return qualified(array) if isinstance(element, ConstType) else array
     raise TypeError(f"unsupported type syntax: {type(type_syntax).__name__}")

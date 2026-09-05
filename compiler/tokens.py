@@ -10,6 +10,7 @@ class TokenKind(Enum):
     """Kinds of tokens recognized by MyLang."""
 
     STRUCT = auto()
+    CONST = auto()
     EXTERN = auto()
     EXPORT = auto()
     RETURN = auto()

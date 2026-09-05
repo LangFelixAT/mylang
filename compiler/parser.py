@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from compiler.ast import (
+    ConstTypeSyntax,
     AtomicCompareExchangeExpression,
     AtomicExchangeExpression,
     AtomicFetchExpression,
@@ -60,6 +61,7 @@ from compiler.ast import (
 from compiler.tokens import Token, TokenKind
 
 _TOKEN_NAMES = {
+    TokenKind.CONST: "'const'",
     TokenKind.STRUCT: "'struct'",
     TokenKind.EXTERN: "'extern'",
     TokenKind.EXPORT: "'export'",
@@ -360,6 +362,12 @@ class _Parser:
         )
 
     def _parse_type(self) -> TypeSyntax:
+        if self._check(TokenKind.CONST):
+            token = self._advance()
+            return ConstTypeSyntax(
+                inner=self._parse_type(),
+                location=SourceLocation(line=token.line, column=token.column),
+            )
         if self._check(TokenKind.STAR):
             pointer_token = self._advance()
             return PointerTypeSyntax(
@@ -390,10 +398,12 @@ class _Parser:
         )
 
     def _starts_type(self) -> bool:
+        if self._check(TokenKind.CONST):
+            return True
         index = self._current
         has_array_constructor = False
         while True:
-            if self._tokens[index].kind is TokenKind.STAR:
+            if self._tokens[index].kind in {TokenKind.STAR, TokenKind.CONST}:
                 index += 1
                 continue
             if self._tokens[index].kind is TokenKind.LEFT_BRACKET:

@@ -116,7 +116,17 @@ class ArrayTypeSyntax:
     location: SourceLocation | None = field(default=None, compare=False)
 
 
-TypeSyntax: TypeAlias = NamedTypeSyntax | PointerTypeSyntax | ArrayTypeSyntax
+@dataclass(frozen=True, slots=True)
+class ConstTypeSyntax:
+    """Read-only qualification of the following type."""
+
+    inner: TypeSyntax
+    location: SourceLocation | None = field(default=None, compare=False)
+
+
+TypeSyntax: TypeAlias = (
+    NamedTypeSyntax | PointerTypeSyntax | ArrayTypeSyntax | ConstTypeSyntax
+)
 
 
 @dataclass(frozen=True, slots=True)

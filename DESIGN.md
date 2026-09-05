@@ -32,6 +32,25 @@ The explicit forms avoid C's implicit external linkage and separate data
 linkage from source-order visibility. Data linkage currently accepts only the
 MyLang layout contract; foreign layouts remain future explicit work.
 
+### Const describes storage, not compile-time execution
+
+Prefix `const T` composes with prefix pointers and arrays: `const *T` fixes a
+pointer object, whereas `*const T` grants only read access to its target.
+Read-only aggregate storage makes its subobjects read-only without recursively
+freezing objects reached through pointers. Value copies remove only outer
+storage const, and whole-object assignment cannot overwrite const fields.
+
+Const locals may be initialized at runtime. Const globals retain the existing
+static-initializer restriction and use read-only storage. A later named
+compile-time-value feature will have a distinct role rather than making
+ordinary objects double as compiler substitutions.
+
+Pointers can implicitly lose immediate write permission, never gain it.
+Deep implicit qualification and reinterpretations that alter nested const
+permissions are rejected. Explicit integer address round trips remain a raw
+escape, not a safe const cast. Const is not ownership, non-aliasing, or evidence
+that memory cannot change through another writable view.
+
 ### Source units are independently compiled
 
 Each compiler invocation has one source unit and no access to another unit's
@@ -297,8 +316,8 @@ implementation milestone:
 - dedicated null syntax and pointer-difference semantics;
 - the representation, encoding, termination, storage, and mutability rules for
   character, byte-string, and text-string literals;
-- the relationship among named compile-time constants, `const` values, and
-  pointer mutability;
+- the syntax and evaluation scope of named compile-time constants, distinct
+  from the implemented ordinary const objects;
 - the exact `for` syntax and whether `switch` or another multi-way control-flow
   construct belongs in the language;
 - the semantics and syntax of enums, unions, function pointers, and type

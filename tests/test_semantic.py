@@ -2139,7 +2139,7 @@ i64 main() {
         analyze(program)
 
     assert str(error.value) == (
-        "6:20: operator '&' requires an assignable storage location"
+        "6:20: operator '&' requires an addressable storage location"
     )
 
 

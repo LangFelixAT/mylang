@@ -49,6 +49,8 @@ from compiler.ast import (
     WhileStatement,
 )
 from compiler.types import (
+    ConstType,
+    unqualified,
     ArrayType,
     BoolType,
     I64,
@@ -157,14 +159,16 @@ def _block_expressions(block: Block) -> Iterator[Expression]:
 
 
 def _is_unsigned_integer(type_: Type) -> bool:
+    type_ = unqualified(type_)
     return isinstance(type_, IntegerType) and not type_.signed
 
 
 def _is_aggregate_type(type_: Type) -> bool:
-    return isinstance(type_, StructType | ArrayType)
+    return isinstance(unqualified(type_), StructType | ArrayType)
 
 
 def _integer_normalization(type_: Type) -> list[str]:
+    type_ = unqualified(type_)
     if not isinstance(type_, IntegerType) or type_.width == 64:
         return []
     if type_.width == 32:
@@ -244,6 +248,7 @@ def generate(program: Program, analysis: Analysis | None = None) -> str:
 
 
 def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]:
+    readonly: list[str] = []
     data: list[str] = []
     bss: list[str] = []
     directives = {8: ".byte", 16: ".word", 32: ".long", 64: ".quad"}
@@ -256,7 +261,10 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
         constant = analysis.global_constant(declaration.name)
         image = constant_image(constant, analysis)
         is_all_zero = not image.relocations and not any(image.data)
-        target = bss if is_all_zero else data
+        target = (
+            readonly if isinstance(type_, ConstType)
+            else (bss if is_all_zero else data)
+        )
         target.extend(
             [
                 f".p2align {alignment_power}",
@@ -272,6 +280,8 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
             target.extend(_static_image_directives(image))
 
     sections: list[str] = []
+    if readonly:
+        sections.extend(['.section .rdata,"dr"', *readonly])
     if data:
         sections.extend([".data", *data])
     if bss:
@@ -605,6 +615,7 @@ def _expression_contains_call(expression: Expression) -> bool:
 
 
 def _memory_width(type_: Type) -> int:
+    type_ = unqualified(type_)
     if isinstance(type_, PointerType):
         return 64
     if isinstance(type_, BoolType):
@@ -615,6 +626,7 @@ def _memory_width(type_: Type) -> int:
 
 
 def _load_from_address(type_: Type) -> list[str]:
+    type_ = unqualified(type_)
     width = _memory_width(type_)
     if width == 64:
         return ["mov rax, qword ptr [rax]"]

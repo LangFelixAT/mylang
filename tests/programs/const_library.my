@@ -1,0 +1,18 @@
+struct Record {
+    const i16 tag;
+    [2]i64 values;
+    *const i64 view;
+}
+
+export "mylang" const i64 answer = 42;
+export "mylang" const [2]i64 zeros = [0; 2];
+export "mylang" const Record record = Record {
+    tag: -1,
+    values: [20, 22],
+    view: &answer
+};
+export "mylang" const *const i64 selected = &record.values[1];
+
+export "mylang" i64 read(const Record value, const i64 extra) {
+    return value.values[0] + value.values[1] + extra;
+}
