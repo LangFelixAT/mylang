@@ -20,7 +20,7 @@ Integer, Boolean, pointer, array, and structure globals accept recursively typed
 constant expressions, so startup does not hide runtime initialization code or
 an ordering protocol. Constant evaluation uses the same defined arithmetic,
 short-circuit, aggregate-value, and layout rules as runtime execution. Static
-addresses are limited to globals and statically selected subobjects, then
+addresses are limited to globals, string literals, and statically selected subobjects, then
 represented as symbol-plus-byte-addend linker relocations. This permits forward
 and self references without reading mutable global values or inventing startup
 code. Static structure padding is deterministically zero.
@@ -320,6 +320,35 @@ These rules govern semantic cost, but they do not promise optimized assembly by
 themselves. Code-generation quality, register allocation, and optimization are
 separate compiler milestones.
 
+### Literals expose bytes without a runtime string type
+
+Text literals encode UTF-8 without an implicit zero; byte literals express
+arbitrary byte sequences; `c` literals explicitly request UTF-8 plus a trailing
+zero and reject embedded zeros. All three produce existing fixed `u8` arrays.
+They are read-only static places, but copying their values can initialize
+mutable arrays. Arrays still never decay implicitly to pointers.
+
+The compact `b"..."`, `c"..."`, and `b'...'` spellings draw on modern systems
+language conventions, particularly Rust, without importing its string,
+borrowing, or character types. A Unicode character is an existing `u32`
+scalar; a byte character is an existing `u8` scalar. Fixed types make their
+meaning independent of destination context. Unicode scalars and UTF-8 bytes
+remain explicitly different concepts.
+
+Explicit termination separates ordinary text from zero-terminated API
+conventions. Exact two-digit hex escapes avoid greedily consuming following
+hexadecimal-looking text. Text literals validate Unicode; byte literals retain
+access to every byte value. Neither rule adds runtime encoding work or claims
+that ordinary mutable arrays stay valid text.
+
+`[_]T` infers the outer length of a declaration from a literal/repetition,
+so programmers need not count UTF-8 bytes manually. It retains the explicit
+element type and leaves `[]T` available for a future slice decision. Inference
+does not change layout and does not extend to function or field contracts.
+The compiler may pool literal bytes, so address identity is not a string
+comparison mechanism. Text algorithms, allocation, and runtime string
+abstractions remain standard-library work.
+
 ## Open design questions
 
 The direction above intentionally leaves these details unresolved until their
@@ -328,8 +357,8 @@ implementation milestone:
 - the exact rules and failure behavior of checked numeric conversions and any
   future checked pointer construction;
 - dedicated null syntax and pointer-difference semantics;
-- the representation, encoding, termination, storage, and mutability rules for
-  character, byte-string, and text-string literals;
+- convenient array-length/value-size queries and any broader array inference;
+- whether raw/multiline strings or interpolation justify additional syntax;
 - any future aggregate/pointer constexpr values and compile-time function execution;
 - the exact `for` syntax and whether `switch` or another multi-way control-flow
   construct belongs in the language;

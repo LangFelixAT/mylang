@@ -1,0 +1,10 @@
+export "mylang" const *const u8 greeting = &c"Hello"[0];
+export "mylang" const [_]u8 utf8 = "Hällo";
+
+export "mylang" *const u8 persistent() {
+    return &"Life"[2];
+}
+
+export "mylang" [3]u8 copied() {
+    return "abc";
+}

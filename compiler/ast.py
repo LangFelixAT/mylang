@@ -111,7 +111,8 @@ class PointerTypeSyntax:
 class ArrayTypeSyntax:
     """A fixed-size array type as written in source code."""
 
-    length: int | Expression
+    # None represents the declaration-only inferred length spelling [_].
+    length: int | Expression | None
     element_type: TypeSyntax
     location: SourceLocation | None = field(default=None, compare=False)
 
@@ -148,6 +149,23 @@ class IntegerLiteral:
     value: int
     location: SourceLocation | None = field(default=None, compare=False)
     spelling: str | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
+class StringLiteral:
+    """Decoded bytes in read-only static array storage."""
+
+    value: bytes
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
+class CharacterLiteral:
+    """A fixed-type Unicode scalar (u32) or byte (u8)."""
+
+    value: int
+    is_byte: bool
+    location: SourceLocation
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +293,8 @@ class AtomicFetchExpression:
 
 Expression: TypeAlias = (
     IntegerLiteral
+    | StringLiteral
+    | CharacterLiteral
     | BooleanLiteral
     | NameExpression
     | CallExpression

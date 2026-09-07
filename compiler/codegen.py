@@ -4,6 +4,8 @@ from collections.abc import Iterator
 from itertools import count
 
 from compiler.ast import (
+    CharacterLiteral,
+    StringLiteral,
     ConstantDeclaration,
     AtomicCompareExchangeExpression,
     AtomicExchangeExpression,
@@ -279,6 +281,15 @@ def _generate_global_sections(program: Program, analysis: Analysis) -> list[str]
             target.append(f"{directives[width]} {constant.bits}")
         else:
             target.extend(_static_image_directives(image))
+
+    for symbol, literal_bytes in analysis.literal_storage():
+        readonly.append(f"{symbol}:")
+        if literal_bytes:
+            readonly.extend(_byte_directives(literal_bytes))
+        else:
+            # Keep an addressable section even when this is its only object.
+            # This anchor is not an element of the zero-length array.
+            readonly.append(".zero 1")
 
     sections: list[str] = []
     if readonly:
@@ -943,6 +954,8 @@ def _generate_place_address(
     label_ids: Iterator[int],
     stack_depth: int = 0,
 ) -> list[str]:
+    if isinstance(expression, StringLiteral):
+        return [f"lea rax, [rip + {analysis.literal_symbol(expression)}]"]
     if isinstance(expression, NameExpression):
         if analysis.is_global_reference(expression):
             return [f"lea rax, [rip + {expression.name}]"]
@@ -1644,7 +1657,9 @@ def _generate_expression(
     label_ids: Iterator[int],
     stack_depth: int = 0,
 ) -> list[str]:
-    if isinstance(expression, IntegerLiteral):
+    if isinstance(expression, StringLiteral):
+        return [f"lea rax, [rip + {analysis.literal_symbol(expression)}]"]
+    if isinstance(expression, IntegerLiteral | CharacterLiteral):
         return [f"mov rax, {expression.value}"]
 
     if isinstance(expression, BooleanLiteral):

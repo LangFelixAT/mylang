@@ -22,10 +22,11 @@ may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `compiler_fence`, `thread_fence`, `relaxed`, `acquire`, `release`, `acq_rel`,
 and `seq_cst`.
 
-Quoted text currently exists only for an external or exported declaration's
-linkage/ABI name. It begins and ends on the same line with `"` and supports no
-escape sequences. Quoted text is not a general expression or runtime string
-value.
+Quoted literals begin and end on the same source line. Double quotes produce
+byte arrays; single quotes produce fixed-type integer character values.
+Immediately adjacent `b` and `c` prefixes select the forms described below.
+These prefixes are not reserved identifier words. External/exported ABI names
+still require an ordinary double-quoted string without escape sequences.
 
 An integer literal represents a value from `0` through `18446744073709551615`
 (`2^64 - 1`). Decimal literals use ASCII digits, hexadecimal literals begin
@@ -58,7 +59,7 @@ exported_function_definition =
                        "export", STRING, type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
 type                 = "const", type | "*", type | array_type | scalar_type | IDENTIFIER;
-array_type           = "[", expression, "]", type;
+array_type           = "[", (expression | "_"), "]", type;
 scalar_type          = "i8" | "u8" | "i16" | "u16"
                      | "i32" | "u32" | "i64" | "u64" | "bool";
 parameter_list       = parameter, { ",", parameter };
@@ -118,6 +119,8 @@ unary                = ("-" | "~" | "!" | "&" | "*"), unary | postfix;
 postfix              = primary, { ".", IDENTIFIER
                      | "[", expression, "]" };
 primary              = INTEGER | "true" | "false" | IDENTIFIER
+                     | STRING | BYTE_STRING | C_STRING
+                     | CHARACTER | BYTE_CHARACTER
                      | array_literal
                      | call_expression | struct_literal
                      | conversion_expression | layout_query
@@ -180,6 +183,10 @@ a concrete integer context defaults to `i64`. A literal that does not fit its
 resolved type is an error. Unary `-` is part of a negative literal's expression,
 so a signed minimum such as `-128` is valid in `i8` context even though the
 positive magnitude `128` alone is not.
+
+Character literals have fixed types: `'A'` is `u32` and `b'A'` is `u8`.
+Unlike contextual integer literals, they do not implicitly adopt a destination
+integer type. Ordinary explicit conversions apply.
 
 The current language has no target-sized integer aliases. On its sole x86-64
 target, object sizes, lengths, alignments, array indices, and numerical addresses
@@ -367,6 +374,72 @@ containing individual const fields retain writable storage for their other
 fields. Imports and exports must agree on nested permissions and global storage
 qualification as well as layout; the linker does not verify this contract.
 
+## Text, byte, and character literals
+
+| Form | Value type | Encoding and termination |
+| --- | --- | --- |
+| `"Hello"` | `[5]u8` | UTF-8 bytes, no implicit terminator |
+| `b"Hello"` | `[5]u8` | ASCII characters and explicit arbitrary byte escapes |
+| `c"Hello"` | `[6]u8` | UTF-8 bytes followed by exactly one added zero |
+| `'ä'` | `u32` | One Unicode scalar value, here 228 |
+| `b'A'` | `u8` | One ASCII character or escaped byte, here 65 |
+
+Source characters in text strings and Unicode character literals must be valid
+Unicode scalar values (0 through U+10FFFF, excluding U+D800 through U+DFFF).
+No Unicode normalization is performed. A character literal must decode to
+exactly one scalar, not necessarily one displayed character. Direct characters
+in byte strings/characters must be ASCII; arbitrary bytes use `\xNN`.
+For example, `"ä"` is the two bytes `0xC3, 0xA4`, while `'ä'` is one
+four-byte `u32` value, not UTF-8 data.
+
+Supported escapes are `\\`, `\"`, `\'`, `\n`, `\r`, `\t`, `\0`,
+`\xNN`, and `\u{H...}`. Hexadecimal byte escapes consume exactly two ASCII hex
+digits; a following hex digit is an ordinary subsequent character.
+In text strings and Unicode character literals, `\xNN` must be ASCII
+(00 through 7F). Unicode escapes contain one to six hex digits and must identify
+a valid scalar; byte literals reject Unicode escapes. Unknown, malformed, or
+truncated escapes, raw line breaks, and empty/multi-value character literals
+are errors. Escaped line breaks are data, not source continuations.
+
+`c` strings reject embedded zero bytes, including escaped zeros, before adding
+their trailing zero. Ordinary and byte strings may contain zeros. Thus `""`
+and `b""` contain zero bytes, while `c""` contains one zero byte. All lengths
+count encoded bytes, including the `c` terminator, not Unicode scalars or
+displayed characters. There is no implicit concatenation, raw/multiline string
+syntax, or interpolation.
+
+Every string literal is an addressable `const [N]u8` place with static lifetime.
+Reading it produces an ordinary `[N]u8` value, following existing const-copy
+rules. Literal storage cannot be written through ordinary typed operations;
+initializing or assigning a writable array copies the complete bytes.
+
+```text
+[_]u8 editable = "abc";
+editable[0] = b'A';
+const [_]u8 message = "Hällo"; // Six UTF-8 bytes, inferred.
+*const u8 pointer = &c"Hello"[0];
+*const [3]u8 whole_array = &"abc";
+```
+
+Identical byte sequences may share backing storage, including across literal
+spellings; literal addresses have no uniqueness guarantee. No allocation,
+runtime encoding, or initialization function is required. Arrays do not decay
+to pointers, and pointers do not carry lengths or guarantee termination.
+`&""[0]` is invalid because the array is empty; `&""` may address the
+zero-sized array itself.
+
+String values are valid constant aggregate initializers. Character literals
+and direct string-literal indexing by a constant `u64` expression may be used
+in scalar constant expressions; an evaluated out-of-bounds index is an error.
+Addresses of literals and statically selected bytes may initialize symbolic
+pointers/addresses, using the same relocation rules as globals.
+Named aggregate constexpr values are still unsupported.
+
+Encoding validation applies to the literal, not future values of its type:
+mutable byte arrays need not remain UTF-8, and ordinary `u32` arithmetic need
+not preserve Unicode scalar validity. Text algorithms and runtime string
+abstractions remain library responsibilities.
+
 ## Structures and layout
 
 A `struct` declaration introduces a nominal type. Two separately declared
@@ -427,6 +500,26 @@ follows the normal wrapping `u64` rules.
 [4]*i64 array_of_pointers = [&values[0]; 4];
 [2][4]i64 rows = [[0; 4]; 2];
 ```
+
+An initialized local or global declaration may use `[_]T` to infer the outer
+array length from a string literal, explicit array literal, or repetition
+initializer. Parentheses around the initializer do not change this. The element
+type remains explicit, and the resolved type is an ordinary fixed array:
+
+```text
+[_]i64 numbers = [20, 22];        // [2]i64
+const [_]u8 text = "Hällo";       // const [6]u8
+[_][2]u8 rows = ["ab", "cd"];     // [2][2]u8
+[_]u8 repeated = [0; 2 + 2];     // [4]u8
+```
+
+Inference is not allowed in fields, parameter/return types, extern
+declarations, layout/conversion queries, nested array dimensions, or behind
+pointers. Inference from another array variable or a call is not yet supported.
+An explicit length requires an exact match: strings are never silently padded
+or truncated. `_` alone inside type brackets denotes inference, even if an
+identifier named `_` exists; `[_ + 0]T` can use that identifier as an expression.
+Repetition counts retain ordinary expression rules.
 
 An explicit literal provides exactly one expression per element:
 
@@ -533,7 +626,7 @@ explicitly with `from_address<*T>(0)`.
 
 A storage location, or place, is an expression that identifies addressable
 storage, which may be writable or const.
-A variable name is a place, dereferencing a pointer produces a place, and
+A variable name or string literal is a place, dereferencing a pointer produces a place, and
 selecting a field from a structure place, indexing an array place, or indexing
 a pointer produces a place. Unary
 `&` accepts only a place of type `T` and produces `*T`; it rejects temporary
@@ -673,8 +766,9 @@ cannot verify that an external provider allocated a compatible object. Every
 top-level name may be declared only once per source unit; an import and a
 definition of the same name are therefore an error.
 
-A scalar constant expression may recursively contain integer and Boolean
-literals and constexpr names; `-`, `~`, and `!`; every scalar arithmetic, bitwise, shift,
+A scalar constant expression may recursively contain integer, character, and Boolean
+literals, directly indexed string literals, and constexpr names; `-`, `~`, and `!`;
+every scalar arithmetic, bitwise, shift,
 comparison, equality, and logical operator; `bitcast`, `widen`, and
 `truncate`; and `sizeof` or `alignof`. It uses the same contextual typing,
 wrapping, division, remainder, shift, comparison, conversion, and evaluation
@@ -692,8 +786,8 @@ particular, neither a mutable nor a const global can initialize another by
 reading its value. A constexpr name is a compile-time value rather than a
 variable read, so it is permitted.
 
-A static address expression may take the address of a global or one of its
-statically selected subobjects. Field selection follows structure layout, and
+A static address expression may take the address of a global, a string literal,
+or one of their statically selected subobjects. Field selection follows structure layout, and
 an array subscript must itself be a constant `u64` value within the array.
 The resulting pointer may use element-scaled `+` or `-` with a constant `i64`
 or `u64` offset, `ptrcast`, `to_address`, and `from_address`. Consequently,
@@ -722,7 +816,7 @@ constant. Arrays and structures may nest recursively.
 Static aggregate values use the ordinary array and natural structure layouts.
 Integer fields use little-endian byte order on the current x86-64 target, and
 every structure padding byte is initialized to zero. Symbolic addresses are
-represented as a global symbol plus a wrapped 64-bit byte addend and become
+represented as a static-storage symbol plus a wrapped 64-bit byte addend and become
 eight-byte linker relocations. A top-level const object is emitted in the
 hosted Windows backend's read-only `.rdata` section, even if it is all zero or
 contains relocations. For a mutable object, if its complete representation is zero

@@ -1428,3 +1428,33 @@ code generation. Its native acceptance program
 `tests/programs/constexpr_foundation.my` exercises static data, layout queries,
 array parameters and returns, local scopes, all integer widths, and single
 evaluation of repeated elements (including zero-length arrays), returning 42.
+
+## Version 39: literals and inferred array lengths
+
+Version 39 adds UTF-8 text (`"Hello"`), arbitrary bytes (`b"\xFF"`), and
+explicitly zero-terminated UTF-8 (`c"Hello"`) as ordinary fixed `u8` arrays.
+Unicode character literals (`'ä'`) have fixed type `u32`; byte characters
+(`b'A'`) have fixed type `u8`. Decoding validates Unicode scalars, ASCII-only
+direct byte characters, exact two-digit hex escapes, and braced Unicode
+escapes. C strings reject embedded zeros. No new runtime string type exists.
+
+Literal backing storage is read-only and static. Identical bytes may be pooled.
+Value copies may initialize mutable arrays; explicit addresses preserve const
+permissions and may escape a function or appear in static relocations. There
+is no implicit decay, allocation, runtime encoding, or initialization function.
+Character values and directly indexed literal bytes participate in the
+existing scalar constant evaluator.
+
+`[_]T` infers only a declaration's outer array length from a string, explicit
+array literal, or repetition. It supports local/global storage and preserves
+explicit element types. Fields, function signatures, nested inferred
+dimensions, and inference from calls/array variables remain unsupported.
+Explicit lengths must match exactly, with no truncation or padding.
+
+`tests/test_literals.py` covers decoding, token locations, invalid escapes and
+Unicode, fixed types, inference boundaries, readonly writes, byte-count
+diagnostics, constant values, pooling, and relocations.
+`literal_library.my` and `literal_foundation.my` compile independently, link,
+verify object/PE read-only storage, and execute with result 42. They exercise
+UTF-8, all literal forms, aggregate copies and calls, static addresses and
+escaping pointers, scoped inference, and once-only repetition evaluation.

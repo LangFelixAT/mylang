@@ -197,7 +197,7 @@ def test_tokenizes_exported_function_prefix() -> None:
     ("source", "message"),
     [
         ('extern "mylang', "1:8: unterminated string literal"),
-        ('extern "my\\lang"', "1:11: string escape sequences are not supported"),
+        ('extern "my\\lang"', "1:8: unknown escape sequence \\l"),
         ('extern "my\nlang"', "1:8: unterminated string literal"),
     ],
 )

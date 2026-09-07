@@ -59,6 +59,13 @@ Typed integer/Boolean `constexpr` names provide compile-time values without
 addressable storage. They support forward top-level dependencies, lexical local
 scope, global initializers, and `u64` constant-expression array lengths and
 repetition counts. Cyclic constant/layout dependencies are diagnosed.
+UTF-8 `"text"`, byte `b"bytes"`, and zero-terminated `c"text"` literals use
+read-only static `u8` arrays. Unicode `'A'` and byte `b'A'` character literals
+produce fixed `u32` and `u8` values. Escapes are checked at compile time.
+Local/global declarations can infer their outer array length with `[_]T`,
+including `const [_]u8 message = "Hällo";`, without counting UTF-8 bytes.
+Literal copies, pointers, and static relocations reuse the existing array,
+const, and address rules without allocation or a runtime string object.
 Nominal structs add deterministic natural layout, mandatory named initialization,
 nested field places, complete value copies, and by-value parameters and returns
 while recursive fixed-array types add contiguous layout, complete and repetition
@@ -166,6 +173,12 @@ Named compile-time values and expression-based array counts are covered by
 [tests/test_constexpr.py](tests/test_constexpr.py), including compilation and
 native execution of
 [constexpr_foundation.my](tests/programs/constexpr_foundation.my).
+Literal decoding, inferred array lengths, diagnostics, and static storage are
+covered by [tests/test_literals.py](tests/test_literals.py) and mapped in
+[tests/LITERAL_FOUNDATION.md](tests/LITERAL_FOUNDATION.md). Its native test
+links [literal_library.my](tests/programs/literal_library.my) with
+[literal_foundation.my](tests/programs/literal_foundation.my), verifies read-only
+object/executable sections and relocations, and runs the result.
 
 ## Project principles
 

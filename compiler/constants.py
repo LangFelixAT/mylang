@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
 from compiler.ast import (
+    CharacterLiteral,
+    StringLiteral,
     BinaryExpression,
     BinaryOperator,
     BooleanLiteral,
@@ -27,6 +29,7 @@ from compiler.ast import (
     UnaryOperator,
 )
 from compiler.types import (
+    U8,
     BOOL,
     ArrayType,
     BoolType,
@@ -54,6 +57,8 @@ class ConstantContext(Protocol):
     def is_global_reference(self, expression: NameExpression) -> bool: ...
 
     def constant_reference(self, expression: NameExpression) -> ScalarConstant | None: ...
+
+    def literal_symbol(self, expression: StringLiteral) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +257,11 @@ def _evaluate_constant(
     expression: Expression,
     context: ConstantContext,
 ) -> ConstantValue:
+    if isinstance(expression, StringLiteral):
+        return ArrayConstant(
+            ArrayType(len(expression.value), U8),
+            tuple(ScalarConstant.from_value(U8, byte) for byte in expression.value),
+        )
     if isinstance(expression, ArrayLiteralExpression):
         array_type = context.type_of(expression)
         if not isinstance(array_type, ArrayType):
@@ -354,6 +364,8 @@ def _evaluate_static_place(
     expression: Expression,
     context: ConstantContext,
 ) -> tuple[str, int]:
+    if isinstance(expression, StringLiteral):
+        return context.literal_symbol(expression), 0
     if isinstance(expression, NameExpression):
         if not context.is_global_reference(expression):
             raise ConstantEvaluationError(
@@ -402,8 +414,18 @@ def _evaluate_scalar_constant(
 ) -> ScalarConstant:
     result_type = _scalar_type(expression, context)
 
-    if isinstance(expression, IntegerLiteral):
+    if isinstance(expression, IntegerLiteral | CharacterLiteral):
         return ScalarConstant.from_value(result_type, expression.value)
+    if (
+        isinstance(expression, IndexExpression)
+        and isinstance(expression.base, StringLiteral)
+    ):
+        index = _integer_value(_evaluate_scalar_constant(expression.index, context))
+        if index >= len(expression.base.value):
+            raise ConstantEvaluationError(
+                expression.index, "literal array index is out of bounds",
+            )
+        return ScalarConstant.from_value(result_type, expression.base.value[index])
     if isinstance(expression, BooleanLiteral):
         return ScalarConstant.from_value(result_type, expression.value)
     if isinstance(expression, LayoutQueryExpression):
@@ -485,7 +507,17 @@ def _validate_constant_expression(
     expression: Expression,
     context: ConstantContext,
 ) -> None:
-    if isinstance(expression, IntegerLiteral | BooleanLiteral | LayoutQueryExpression):
+    if isinstance(
+        expression,
+        IntegerLiteral | CharacterLiteral | StringLiteral
+        | BooleanLiteral | LayoutQueryExpression,
+    ):
+        return
+    if (
+        isinstance(expression, IndexExpression)
+        and isinstance(expression.base, StringLiteral)
+    ):
+        _validate_constant_expression(expression.index, context)
         return
     if isinstance(expression, UnaryExpression):
         if expression.operator is UnaryOperator.ADDRESS_OF:
@@ -559,6 +591,8 @@ def _validate_static_place(
     expression: Expression,
     context: ConstantContext,
 ) -> None:
+    if isinstance(expression, StringLiteral):
+        return
     if isinstance(expression, NameExpression):
         if not context.is_global_reference(expression):
             raise ConstantEvaluationError(

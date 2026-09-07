@@ -190,31 +190,101 @@ def tokenize(source: str) -> list[Token]:
         start_line = line
         start_column = column
 
-        if character == '"':
-            advance()
-            while index < len(source) and source[index] != '"':
-                if source[index] == "\n":
-                    raise LexerError(
-                        f"{start_line}:{start_column}: unterminated string literal"
-                    )
-                if source[index] == "\\":
-                    raise LexerError(
-                        f"{line}:{column}: string escape sequences are not supported"
-                    )
-                advance()
-            if index == len(source):
-                raise LexerError(
-                    f"{start_line}:{start_column}: unterminated string literal"
-                )
-            advance()
-            tokens.append(
-                Token(
-                    TokenKind.STRING,
-                    source[start_index:index],
-                    start_line,
-                    start_column,
-                )
+        prefix = ""
+        if (
+            character in "bc"
+            and index + 1 < len(source)
+            and (
+                source[index + 1] == '"'
+                or (character == "b" and source[index + 1] == "'")
             )
+        ):
+            prefix = advance()
+            character = source[index]
+        if character in "\"'":
+            quote = advance()
+            literal_kind = "string" if quote == '"' else "character"
+            values: list[int] = []
+            decoded: int | bytes
+
+            def literal_error(message: str) -> None:
+                raise LexerError(f"{start_line}:{start_column}: {message}")
+
+            while index < len(source) and source[index] != quote:
+                if source[index] in "\r\n":
+                    literal_error(f"unterminated {literal_kind} literal")
+                current = advance()
+                if current != "\\":
+                    value = ord(current)
+                    if prefix == "b" and value > 127:
+                        literal_error("byte literals require ASCII characters; use \\xNN")
+                else:
+                    if index == len(source):
+                        literal_error(f"unterminated {literal_kind} literal")
+                    escape = advance()
+                    simple = {
+                        "\\": 92, '"': 34, "'": 39, "n": 10,
+                        "r": 13, "t": 9, "0": 0,
+                    }
+                    if escape in simple:
+                        value = simple[escape]
+                    elif escape == "x":
+                        digits = source[index:index + 2]
+                        if len(digits) != 2 or any(
+                            digit not in _HEXADECIMAL_DIGITS for digit in digits
+                        ):
+                            literal_error("\\x escape requires exactly two hex digits")
+                        advance()
+                        advance()
+                        value = int(digits, 16)
+                        if prefix != "b" and value > 127:
+                            literal_error("text \\x escapes must be ASCII; use \\u{...}")
+                    elif escape == "u":
+                        if prefix == "b":
+                            literal_error("Unicode escapes are not allowed in byte literals")
+                        if index == len(source) or source[index] != "{":
+                            literal_error("Unicode escape requires \\u{hex digits}")
+                        advance()
+                        digits_start = index
+                        while index < len(source) and source[index] in _HEXADECIMAL_DIGITS:
+                            advance()
+                            if index - digits_start > 6:
+                                literal_error("Unicode escape requires one to six hex digits")
+                        digits = source[digits_start:index]
+                        if not digits or index == len(source) or source[index] != "}":
+                            literal_error("Unicode escape requires one to six hex digits in braces")
+                        advance()
+                        value = int(digits, 16)
+                    else:
+                        literal_error(f"unknown escape sequence \\{escape}")
+                if value > 0x10FFFF or 0xD800 <= value <= 0xDFFF:
+                    literal_error("literal contains an invalid Unicode scalar value")
+                values.append(value)
+            if index == len(source):
+                literal_error(f"unterminated {literal_kind} literal")
+            advance()
+            if quote == "'":
+                if len(values) != 1:
+                    literal_error("character literal must contain exactly one scalar or byte")
+                kind = TokenKind.BYTE_CHARACTER if prefix == "b" else TokenKind.CHARACTER
+                decoded = values[0]
+            else:
+                decoded = (
+                    bytes(values) if prefix == "b"
+                    else "".join(chr(value) for value in values).encode("utf-8")
+                )
+                kind = {
+                    "": TokenKind.STRING,
+                    "b": TokenKind.BYTE_STRING,
+                    "c": TokenKind.C_STRING,
+                }[prefix]
+                if prefix == "c":
+                    if 0 in decoded:
+                        literal_error("C string literal cannot contain an embedded zero")
+                    decoded += b"\0"
+            tokens.append(Token(
+                kind, source[start_index:index], start_line, start_column, decoded,
+            ))
             continue
 
         if source[index : index + 2].lower() == "0x":

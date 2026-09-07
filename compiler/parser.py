@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from compiler.ast import (
+    CharacterLiteral,
+    StringLiteral,
     ConstantDeclaration,
     ConstTypeSyntax,
     AtomicCompareExchangeExpression,
@@ -259,7 +261,7 @@ class _Parser:
 
     def _parse_exported_declaration(self) -> Function | GlobalVariableDeclaration:
         self._consume(TokenKind.EXPORT)
-        abi = self._consume(TokenKind.STRING)
+        abi = self._parse_abi_string()
         type_syntax = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
         if self._check(TokenKind.LEFT_PAREN):
@@ -311,7 +313,7 @@ class _Parser:
         self,
     ) -> ExternalFunctionDeclaration | ExternalGlobalDeclaration:
         self._consume(TokenKind.EXTERN)
-        abi = self._consume(TokenKind.STRING)
+        abi = self._parse_abi_string()
         type_syntax = self._parse_type()
         name = self._consume(TokenKind.IDENTIFIER)
         if not self._check(TokenKind.LEFT_PAREN):
@@ -331,6 +333,12 @@ class _Parser:
             parameters=parameters,
             location=SourceLocation(line=name.line, column=name.column),
         )
+
+    def _parse_abi_string(self) -> Token:
+        token = self._consume(TokenKind.STRING)
+        if "\\" in token.lexeme:
+            self._error(token, "ABI names cannot contain escape sequences")
+        return token
 
     def _parse_parameters(self) -> tuple[Parameter, ...]:
         self._consume(TokenKind.LEFT_PAREN)
@@ -403,7 +411,15 @@ class _Parser:
             )
         if self._check(TokenKind.LEFT_BRACKET):
             bracket = self._advance()
-            length = self._parse_array_count()
+            if (
+                self._check(TokenKind.IDENTIFIER)
+                and self._peek().lexeme == "_"
+                and self._tokens[self._current + 1].kind is TokenKind.RIGHT_BRACKET
+            ):
+                self._advance()
+                length = None
+            else:
+                length = self._parse_array_count()
             self._consume(TokenKind.RIGHT_BRACKET)
             return ArrayTypeSyntax(
                 length=length,
@@ -859,6 +875,20 @@ class _Parser:
         return expression
 
     def _parse_primary(self) -> Expression:
+        if self._peek().kind in {
+            TokenKind.STRING, TokenKind.BYTE_STRING, TokenKind.C_STRING,
+            TokenKind.CHARACTER, TokenKind.BYTE_CHARACTER,
+        }:
+            token = self._advance()
+            location = SourceLocation(line=token.line, column=token.column)
+            if token.kind in {TokenKind.CHARACTER, TokenKind.BYTE_CHARACTER}:
+                assert isinstance(token.value, int)
+                return CharacterLiteral(
+                    token.value, token.kind is TokenKind.BYTE_CHARACTER, location,
+                )
+            assert isinstance(token.value, bytes)
+            return StringLiteral(token.value, location)
+
         if self._check(TokenKind.LEFT_BRACKET):
             bracket = self._advance()
             elements = []

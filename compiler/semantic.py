@@ -12,6 +12,8 @@ from compiler.types import (
     BOOL,
     BUILTIN_TYPES,
     I64,
+    U8,
+    U32,
     U64,
     ArrayType,
     BoolType,
@@ -32,6 +34,8 @@ from compiler.constants import (
 )
 
 from compiler.ast import (
+    CharacterLiteral,
+    StringLiteral,
     ConstTypeSyntax,
     ConstantDeclaration,
     AtomicCompareExchangeExpression,
@@ -117,6 +121,20 @@ class Analysis:
     _struct_definitions: dict[str, StructDefinition] = field(default_factory=dict)
     _resolving_layouts: set[str] = field(default_factory=set)
     _resolved_types: dict[int, Type] = field(default_factory=dict)
+    _literal_symbols: dict[bytes, str] = field(default_factory=dict)
+
+    def literal_symbol(self, expression: StringLiteral) -> str:
+        """Intern immutable literal bytes in this translation unit."""
+
+        data = expression.value
+        if data not in self._literal_symbols:
+            self._literal_symbols[data] = f".Lmylang_string_{len(self._literal_symbols)}"
+        return self._literal_symbols[data]
+
+    def literal_storage(self) -> tuple[tuple[str, bytes], ...]:
+        """Return pooled static byte images in deterministic discovery order."""
+
+        return tuple((symbol, data) for data, symbol in self._literal_symbols.items())
 
     def constant_reference(self, expression: NameExpression) -> ScalarConstant | None:
         """Return the compile-time value bound to this exact name occurrence."""
@@ -185,12 +203,45 @@ class Analysis:
             )
         return False
 
-    def resolve(self, type_syntax: TypeSyntax, scopes: list[Scope] | None = None) -> Type:
+    def resolve(
+        self,
+        type_syntax: TypeSyntax,
+        scopes: list[Scope] | None = None,
+        initializer: Expression | None = None,
+    ) -> Type:
         """Resolve and cache a type in the lexical scope of its source occurrence."""
 
         key = id(type_syntax)
         if key not in self._resolved_types:
             location = type_syntax.location or SourceLocation(1, 1)
+            outer = type_syntax
+            while isinstance(outer, ConstTypeSyntax):
+                outer = outer.inner
+            if isinstance(outer, ArrayTypeSyntax) and outer.length is None:
+                if isinstance(initializer, StringLiteral):
+                    length = len(initializer.value)
+                elif isinstance(initializer, ArrayLiteralExpression):
+                    length = (
+                        len(initializer.elements) if initializer.repeat_count is None
+                        else _evaluate_count(
+                            initializer.repeat_count, scopes or [], self, location,
+                        )
+                    )
+                else:
+                    raise SemanticError(
+                        f"{location.line}:{location.column}: inferred array length "
+                        "requires a string, array literal, or repetition initializer "
+                        "in a local or global declaration"
+                    )
+                element = self.resolve(outer.element_type, scopes)
+                result: Type = ArrayType(length, unqualified(element))
+                if (
+                    isinstance(type_syntax, ConstTypeSyntax)
+                    or isinstance(element, ConstType)
+                ):
+                    result = qualified(result)
+                self._resolved_types[key] = result
+                return result
             self._resolved_types[key] = _resolve_program_type(
                 type_syntax,
                 self._struct_types,
@@ -311,7 +362,7 @@ def _resolve_program_type(
     type_syntax: TypeSyntax,
     struct_types: dict[str, StructType],
     fallback_location: SourceLocation,
-    resolve_count: Callable[[int | Expression], int] | None = None,
+    resolve_count: Callable[[int | Expression | None], int] | None = None,
 ) -> Type:
     try:
         return resolve_type_syntax(type_syntax, struct_types, resolve_count)
@@ -402,7 +453,13 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
                 f"{location.line}:{location.column}: "
                 f"duplicate global variable {declaration.name!r}"
             )
-        global_type = analysis.resolve(declaration.type_syntax)
+        global_type = analysis.resolve(
+            declaration.type_syntax,
+            initializer=(
+                declaration.initializer
+                if isinstance(declaration, GlobalVariableDeclaration) else None
+            ),
+        )
         if not isinstance(
             unqualified(global_type),
             IntegerType | BoolType | PointerType | ArrayType | StructType,
@@ -759,11 +816,16 @@ def _evaluate_required_constant(
 
 
 def _evaluate_count(
-    count: int | Expression,
+    count: int | Expression | None,
     scopes: list[Scope],
     analysis: Analysis,
     location: SourceLocation,
 ) -> int:
+    if count is None:
+        raise SemanticError(
+            f"{location.line}:{location.column}: inferred array length is only "
+            "allowed for the outer array in an initialized local or global declaration"
+        )
     if isinstance(count, int):
         return count
     location = getattr(count, "location", None) or location
@@ -828,7 +890,9 @@ def _analyze_variable_declaration(
         raise SemanticError(
             f"{location.line}:{location.column}: duplicate variable {statement.name!r}"
         )
-    declared_type = analysis.resolve(statement.type_syntax, scopes)
+    declared_type = analysis.resolve(
+        statement.type_syntax, scopes, initializer=statement.initializer,
+    )
     initializer_type = _analyze_expression(
         statement.initializer,
         scopes,
@@ -1158,6 +1222,11 @@ def _analyze_place(
     analysis: Analysis,
     error_location: SourceLocation,
 ) -> Type:
+    if isinstance(expression, StringLiteral):
+        analysis.literal_symbol(expression)
+        return _record_expression_type(
+            analysis, expression, qualified(ArrayType(len(expression.value), U8)),
+        )
     if isinstance(expression, NameExpression):
         variable_type = _lookup_variable(expression, scopes, analysis)
         if analysis.constant_reference(expression) is not None:
@@ -1438,6 +1507,12 @@ def _analyze_value(
     error_location: SourceLocation,
     expected_type: Type | None = None,
 ) -> Type | _ContextualInteger:
+    if isinstance(expression, CharacterLiteral):
+        return _record_expression_type(
+            analysis, expression, U8 if expression.is_byte else U32,
+        )
+    if isinstance(expression, StringLiteral):
+        return _analyze_place(expression, scopes, analysis, error_location)
     if isinstance(expression, IntegerLiteral):
         if expected_type is None:
             return _ContextualInteger(
@@ -1921,7 +1996,7 @@ def _analyze_value(
         if expression.operator is UnaryOperator.ADDRESS_OF:
 
             def is_place_expression(candidate: Expression) -> bool:
-                if isinstance(candidate, NameExpression):
+                if isinstance(candidate, NameExpression | StringLiteral):
                     return True
                 if isinstance(candidate, FieldAccessExpression):
                     return is_place_expression(candidate.base)

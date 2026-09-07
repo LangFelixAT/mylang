@@ -167,7 +167,7 @@ def format_type(type_: Type) -> str:
 def resolve_type_syntax(
     type_syntax: TypeSyntax,
     named_types: Mapping[str, Type] | None = None,
-    resolve_count: Callable[[int | Expression], int] | None = None,
+    resolve_count: Callable[[int | Expression | None], int] | None = None,
 ) -> Type:
     """Resolve parsed type syntax to the corresponding semantic type."""
 

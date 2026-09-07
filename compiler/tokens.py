@@ -61,6 +61,10 @@ class TokenKind(Enum):
     IDENTIFIER = auto()
     INTEGER = auto()
     STRING = auto()
+    BYTE_STRING = auto()
+    C_STRING = auto()
+    CHARACTER = auto()
+    BYTE_CHARACTER = auto()
 
     LEFT_PAREN = auto()
     RIGHT_PAREN = auto()
@@ -105,4 +109,4 @@ class Token:
     lexeme: str
     line: int
     column: int
-    value: int | None = None
+    value: int | bytes | None = None

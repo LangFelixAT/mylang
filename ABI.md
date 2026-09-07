@@ -99,7 +99,22 @@ const fields but writable outer storage still use `.data`/`.bss`.
 The future ELF target will need its corresponding read-only section contract;
 this milestone does not add an ELF backend.
 
-A pointer to a global or static subobject is emitted as an eight-byte
+String literals also occupy read-only static storage in `.rdata`, under
+compiler-generated object-local symbols. The backend pools identical decoded
+byte sequences within a source unit. Text is already UTF-8 encoded when
+assembly is emitted; byte directives preserve exactly the literal's bytes,
+and only `c` strings append a zero. Empty ordinary/byte strings have zero
+language-visible bytes; the backend reserves one padding byte as an address
+anchor so LLD does not discard an otherwise empty section. That byte is not
+an array element or a language-level terminator.
+Runtime literal references use RIP-relative addresses;
+global pointers to literals use ordinary eight-byte relocations.
+Literal values use the existing by-value array ABI, and explicit pointers use
+the existing scalar pointer ABI. Character literals use ordinary `u8`/`u32`
+canonical values. Inferred lengths are resolved before code generation and add
+no metadata, dynamic storage, or ABI mechanism.
+
+A pointer to a global, literal, or static subobject is emitted as an eight-byte
 `symbol + addend` expression. The assembler records a relocation in the object
 file because the symbol's final address is not yet known; LLD resolves that
 relocation when laying out the executable. The addend is the statically known
@@ -112,7 +127,7 @@ without mangling.
 
 An aggregate—currently a structure or fixed-size array—occupies its natural
 language-visible size and alignment in a stack frame. Aggregate expressions are
-lowered internally as addresses to stable stack storage. Copies move the
+lowered internally as addresses to stable stack or static storage. Copies move the
 complete aggregate representation. This includes structure padding, which has
 no separately observable language value, and every recursively contained array
 element. A zero-length array has zero language-visible bytes but still receives

@@ -94,20 +94,22 @@ Settle a coherent kernel-capable source language before treating its syntax and
 type system as stable. Features are added only after their semantics and
 low-level costs are explicit.
 
-Const storage, pointer permissions, and named compile-time scalar values are
-complete. Next come literal storage and encoding, then `for` loops. Ordinary
-const objects remain distinct from constexpr names.
+Const storage, pointer permissions, named compile-time scalar values, and
+text/byte/character literals are complete. Next come `for` loops.
+Ordinary const objects remain distinct from constexpr names.
 
 - Const locals, parameters, globals, fields, and pointer permissions, including
   read-only static storage and cross-unit acceptance coverage. (complete)
 - Typed integer/Boolean constexpr names, lexical scope, forward top-level
   dependencies, constant-expression array lengths/repetition counts, and native
   acceptance coverage. (complete)
-
+- UTF-8 text, arbitrary byte strings, explicitly zero-terminated text, fixed
+  character types, checked escapes, read-only static literal storage,
+  declaration-only outer array-length inference, and cross-unit native
+  acceptance coverage. (complete)
 - Add ordinary iteration syntax, beginning with `for`, and decide whether
   `switch` or other control-flow forms earn language support.
-- Define character, byte-string, and text-string literals, including encoding,
-  termination, storage, mutability, and escape rules.
+- Consider convenient array-length queries and broader inference when needed.
 - Decide the roles of enums and unions.
 - Define the boundary between checked slices and raw pointers.
 - Add function pointers and type aliases.
