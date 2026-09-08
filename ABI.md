@@ -171,6 +171,13 @@ finished callee frame escapes.
 
 ## Stack and registers
 
+`for` loops introduce no ABI mechanism. The initializer executes once and
+generated condition/update/exit labels implement iteration. `continue` jumps
+to the update label and `break` to the exit label. Header declarations and
+aggregate temporaries use ordinary frame storage; calls in every header clause
+participate in the existing frame, alignment, and argument-passing rules.
+Loop-local scope does not allocate a separate stack frame per iteration.
+
 The stack grows toward lower addresses. The caller aligns `rsp` to a 16-byte
 boundary immediately before executing `call`. A framed function saves and
 restores `rbp`; `rsp` is restored before every generated return.

@@ -349,6 +349,25 @@ The compiler may pool literal bytes, so address identity is not a string
 comparison mechanism. Text algorithms, allocation, and runtime string
 abstractions remain standard-library work.
 
+### For loops reuse existing statements and lexical scopes
+
+The familiar `for (initializer; condition; update)` structure provides counted
+iteration without requiring new arithmetic operators or a runtime iterator
+protocol. Conditions remain strictly Boolean. Headers reuse existing simple
+statements, including explicit memory operations, rather than acquiring a
+different expression-statement rule. Only the initializer may declare a name.
+
+The loop owns its initializer scope; the braced body is an ordinary child scope.
+This keeps shadowing consistent with other blocks and prevents body-local names
+from changing the meaning of the update. `continue` targets the update, while
+`break` exits without executing it. Omitting the condition explicitly expresses
+an unconditional loop and participates in return-path checking.
+
+No comma operator, assignment expressions, `++`/`--`, or optional braces are
+needed for this feature. Code generation uses labels and jumps with the existing
+stack/call machinery; no iterator object, allocation, or calling-convention
+change is involved.
+
 ## Open design questions
 
 The direction above intentionally leaves these details unresolved until their
@@ -360,8 +379,8 @@ implementation milestone:
 - convenient array-length/value-size queries and any broader array inference;
 - whether raw/multiline strings or interpolation justify additional syntax;
 - any future aggregate/pointer constexpr values and compile-time function execution;
-- the exact `for` syntax and whether `switch` or another multi-way control-flow
-  construct belongs in the language;
+- whether `switch` or another multi-way control-flow construct belongs in the
+  language;
 - the semantics and syntax of enums, unions, function pointers, and type
   aliases;
 - whether modules/imports should sit above explicit linkage declarations, and

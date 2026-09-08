@@ -31,6 +31,7 @@ _KEYWORDS = {
     "if": TokenKind.IF,
     "else": TokenKind.ELSE,
     "while": TokenKind.WHILE,
+    "for": TokenKind.FOR,
     "break": TokenKind.BREAK,
     "continue": TokenKind.CONTINUE,
     "bitcast": TokenKind.BITCAST,

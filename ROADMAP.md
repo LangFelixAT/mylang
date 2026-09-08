@@ -95,7 +95,9 @@ type system as stable. Features are added only after their semantics and
 low-level costs are explicit.
 
 Const storage, pointer permissions, named compile-time scalar values, and
-text/byte/character literals are complete. Next come `for` loops.
+text/byte/character literals are complete, as are C-style `for` loops.
+Next, settle convenient array-length queries before moving to type aliases
+and function pointers.
 Ordinary const objects remain distinct from constexpr names.
 
 - Const locals, parameters, globals, fields, and pointer permissions, including
@@ -107,8 +109,10 @@ Ordinary const objects remain distinct from constexpr names.
   character types, checked escapes, read-only static literal storage,
   declaration-only outer array-length inference, and cross-unit native
   acceptance coverage. (complete)
-- Add ordinary iteration syntax, beginning with `for`, and decide whether
-  `switch` or other control-flow forms earn language support.
+- C-style `for` loops with optional clauses, scoped initialization, Boolean
+  conditions, existing statement actions, correct nested `break`/`continue`,
+  control-flow analysis, and native acceptance coverage. (complete)
+- Decide whether `switch` or other control-flow forms earn language support.
 - Consider convenient array-length queries and broader inference when needed.
 - Decide the roles of enums and unions.
 - Define the boundary between checked slices and raw pointers.

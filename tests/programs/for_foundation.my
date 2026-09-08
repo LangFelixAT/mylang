@@ -1,0 +1,134 @@
+i64 trace = 0;
+i64 iteration = 0;
+i64 updates = 0;
+
+i64 mark(i64 digit) {
+    trace = trace * 10 + digit;
+    return digit;
+}
+i64 begin() { iteration = 0; return mark(1); }
+bool check() { mark(2); return iteration < 2; }
+i64 advance() { iteration = iteration + 1; return mark(4); }
+i64 increment() {
+    updates = updates + 1;
+    iteration = iteration + 1;
+    return iteration;
+}
+i64 header_calls() {
+    for (begin(); check(); advance()) { mark(3); }
+    return trace;
+}
+i64 skip_update_on_return() {
+    for (;; increment()) { return 42; }
+}
+[2]i64 pair() { return [0, 42]; }
+i64 sum8(i64 a, i64 b, i64 c, i64 d, i64 e, i64 f, i64 g, i64 h) {
+    return a + b + c + d + e + f + g + h;
+}
+
+struct Counter { i64 value; }
+
+i64 main() {
+    if (header_calls() != 12342342) { return 1; }
+    trace = 0;
+    for (mark(1); false; mark(4)) { mark(3); }
+    if (trace != 1) { return 2; }
+
+    i64 total = 0;
+    for (i64 i = 0; i < 6; i = i + 1) {
+        if (i % 2 == 1) { continue; }
+        total = total + i;
+    }
+    if (total != 6) { return 3; }
+
+    iteration = 0;
+    updates = 0;
+    for (; iteration < 5; increment()) {
+        if (iteration == 2) { break; }
+    }
+    if (updates != 2 || iteration != 2) { return 4; }
+    if (skip_update_on_return() != 42 || updates != 2) { return 5; }
+
+    i64 i = 10;
+    for (i64 i = i; i < 12; i = i + 1) {
+        const i64 i = 99;
+        if (i != 99) { return 6; }
+    }
+    if (i != 10) { return 7; }
+    for (i64 j = 0; j < 2; j = j + 1) {}
+    i64 j = 42;
+    if (j != 42) { return 8; }
+
+    total = 0;
+    for (i64 outer = 0; outer < 2; outer = outer + 1) {
+        i64 inner = 0;
+        while (inner < 3) {
+            inner = inner + 1;
+            if (inner == 1) { continue; }
+            if (inner == 3) { break; }
+            total = total + 1;
+        }
+        for (i64 inner = 0; inner < 4; inner = inner + 1) {
+            if (inner == 0) { continue; }
+            if (inner == 2) { break; }
+            total = total + 10;
+        }
+        { continue; }
+    }
+    if (total != 22) { return 9; }
+    i64 turns = 0;
+    while (turns < 2) {
+        turns = turns + 1;
+        for (;;) { break; }
+        continue;
+    }
+    if (turns != 2) { return 10; }
+
+    turns = 0;
+    for (i64 k = 0;;) {
+        k = k + 1;
+        turns = turns + 1;
+        if (k == 2) { break; }
+        continue;
+    }
+    if (turns != 2) { return 11; }
+    for (constexpr bool YES = true; YES;) { break; }
+    for (constexpr u64 N = 2; true;) {
+        [N]u8 bytes = [b'A'; N];
+        { constexpr u64 N = 4; [N]u8 bytes = [0; N]; }
+        if (bytes[1] != b'A') { return 12; }
+        break;
+    }
+
+    total = 0;
+    for ([2]i64 values = [20, 22]; values[0] == 20; values = pair()) {
+        total = values[0] + values[1];
+    }
+    if (total != 42) { return 13; }
+    for (Counter c = Counter { value: 0 }; c.value < 1; c = Counter { value: 1 }) {
+        if (c.value != 0) { return 14; }
+    }
+    for ([_]u8 bytes = "ab"; bytes[0] == b'a'; bytes = "cd") {
+        if (bytes[1] != b'b') { return 15; }
+    }
+    i64 x = 0;
+    for (*i64 p = &x; *p < 2; *p = *p + 1) {}
+    if (x != 2) { return 16; }
+    for (volatile_store(&x, 0); x < 2; volatile_store(&x, x + 1)) {}
+    if (x != 2) { return 17; }
+    for (atomic_store(&x, 0, relaxed); atomic_load(&x, relaxed) < 2;
+         atomic_fetch_add(&x, 1, relaxed)) {}
+    if (x != 2) { return 18; }
+    for (compiler_fence(seq_cst); false; thread_fence(seq_cst)) {}
+
+    for (x = 0; x < 1; x = sum8(0, 0, 0, 0, 0, 0, 0, 1)) {}
+    if (x != 1) { return 19; }
+    for (; pair()[1] == 42;) { break; }
+    turns = 0;
+    for ([2]i64 values = pair(); values[0] == 0; values = [1, 42]) {
+        turns = turns + 1;
+    }
+    if (turns != 1) { return 20; }
+    i64 after = 42;
+    return after;
+}

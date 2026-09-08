@@ -1458,3 +1458,32 @@ diagnostics, constant values, pooling, and relocations.
 verify object/PE read-only storage, and execute with result 42. They exercise
 UTF-8, all literal forms, aggregate copies and calls, static addresses and
 escaping pointers, scoped inference, and once-only repetition evaluation.
+
+## Version 40: C-style for loops
+
+Version 40 adds `for (initializer; condition; update) { ... }`. Each clause
+may be omitted independently; an absent condition means true. The initializer
+executes once, the condition is checked before each iteration, and the update
+executes after normal body completion or `continue`. `break` and `return`
+skip the update. Both loop-control statements target the nearest enclosing
+`while` or `for` loop.
+
+The initializer supports one ordinary initialized declaration, a `constexpr`
+declaration, or an existing simple action. Updates accept assignments, calls,
+and observable memory/fence actions without introducing declarations, the comma
+operator, assignment expressions, or increment/decrement syntax.
+The loop owns a lexical initializer scope and its body is a nested scope;
+body-local names never leak into the condition/update or beyond the loop.
+
+The parser keeps a dedicated for-loop AST node. Semantic checking reuses
+statement rules and loop outcome analysis. The backend emits explicit condition,
+update, and exit labels, shares initializer bindings across the header/body,
+and visits all header expressions for call frames and aggregate temporary
+allocation. The calling convention and existing while-loop behavior are unchanged.
+
+`tests/test_for.py` covers optional clauses, complete/truncated syntax, name
+visibility and shadowing, const/constexpr and aggregate headers, Boolean
+conditions, infinite-loop/return outcomes, statement restrictions, and header
+call traversal. `tests/programs/for_foundation.my` compiles, links, and executes
+with result 42, checking order, nested loop targets, skipped updates, aggregate
+copies, scoped declarations, memory operations, and stack-passed call arguments.

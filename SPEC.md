@@ -12,7 +12,7 @@ insignificant. `//` begins a comment that continues through the end of the line.
 Identifiers begin with `_` or an alphabetic Unicode character. Later characters
 may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `bool`, `true`, `false`, `if`,
-`else`, `while`, `break`, `continue`, `return`, `struct`, `extern`, `export`,
+`else`, `while`, `for`, `break`, `continue`, `return`, `struct`, `extern`, `export`,
 `const`, `constexpr`,
 `bitcast`,
 `widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`,
@@ -80,26 +80,38 @@ statement            = variable_declaration | assignment_statement
                      | atomic_expression_statement
                      | atomic_store_statement | fence_statement
                      | block | if_statement
-                     | while_statement | return_statement
+                     | while_statement | for_statement | return_statement
                      | break_statement | continue_statement;
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
 constant_declaration = "constexpr", type, IDENTIFIER, "=", expression, ";";
 assignment_statement = expression, "=", expression, ";";
 call_statement       = call_expression, ";";
 volatile_load_statement = volatile_load_expression, ";";
-volatile_store_statement = "volatile_store", "(", expression, ",",
-                           expression, ")", ";";
+volatile_store_statement = volatile_store_action, ";";
+volatile_store_action = "volatile_store", "(", expression, ",", expression, ")";
 atomic_expression_statement = atomic_load_expression, ";"
                      | atomic_exchange_expression, ";"
                      | atomic_compare_exchange_expression, ";"
                      | atomic_fetch_expression, ";";
-atomic_store_statement = "atomic_store", "(", expression, ",",
-                         expression, ",", memory_order, ")", ";";
-fence_statement      = ("compiler_fence" | "thread_fence"), "(",
-                       memory_order, ")", ";";
+atomic_store_statement = atomic_store_action, ";";
+atomic_store_action  = "atomic_store", "(", expression, ",",
+                       expression, ",", memory_order, ")";
+fence_statement      = fence_action, ";";
+fence_action         = ("compiler_fence" | "thread_fence"), "(",
+                       memory_order, ")";
 if_statement         = "if", "(", expression, ")", block,
                        [ "else", (if_statement | block) ];
 while_statement      = "while", "(", expression, ")", block;
+for_statement        = "for", "(", [ for_initializer ], ";",
+                       [ expression ], ";", [ for_action ], ")", block;
+for_initializer      = type, IDENTIFIER, "=", expression
+                     | "constexpr", type, IDENTIFIER, "=", expression
+                     | for_action;
+for_action           = expression, "=", expression
+                     | call_expression | volatile_load_expression
+                     | volatile_store_action | atomic_store_action | fence_action
+                     | atomic_load_expression | atomic_exchange_expression
+                     | atomic_compare_exchange_expression | atomic_fetch_expression;
 return_statement     = "return", expression, ";";
 break_statement      = "break", ";";
 continue_statement   = "continue", ";";
@@ -830,7 +842,7 @@ Global names must be unique, and a global and function cannot use the same
 top-level name.
 
 A function body owns the scope containing its parameters and outermost local
-variables. Every standalone block and every `if`, `else`, and `while` body creates
+variables. Every standalone block and every `if`, `else`, `while`, and `for` body creates
 a child lexical scope. A declaration may shadow a name from an outer scope, but
 duplicate names in the same scope are errors. Names cease to be visible when
 their scope ends.
@@ -839,16 +851,56 @@ Statements execute from top to bottom until control flow transfers elsewhere.
 
 ## Control flow
 
-`if` and `while` conditions must have type `bool`. `break` exits the nearest
-enclosing loop. `continue` begins the nearest enclosing loop's next condition
-check. Both are errors outside a loop.
+`if`, `while`, and explicit `for` conditions must have type `bool`.
+`break` exits the nearest enclosing `while` or `for` loop.
+`continue` begins the next condition check of a `while` loop; in a `for` loop,
+it executes the update clause first, then checks the condition. Both are errors
+outside a loop. Nested blocks and conditionals do not change the selected loop.
+
+### For loops
+
+```text
+for (u64 i = 0; i < 10; i = i + 1) {
+    if (i == 3) { continue; }
+    if (i == 8) { break; }
+}
+```
+
+The initializer executes once, before the first condition check. A false
+condition exits without executing the body or update. After normal body
+completion or a `continue`, the update executes once and the condition is
+checked again. `break` and `return` skip the update.
+
+Each header clause may be omitted independently. An absent initializer or update
+does nothing; an absent condition means `true`. The two semicolons remain
+required, so `for (;;) { ... }` is an unconditional loop. Braces around the
+body remain mandatory, including for an empty body: `for (;;) {}`.
+
+A header contains at most one initializer and one update action. Actions reuse
+ordinary assignment, function-call, volatile/atomic, and fence statements, with
+the header delimiter instead of a statement's trailing semicolon. The initializer
+may alternatively declare one initialized variable (including `const`, pointer,
+struct, and explicit/inferred array types), or one `constexpr` value. The update
+cannot declare a name. Arbitrary discarded arithmetic expressions, comma-separated
+actions/declarations, control-flow statements in headers, assignment expressions,
+and increment/decrement operators are not introduced.
+
+Every `for` creates a scope containing its initializer declaration, condition,
+update, and body. The declared name becomes visible after its initializer, so
+its initializer may refer to an outer binding of that name. The body creates
+a nested scope, allowing ordinary shadowing; body-local names are not visible
+in the condition or update. The initializer name is not visible after the loop.
+Header declarations follow all existing const/constexpr/type rules, and every
+clause and body is checked even when unreachable.
+
+### Return-path checking
 
 `return` immediately exits the current function. Its expression must have the
 function's declared return type.
 
 Execution must not be able to reach a function's closing brace. A function is
 therefore valid when every reachable path returns or when a reachable path runs
-forever. Literal `true`/`false` and constexpr Boolean name conditions are
+forever. Omitted `for` conditions, literal `true`/`false`, and constexpr Boolean name conditions are
 considered during this check; other conditions are treated conservatively as
 potentially true or false. A
 reachable `break` can make an otherwise infinite loop reach the following

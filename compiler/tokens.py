@@ -29,6 +29,7 @@ class TokenKind(Enum):
     IF = auto()
     ELSE = auto()
     WHILE = auto()
+    FOR = auto()
     BREAK = auto()
     CONTINUE = auto()
     BITCAST = auto()

@@ -16,8 +16,11 @@ checking, complete signed and unsigned comparisons, width-aware wrapping
 arithmetic including negation, division, and remainder, bitwise `&`, `^`, `|`,
 and `~`, defined `<<` and `>>` shifts, short-circuit `!`, `&&`, and `||`,
 explicit same-width `bitcast<T>`, lossless `widen<T>`, low-bit `truncate<T>`,
-ordinary `if`/`else if` and `while` control flow, early returns, `break`,
+ordinary `if`/`else if`, `while`, and C-style `for` control flow, early returns, `break`,
 `continue`, and line comments.
+For loops support optional initializer/condition/update clauses, a loop-local
+initializer declaration, and existing assignment/call/memory-operation actions.
+`continue` runs the update before checking the condition; `break` exits directly.
 Programs can define functions with typed register and stack parameters, use
 standalone lexical blocks, and work with raw prefix pointer types, address-of,
 typed dereference loads and stores, nested pointers, pointer equality,
@@ -179,6 +182,13 @@ covered by [tests/test_literals.py](tests/test_literals.py) and mapped in
 links [literal_library.my](tests/programs/literal_library.my) with
 [literal_foundation.my](tests/programs/literal_foundation.my), verifies read-only
 object/executable sections and relocations, and runs the result.
+
+For-loop syntax, scope, header traversal, and return-path checks are covered by
+[tests/test_for.py](tests/test_for.py). Its file-backed native acceptance program,
+[for_foundation.my](tests/programs/for_foundation.my), exercises nested loops,
+control transfers, side-effect order, header calls, aggregates, and shadowing,
+then returns 42. Coverage is mapped in
+[tests/FOR_FOUNDATION.md](tests/FOR_FOUNDATION.md).
 
 ## Project principles
 

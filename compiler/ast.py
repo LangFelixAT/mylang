@@ -424,6 +424,24 @@ class WhileStatement:
     location: SourceLocation
 
 
+ForUpdate: TypeAlias = (
+    AssignmentStatement | ExpressionStatement | VolatileStoreStatement
+    | AtomicStoreStatement | FenceStatement
+)
+ForInitializer: TypeAlias = ForUpdate | VariableDeclaration | ConstantDeclaration
+
+
+@dataclass(frozen=True, slots=True)
+class ForStatement:
+    """A scoped initializer and a condition/body/update loop."""
+
+    initializer: ForInitializer | None
+    condition: Expression | None
+    update: ForUpdate | None
+    body: Block
+    location: SourceLocation
+
+
 Statement: TypeAlias = (
     AssignmentStatement
     | BlockStatement
@@ -432,6 +450,7 @@ Statement: TypeAlias = (
     | ExpressionStatement
     | IfStatement
     | WhileStatement
+    | ForStatement
     | VariableDeclaration
     | ConstantDeclaration
     | VolatileStoreStatement

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from compiler.ast import (
+    ForInitializer,
+    ForStatement,
+    ForUpdate,
     CharacterLiteral,
     StringLiteral,
     ConstantDeclaration,
@@ -84,6 +87,7 @@ _TOKEN_NAMES = {
     TokenKind.IF: "'if'",
     TokenKind.ELSE: "'else'",
     TokenKind.WHILE: "'while'",
+    TokenKind.FOR: "'for'",
     TokenKind.BREAK: "'break'",
     TokenKind.CONTINUE: "'continue'",
     TokenKind.BITCAST: "'bitcast'",
@@ -489,6 +493,8 @@ class _Parser:
             return self._parse_if_statement()
         if self._check(TokenKind.WHILE):
             return self._parse_while_statement()
+        if self._check(TokenKind.FOR):
+            return self._parse_for_statement()
         if self._check(TokenKind.RETURN):
             return self._parse_return_statement()
         if self._check(TokenKind.BREAK):
@@ -533,21 +539,25 @@ class _Parser:
             location=SourceLocation(line=token.line, column=token.column)
         )
 
-    def _parse_volatile_store_statement(self) -> VolatileStoreStatement:
+    def _parse_volatile_store_statement(
+        self, terminator: TokenKind = TokenKind.SEMICOLON,
+    ) -> VolatileStoreStatement:
         token = self._consume(TokenKind.VOLATILE_STORE)
         self._consume(TokenKind.LEFT_PAREN)
         pointer = self._parse_expression()
         self._consume(TokenKind.COMMA)
         value = self._parse_expression()
         self._consume(TokenKind.RIGHT_PAREN)
-        self._consume(TokenKind.SEMICOLON)
+        self._consume(terminator)
         return VolatileStoreStatement(
             pointer=pointer,
             value=value,
             location=SourceLocation(line=token.line, column=token.column),
         )
 
-    def _parse_atomic_store_statement(self) -> AtomicStoreStatement:
+    def _parse_atomic_store_statement(
+        self, terminator: TokenKind = TokenKind.SEMICOLON,
+    ) -> AtomicStoreStatement:
         token = self._consume(TokenKind.ATOMIC_STORE)
         self._consume(TokenKind.LEFT_PAREN)
         pointer = self._parse_expression()
@@ -556,7 +566,7 @@ class _Parser:
         self._consume(TokenKind.COMMA)
         order = self._parse_memory_order()
         self._consume(TokenKind.RIGHT_PAREN)
-        self._consume(TokenKind.SEMICOLON)
+        self._consume(terminator)
         return AtomicStoreStatement(
             pointer=pointer,
             value=value,
@@ -564,7 +574,9 @@ class _Parser:
             location=SourceLocation(line=token.line, column=token.column),
         )
 
-    def _parse_fence_statement(self) -> FenceStatement:
+    def _parse_fence_statement(
+        self, terminator: TokenKind = TokenKind.SEMICOLON,
+    ) -> FenceStatement:
         token = self._advance()
         kind = (
             FenceKind.COMPILER
@@ -574,7 +586,7 @@ class _Parser:
         self._consume(TokenKind.LEFT_PAREN)
         order = self._parse_memory_order()
         self._consume(TokenKind.RIGHT_PAREN)
-        self._consume(TokenKind.SEMICOLON)
+        self._consume(terminator)
         return FenceStatement(
             kind=kind,
             order=order,
@@ -582,20 +594,20 @@ class _Parser:
         )
 
     def _parse_expression_or_assignment_statement(
-        self,
+        self, terminator: TokenKind = TokenKind.SEMICOLON,
     ) -> AssignmentStatement | ExpressionStatement:
         token = self._peek()
         target_or_expression = self._parse_expression()
         if self._check(TokenKind.EQUAL):
             self._advance()
             expression = self._parse_expression()
-            self._consume(TokenKind.SEMICOLON)
+            self._consume(terminator)
             return AssignmentStatement(
                 target=target_or_expression,
                 expression=expression,
                 location=SourceLocation(line=token.line, column=token.column),
             )
-        self._consume(TokenKind.SEMICOLON)
+        self._consume(terminator)
         return ExpressionStatement(
             expression=target_or_expression,
             location=SourceLocation(line=token.line, column=token.column),
@@ -632,6 +644,46 @@ class _Parser:
             body=body,
             location=SourceLocation(line=while_token.line, column=while_token.column),
         )
+
+    def _parse_for_statement(self) -> ForStatement:
+        token = self._consume(TokenKind.FOR)
+        self._consume(TokenKind.LEFT_PAREN)
+        initializer: ForInitializer | None = None
+        if self._check(TokenKind.SEMICOLON):
+            self._advance()
+        elif self._check(TokenKind.CONSTEXPR):
+            initializer = self._parse_constant_declaration()
+        elif self._starts_type():
+            initializer = self._parse_variable_declaration()
+        else:
+            initializer = self._parse_for_action(TokenKind.SEMICOLON)
+        condition = None
+        if not self._check(TokenKind.SEMICOLON):
+            condition = self._parse_expression()
+        self._consume(TokenKind.SEMICOLON)
+        update = None
+        if self._check(TokenKind.RIGHT_PAREN):
+            self._advance()
+        else:
+            update = self._parse_for_action(TokenKind.RIGHT_PAREN)
+        return ForStatement(
+            initializer=initializer,
+            condition=condition,
+            update=update,
+            body=self._parse_block(),
+            location=SourceLocation(line=token.line, column=token.column),
+        )
+
+    def _parse_for_action(self, terminator: TokenKind) -> ForUpdate:
+        """Reuse simple statement syntax with the header's closing delimiter."""
+
+        if self._check(TokenKind.VOLATILE_STORE):
+            return self._parse_volatile_store_statement(terminator)
+        if self._check(TokenKind.ATOMIC_STORE):
+            return self._parse_atomic_store_statement(terminator)
+        if self._peek().kind in {TokenKind.COMPILER_FENCE, TokenKind.THREAD_FENCE}:
+            return self._parse_fence_statement(terminator)
+        return self._parse_expression_or_assignment_statement(terminator)
 
     def _parse_expression(self) -> Expression:
         return self._parse_logical_or()

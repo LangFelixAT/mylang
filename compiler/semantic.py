@@ -34,6 +34,7 @@ from compiler.constants import (
 )
 
 from compiler.ast import (
+    ForStatement,
     CharacterLiteral,
     StringLiteral,
     ConstTypeSyntax,
@@ -707,6 +708,11 @@ def _analyze_function(
                 loop_depth=0,
             )
             continue
+        if isinstance(statement, ForStatement):
+            _analyze_for_statement(
+                statement, scopes, analysis, signature.return_type, loop_depth=0,
+            )
+            continue
         if isinstance(statement, WhileStatement):
             _analyze_while_statement(
                 statement,
@@ -780,10 +786,14 @@ def _statement_outcomes(statement: object, analysis: Analysis) -> set[_FlowOutco
         else:
             outcomes.update(_block_outcomes(statement.else_body, analysis))
         return outcomes
-    if isinstance(statement, WhileStatement):
+    if isinstance(statement, WhileStatement | ForStatement):
         body_outcomes = _block_outcomes(statement.body, analysis)
         outcomes = set()
-        if _known_boolean(statement.condition, analysis) is not True:
+        known = (
+            True if statement.condition is None
+            else _known_boolean(statement.condition, analysis)
+        )
+        if known is not True:
             outcomes.add(_FlowOutcome.FALLTHROUGH)
         if _FlowOutcome.BREAK in body_outcomes:
             outcomes.add(_FlowOutcome.FALLTHROUGH)
@@ -1343,8 +1353,11 @@ def _analyze_control_flow_block(
     analysis: Analysis,
     return_type: Type,
     loop_depth: int,
+    *,
+    new_scope: bool = True,
 ) -> None:
-    scopes.append({})
+    if new_scope:
+        scopes.append({})
     try:
         for statement in block.statements:
             if isinstance(statement, ConstantDeclaration):
@@ -1389,6 +1402,11 @@ def _analyze_control_flow_block(
                     loop_depth,
                 )
                 continue
+            if isinstance(statement, ForStatement):
+                _analyze_for_statement(
+                    statement, scopes, analysis, return_type, loop_depth,
+                )
+                continue
             if isinstance(statement, WhileStatement):
                 _analyze_while_statement(
                     statement,
@@ -1410,7 +1428,8 @@ def _analyze_control_flow_block(
                 f"unsupported control-flow statement: {type(statement).__name__}"
             )
     finally:
-        scopes.pop()
+        if new_scope:
+            scopes.pop()
 
 
 def _analyze_if_statement(
@@ -1449,6 +1468,44 @@ def _analyze_if_statement(
             return_type,
             loop_depth,
         )
+
+
+def _analyze_for_statement(
+    statement: ForStatement,
+    scopes: list[Scope],
+    analysis: Analysis,
+    return_type: Type,
+    loop_depth: int,
+) -> None:
+    scopes.append({})
+    try:
+        if statement.initializer is not None:
+            _analyze_control_flow_block(
+                Block((statement.initializer,)), scopes, analysis, return_type,
+                loop_depth, new_scope=False,
+            )
+        if statement.condition is not None:
+            condition_type = _analyze_expression(
+                statement.condition, scopes, analysis, statement.location,
+                expected_type=BOOL,
+            )
+            if condition_type != BOOL:
+                location = statement.location
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    "for condition must have type 'bool', "
+                    f"found {format_type(condition_type)!r}"
+                )
+        if statement.update is not None:
+            _analyze_control_flow_block(
+                Block((statement.update,)), scopes, analysis, return_type,
+                loop_depth, new_scope=False,
+            )
+        _analyze_control_flow_block(
+            statement.body, scopes, analysis, return_type, loop_depth + 1,
+        )
+    finally:
+        scopes.pop()
 
 
 def _analyze_while_statement(

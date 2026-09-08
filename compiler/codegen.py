@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from itertools import count
 
 from compiler.ast import (
+    ForStatement,
     CharacterLiteral,
     StringLiteral,
     ConstantDeclaration,
@@ -93,6 +94,10 @@ def _variable_declarations(block: Block) -> Iterator[VariableDeclaration]:
             yield from _variable_declarations(statement.then_body)
             if statement.else_body is not None:
                 yield from _variable_declarations(statement.else_body)
+        elif isinstance(statement, ForStatement):
+            if isinstance(statement.initializer, VariableDeclaration):
+                yield statement.initializer
+            yield from _variable_declarations(statement.body)
         elif isinstance(statement, WhileStatement):
             yield from _variable_declarations(statement.body)
 
@@ -156,6 +161,14 @@ def _block_expressions(block: Block) -> Iterator[Expression]:
             yield from _block_expressions(statement.then_body)
             if statement.else_body is not None:
                 yield from _block_expressions(statement.else_body)
+        elif isinstance(statement, ForStatement):
+            if statement.initializer is not None:
+                yield from _block_expressions(Block((statement.initializer,)))
+            if statement.condition is not None:
+                yield from _expression_tree(statement.condition)
+            if statement.update is not None:
+                yield from _block_expressions(Block((statement.update,)))
+            yield from _block_expressions(statement.body)
         elif isinstance(statement, WhileStatement):
             yield from _expression_tree(statement.condition)
             yield from _block_expressions(statement.body)
@@ -498,6 +511,14 @@ def _generate_function(
             )
             continue
 
+        if isinstance(statement, ForStatement):
+            instructions.extend(
+                _generate_for_statement(
+                    statement, local_offsets, label_ids, slot_offsets,
+                    needs_frame, analysis,
+                )
+            )
+            continue
         if isinstance(statement, WhileStatement):
             instructions.extend(
                 _generate_while_statement(
@@ -574,6 +595,21 @@ def _block_contains_call(block: Block) -> bool:
             if statement.else_body is not None and _block_contains_call(
                 statement.else_body
             ):
+                return True
+        if isinstance(statement, ForStatement):
+            if statement.initializer is not None and _block_contains_call(
+                Block((statement.initializer,))
+            ):
+                return True
+            if statement.condition is not None and _expression_contains_call(
+                statement.condition
+            ):
+                return True
+            if statement.update is not None and _block_contains_call(
+                Block((statement.update,))
+            ):
+                return True
+            if _block_contains_call(statement.body):
                 return True
         if isinstance(statement, WhileStatement):
             if _expression_contains_call(statement.condition):
@@ -1376,8 +1412,10 @@ def _generate_control_flow_block(
     break_label: str | None,
     continue_label: str | None,
     analysis: Analysis,
+    *,
+    new_scope: bool = True,
 ) -> list[str]:
-    block_offsets = local_offsets.copy()
+    block_offsets = local_offsets.copy() if new_scope else local_offsets
     instructions: list[str] = []
     for statement in block.statements:
         if isinstance(statement, ConstantDeclaration):
@@ -1474,6 +1512,14 @@ def _generate_control_flow_block(
                 raise TypeError("continue statement outside loop")
             instructions.append(f"jmp {continue_label}")
             continue
+        if isinstance(statement, ForStatement):
+            instructions.extend(
+                _generate_for_statement(
+                    statement, block_offsets, label_ids, slot_offsets,
+                    needs_frame, analysis,
+                )
+            )
+            continue
         if isinstance(statement, WhileStatement):
             instructions.extend(
                 _generate_while_statement(
@@ -1547,6 +1593,53 @@ def _generate_if_statement(
             )
         )
     instructions.append(f"{end_label}:")
+    return instructions
+
+
+def _generate_for_statement(
+    statement: ForStatement,
+    local_offsets: dict[object, int],
+    label_ids: Iterator[int],
+    slot_offsets: Iterator[int],
+    needs_frame: bool,
+    analysis: Analysis,
+) -> list[str]:
+    label_id = next(label_ids)
+    condition_label = f".Lfor_condition{label_id}"
+    update_label = f".Lfor_update{label_id}"
+    end_label = f".Lfor_end{label_id}"
+    loop_offsets = local_offsets.copy()
+    instructions: list[str] = []
+    if statement.initializer is not None:
+        instructions.extend(
+            _generate_control_flow_block(
+                Block((statement.initializer,)), loop_offsets, label_ids,
+                slot_offsets, needs_frame, None, None, analysis, new_scope=False,
+            )
+        )
+    instructions.append(f"{condition_label}:")
+    if statement.condition is not None:
+        instructions.extend(
+            _generate_expression(
+                statement.condition, loop_offsets, analysis, label_ids,
+            )
+        )
+        instructions.extend(["cmp rax, 0", f"je {end_label}"])
+    instructions.extend(
+        _generate_control_flow_block(
+            statement.body, loop_offsets, label_ids, slot_offsets, needs_frame,
+            break_label=end_label, continue_label=update_label, analysis=analysis,
+        )
+    )
+    instructions.append(f"{update_label}:")
+    if statement.update is not None:
+        instructions.extend(
+            _generate_control_flow_block(
+                Block((statement.update,)), loop_offsets, label_ids,
+                slot_offsets, needs_frame, None, None, analysis, new_scope=False,
+            )
+        )
+    instructions.extend([f"jmp {condition_label}", f"{end_label}:"])
     return instructions
 
 
