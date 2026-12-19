@@ -499,8 +499,16 @@ class ExternalFunctionDeclaration:
 
 
 @dataclass(frozen=True, slots=True)
+class AliasDeclaration:
+    name: str
+    target: TypeSyntax
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class Program:
     functions: tuple[Function | ExternalFunctionDeclaration, ...]
     structs: tuple[StructDefinition, ...] = ()
     globals: tuple[GlobalDeclaration, ...] = ()
     constants: tuple[ConstantDeclaration, ...] = ()
+    aliases: tuple[AliasDeclaration, ...] = ()

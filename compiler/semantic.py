@@ -80,6 +80,7 @@ from compiler.ast import (
     PointerTypeSyntax,
     ArrayTypeSyntax,
     StructDefinition,
+    AliasDeclaration,
     StructLiteralExpression,
     TypeSyntax,
     UnaryExpression,
@@ -122,6 +123,8 @@ class Analysis:
     _resolving_constants: set[str] = field(default_factory=set)
     _struct_definitions: dict[str, StructDefinition] = field(default_factory=dict)
     _resolving_layouts: set[str] = field(default_factory=set)
+    _aliases: dict[str, AliasDeclaration] = field(default_factory=dict)
+    _resolving_aliases: set[str] = field(default_factory=set)
     _resolved_types: dict[int, Type] = field(default_factory=dict)
     _literal_symbols: dict[bytes, str] = field(default_factory=dict)
 
@@ -262,6 +265,21 @@ class Analysis:
             )
         return False
 
+    def _ensure_alias(self, name: str) -> Type:
+        declaration = self._aliases[name]
+        if name in self._resolving_aliases:
+            loc = declaration.location
+            raise SemanticError(
+                f"{loc.line}:{loc.column}: cyclic alias involving {name!r}"
+            )
+        self._resolving_aliases.add(name)
+        try:
+            # Always resolve the declaration in file scope, even for first use
+            # inside a block with shadowing constants.
+            return self.resolve(declaration.target)
+        finally:
+            self._resolving_aliases.remove(name)
+
     def resolve(
         self,
         type_syntax: TypeSyntax,
@@ -301,9 +319,20 @@ class Analysis:
                     result = qualified(result)
                 self._resolved_types[key] = result
                 return result
+            names: dict[str, Type] = dict(self._struct_types)
+            leaf = outer
+            while isinstance(leaf, PointerTypeSyntax | ArrayTypeSyntax | ConstTypeSyntax):
+                if isinstance(leaf, PointerTypeSyntax):
+                    leaf = leaf.pointee
+                elif isinstance(leaf, ArrayTypeSyntax):
+                    leaf = leaf.element_type
+                else:
+                    leaf = leaf.inner
+            if isinstance(leaf, NamedTypeSyntax) and leaf.name in self._aliases:
+                names[leaf.name] = self._ensure_alias(leaf.name)
             self._resolved_types[key] = _resolve_program_type(
                 type_syntax,
-                self._struct_types,
+                names,
                 location,
                 lambda count: _evaluate_count(count, scopes or [], self, location),
             )
@@ -419,7 +448,7 @@ def _align_up(value: int, alignment: int) -> int:
 
 def _resolve_program_type(
     type_syntax: TypeSyntax,
-    struct_types: dict[str, StructType],
+    struct_types: dict[str, Type],
     fallback_location: SourceLocation,
     resolve_count: Callable[[int | Expression | None], int] | None = None,
 ) -> Type:
@@ -503,6 +532,13 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
         occupied_names.add(declaration.name)
         analysis._constant_declarations[declaration.name] = declaration
     _register_struct_types(program.structs, analysis)
+    for alias in program.aliases:
+        if alias.name in analysis._aliases or alias.name in analysis._struct_types:
+            loc = alias.location
+            raise SemanticError(f"{loc.line}:{loc.column}: duplicate type {alias.name!r}")
+        analysis._aliases[alias.name] = alias
+    for name in analysis._aliases:
+        analysis._ensure_alias(name)
     for name in analysis._constant_declarations:
         analysis.named_constant(name)
     for type_ in analysis._struct_types.values():

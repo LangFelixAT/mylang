@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from compiler.ast import (
+    AliasDeclaration,
     ForInitializer,
     ForStatement,
     ForUpdate,
@@ -201,15 +202,26 @@ class _Parser:
         functions = []
         globals_ = []
         constants = []
+        aliases = []
         while (
-            self._check(TokenKind.STRUCT)
+            self._check(TokenKind.ALIAS)
+            or self._check(TokenKind.STRUCT)
             or self._check(TokenKind.CONSTEXPR)
             or self._check(TokenKind.EXTERN)
             or self._check(TokenKind.EXPORT)
             or self._check(TokenKind.STAR)
             or self._starts_type()
         ):
-            if self._check(TokenKind.CONSTEXPR):
+            if self._check(TokenKind.ALIAS):
+                self._advance()
+                name = self._consume(TokenKind.IDENTIFIER)
+                self._consume(TokenKind.EQUAL)
+                target = self._parse_type()
+                self._consume(TokenKind.SEMICOLON)
+                aliases.append(AliasDeclaration(
+                    name.lexeme, target, SourceLocation(name.line, name.column)
+                ))
+            elif self._check(TokenKind.CONSTEXPR):
                 constants.append(self._parse_constant_declaration())
             elif self._check(TokenKind.STRUCT):
                 structs.append(self._parse_struct_definition())
@@ -237,6 +249,7 @@ class _Parser:
             structs=tuple(structs),
             globals=tuple(globals_),
             constants=tuple(constants),
+            aliases=tuple(aliases),
         )
 
     def _parse_struct_definition(self) -> StructDefinition:

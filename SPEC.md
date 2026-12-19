@@ -1006,3 +1006,16 @@ Invalid input is rejected by the lexer, parser, or semantic analyzer before
 assembly is emitted. Diagnostics use one-based `line:column` locations. Syntax
 errors name tokens using their source spelling, and operator type errors point to
 the responsible operator.
+
+## Transparent type aliases
+
+A file-level declaration such as `alias Row = [2]i64;` defines a second
+spelling for a type. The right side must be a complete type expression.
+Aliases share the type namespace with structures and may refer forward to
+other types and constants. Counts use the file scope even when a local
+constant shadows a name at a use site. Circular expansions, including through
+pointers, are errors. Recursive structures still use nominal struct names.
+
+Alias names disappear before ABI comparison and code generation. Aliases do
+not remove const permissions or create overloads. They are local to each
+source unit. The keyword `alias` is reserved from 1.0.
