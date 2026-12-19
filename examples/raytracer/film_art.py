@@ -371,7 +371,7 @@ def titles(image, t):
     offset = round(34 * (1 - k))
     if opening:
         c.brand(67, 696 + offset)
-        c.text(58, 809 + offset, "I wrote this ray tracer", 83, IVORY, "heavy")
+        c.text(58, 809 + offset, "A ray tracer written", 83, IVORY, "heavy")
         c.text(58, 914 + offset, "in my own language.", 83, CYAN, "heavy")
     else:
         c.brand(67, 848 + offset)
