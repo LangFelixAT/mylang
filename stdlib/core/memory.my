@@ -1,0 +1,39 @@
+// All counts and capacities are in bytes. Zero-length ranges are never read.
+export "mylang" bool mem_fill(*u8 dst, u64 capacity, u8 value, u64 count) {
+    if (count > capacity) {
+        return false;
+    }
+    for (u64 i = 0; i < count; i = i + 1) {
+        dst[i] = value;
+    }
+    return true;
+}
+
+// The same function handles disjoint buffers and overlapping slices.
+export "mylang" bool mem_copy(*u8 dst, u64 capacity, *const u8 src, u64 count) {
+    if (count > capacity) {
+        return false;
+    }
+    if (to_address(dst) > to_address(src)) {
+        for (u64 n = count; n > 0; n = n - 1) {
+            dst[n - 1] = src[n - 1];
+        }
+    } else {
+        for (u64 i = 0; i < count; i = i + 1) {
+            dst[i] = src[i];
+        }
+    }
+    return true;
+}
+
+export "mylang" i64 mem_compare(*const u8 a, *const u8 b, u64 count) {
+    for (u64 i = 0; i < count; i = i + 1) {
+        if (a[i] < b[i]) {
+            return -1;
+        }
+        if (a[i] > b[i]) {
+            return 1;
+        }
+    }
+    return 0;
+}

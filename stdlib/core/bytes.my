@@ -1,0 +1,52 @@
+// Counted byte strings. NUL is data except in cstr_length.
+extern "mylang" i64 mem_compare(*const u8 a, *const u8 b, u64 count);
+
+export "mylang" bool ascii_space(u8 byte) {
+    return byte == 32 || (byte >= 9 && byte <= 13);
+}
+
+export "mylang" u8 ascii_lower(u8 byte) {
+    if (byte >= b'A' && byte <= b'Z') {
+        return byte + 32;
+    }
+    return byte;
+}
+
+export "mylang" u64 bytes_find(*const u8 data, u64 count, u8 byte) {
+    for (u64 i = 0; i < count; i = i + 1) {
+        if (data[i] == byte) {
+            return i;
+        }
+    }
+    return count;
+}
+
+export "mylang" u64 cstr_length(*const u8 data, u64 limit) {
+    return bytes_find(data, limit, 0);
+}
+
+export "mylang" bool bytes_equal(*const u8 a, u64 n, *const u8 b, u64 m) {
+    return n == m && mem_compare(a, b, n) == 0;
+}
+
+export "mylang" bool bytes_starts_with(*const u8 data, u64 size, *const u8 prefix, u64 count) {
+    return count <= size && mem_compare(data, prefix, count) == 0;
+}
+
+export "mylang" bool bytes_ends_with(*const u8 data, u64 size, *const u8 suffix, u64 count) {
+    return count <= size && mem_compare(data + (size - count), suffix, count) == 0;
+}
+
+export "mylang" u64 bytes_search(*const u8 data, u64 size, *const u8 needle, u64 count) {
+    if (count == 0) {
+        return 0;
+    }
+    if (count <= size) {
+        for (u64 i = 0; i <= size - count; i = i + 1) {
+            if (mem_compare(data + i, needle, count) == 0) {
+                return i;
+            }
+        }
+    }
+    return size;
+}

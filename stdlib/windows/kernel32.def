@@ -1,0 +1,9 @@
+LIBRARY KERNEL32.dll
+EXPORTS
+    GetStdHandle
+    GetLastError
+    ReadFile
+    WriteFile
+    MultiByteToWideChar
+    CreateFileW
+    CloseHandle

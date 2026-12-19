@@ -1,0 +1,77 @@
+// Format into a caller-owned buffer. Return zero without writing if too small.
+u64 decimal(*u8 dst, u64 capacity, u64 magnitude, bool negative) {
+    u64 digits = 1;
+    for (u64 n = magnitude; n >= 10; n = n / 10) {
+        digits = digits + 1;
+    }
+    u64 count = digits;
+    if (negative) {
+        count = count + 1;
+    }
+    if (count > capacity) {
+        return 0;
+    }
+    for (u64 i = 0; i < digits; i = i + 1) {
+        dst[count - 1 - i] = b'0' + truncate<u8>(magnitude % 10);
+        magnitude = magnitude / 10;
+    }
+    if (negative) {
+        dst[0] = b'-';
+    }
+    return count;
+}
+
+export "mylang" u64 format_u64(*u8 dst, u64 capacity, u64 value) {
+    return decimal(dst, capacity, value, false);
+}
+
+export "mylang" u64 format_i64(*u8 dst, u64 capacity, i64 value) {
+    u64 magnitude = bitcast<u64>(value);
+    if (value < 0) {
+        // Unsigned subtraction also works for the most negative signed integer.
+        return decimal(dst, capacity, 0 - magnitude, true);
+    }
+    return decimal(dst, capacity, magnitude, false);
+}
+
+bool parse_digits(*const u8 data, u64 count, u64 limit, *u64 result) {
+    if (count == 0) {
+        return false;
+    }
+    u64 value = 0;
+    for (u64 i = 0; i < count; i = i + 1) {
+        if (data[i] < b'0' || data[i] > b'9') {
+            return false;
+        }
+        u64 digit = widen<u64>(data[i] - b'0');
+        if (value > (limit - digit) / 10) {
+            return false;
+        }
+        value = value * 10 + digit;
+    }
+    *result = value;
+    return true;
+}
+
+export "mylang" bool parse_u64(*const u8 data, u64 count, *u64 result) {
+    return parse_digits(data, count, 0xffff_ffff_ffff_ffff, result);
+}
+
+export "mylang" bool parse_i64(*const u8 data, u64 count, *i64 result) {
+    bool negative = count != 0 && data[0] == b'-';
+    u64 limit = 0x7fff_ffff_ffff_ffff;
+    if (negative) {
+        limit = limit + 1;
+        data = data + 1;
+        count = count - 1;
+    }
+    u64 magnitude = 0;
+    if (!parse_digits(data, count, limit, &magnitude)) {
+        return false;
+    }
+    if (negative) {
+        magnitude = 0 - magnitude;
+    }
+    *result = bitcast<i64>(magnitude);
+    return true;
+}

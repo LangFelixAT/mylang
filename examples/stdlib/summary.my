@@ -1,0 +1,48 @@
+// Stream whitespace-separated signed decimal readings. One token can cross
+// any number of read boundaries. Keep only the current token and the extrema.
+extern "mylang" bool ascii_space(u8 byte);
+extern "mylang" bool parse_i64(*const u8 data, u64 count, *i64 result);
+
+struct Summary {
+    u64 count;
+    i64 low;
+    i64 high;
+    [20]u8 token;
+    u64 used;
+}
+
+export "mylang" bool finish(*Summary state) {
+    if ((*state).used == 0) {
+        return true;
+    }
+    i64 value = 0;
+    if (!parse_i64(&(*state).token[0], (*state).used, &value)) {
+        return false;
+    }
+    if ((*state).count == 0 || value < (*state).low) {
+        (*state).low = value;
+    }
+    if ((*state).count == 0 || value > (*state).high) {
+        (*state).high = value;
+    }
+    (*state).count = (*state).count + 1;
+    (*state).used = 0;
+    return true;
+}
+
+export "mylang" bool ingest(*Summary state, *const u8 chunk, u64 size) {
+    for (u64 i = 0; i < size; i = i + 1) {
+        if (ascii_space(chunk[i])) {
+            if (!finish(state)) {
+                return false;
+            }
+        } else {
+            if ((*state).used == len((*state).token)) {
+                return false;
+            }
+            (*state).token[(*state).used] = chunk[i];
+            (*state).used = (*state).used + 1;
+        }
+    }
+    return true;
+}

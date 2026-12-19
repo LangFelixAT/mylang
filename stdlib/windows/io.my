@@ -1,0 +1,99 @@
+// Synchronous Windows handles. File paths are counted UTF-8 bytes.
+extern "win64" u64 GetStdHandle(u32 kind);
+extern "win64" u32 GetLastError();
+extern "win64" i32 ReadFile(u64 handle, *u8 data, u32 size, *u32 count, u64 overlap);
+extern "win64" i32 WriteFile(u64 handle, *const u8 data, u32 size, *u32 count, u64 overlap);
+extern "win64" i32 MultiByteToWideChar(u32 page, u32 flags, *const u8 text, i32 size, *u16 dst, i32 capacity);
+extern "win64" u64 CreateFileW(*const u16 path, u32 access, u32 share, u64 security, u32 disposition, u32 attrs, u64 template);
+extern "win64" i32 CloseHandle(u64 handle);
+
+constexpr u32 UTF8 = 65001;
+constexpr u32 STRICT = 8;
+constexpr u32 GENERIC_READ = 0x8000_0000;
+constexpr u32 GENERIC_WRITE = 0x4000_0000;
+constexpr u32 OPEN_EXISTING = 3;
+constexpr u32 CREATE_NEW = 1;
+constexpr u32 SHARE_READ = 1;
+constexpr u32 NORMAL = 0x80;
+constexpr u32 BROKEN_PIPE = 109;
+constexpr u64 INVALID_HANDLE = 0xffff_ffff_ffff_ffff;
+
+export "mylang" u64 io_stdin() {
+    return GetStdHandle(0xffff_fff6);
+}
+
+export "mylang" u64 io_stdout() {
+    return GetStdHandle(0xffff_fff5);
+}
+
+export "mylang" u64 io_stderr() {
+    return GetStdHandle(0xffff_fff4);
+}
+
+u64 open_path(*const u8 path, u64 size, u32 access, u32 disposition) {
+    // At most four UTF-8 bytes per scalar. Leave room for a terminator.
+    [512]u16 wide = [0; 512];
+    if (size == 0 || size > 4 * (len(wide) - 1)) {
+        return 0;
+    }
+    for (u64 i = 0; i < size; i = i + 1) {
+        if (path[i] == 0) {
+            return 0;
+        }
+    }
+    if (MultiByteToWideChar(UTF8, STRICT, path, truncate<i32>(size), &wide[0], 511) == 0) {
+        return 0;
+    }
+    u64 handle = CreateFileW(&wide[0], access, SHARE_READ, 0, disposition, NORMAL, 0);
+    if (handle == INVALID_HANDLE) {
+        return 0;
+    }
+    return handle;
+}
+
+export "mylang" u64 file_open_read(*const u8 path, u64 size) {
+    return open_path(path, size, GENERIC_READ, OPEN_EXISTING);
+}
+
+// Exclusive creation deliberately preserves any existing file.
+export "mylang" u64 file_create_new(*const u8 path, u64 size) {
+    return open_path(path, size, GENERIC_WRITE, CREATE_NEW);
+}
+
+export "mylang" bool file_close(u64 handle) {
+    return CloseHandle(handle) != 0;
+}
+
+// A positive result is a byte count. Zero is EOF or an empty request.
+export "mylang" i64 io_read(u64 handle, *u8 dst, u64 capacity) {
+    if (capacity == 0) {
+        return 0;
+    }
+    if (capacity > 65536) {
+        capacity = 65536;
+    }
+    u32 count = 0;
+    if (ReadFile(handle, dst, truncate<u32>(capacity), &count, 0) == 0) {
+        if (GetLastError() == BROKEN_PIPE) {
+            return 0;
+        }
+        return -1;
+    }
+    return widen<i64>(count);
+}
+
+export "mylang" bool io_write_all(u64 handle, *const u8 src, u64 count) {
+    u64 offset = 0;
+    while (offset < count) {
+        u64 size = count - offset;
+        if (size > 65536) {
+            size = 65536;
+        }
+        u32 written = 0;
+        if (WriteFile(handle, src + offset, truncate<u32>(size), &written, 0) == 0 || written == 0) {
+            return false;
+        }
+        offset = offset + widen<u64>(written);
+    }
+    return true;
+}

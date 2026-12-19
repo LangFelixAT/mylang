@@ -1,0 +1,87 @@
+struct Summary {
+    u64 count;
+    i64 low;
+    i64 high;
+    [20]u8 token;
+    u64 used;
+}
+
+extern "mylang" bool ingest(*Summary state, *const u8 chunk, u64 size);
+extern "mylang" bool finish(*Summary state);
+extern "mylang" u64 file_open_read(*const u8 path, u64 size);
+extern "mylang" u64 file_create_new(*const u8 path, u64 size);
+extern "mylang" bool file_close(u64 handle);
+extern "mylang" i64 io_read(u64 handle, *u8 dst, u64 capacity);
+extern "mylang" bool io_write_all(u64 handle, *const u8 src, u64 count);
+extern "mylang" u64 io_stdout();
+extern "mylang" u64 io_stderr();
+extern "mylang" bool mem_copy(*u8 dst, u64 capacity, *const u8 src, u64 count);
+extern "mylang" u64 format_i64(*u8 dst, u64 capacity, i64 value);
+extern "mylang" u64 format_u64(*u8 dst, u64 capacity, u64 value);
+
+const [_]u8 input_name = "readings.txt";
+const [_]u8 report_name = "summary.csv";
+const [_]u8 header = "count,min,max\n";
+[4096]u8 chunk = [0; 4096];
+[80]u8 report = [0; 80];
+
+i64 fail(i64 code, *const u8 message, u64 size) {
+    io_write_all(io_stderr(), message, size);
+    return code;
+}
+
+u64 render(Summary state) {
+    // At most 20 bytes per integer and three delimiters fit after the header.
+    mem_copy(&report[0], len(report), &header[0], len(header));
+    u64 n = len(header);
+    n = n + format_u64(&report[n], len(report) - n, state.count);
+    report[n] = b',';
+    n = n + 1;
+    n = n + format_i64(&report[n], len(report) - n, state.low);
+    report[n] = b',';
+    n = n + 1;
+    n = n + format_i64(&report[n], len(report) - n, state.high);
+    report[n] = 10;
+    return n + 1;
+}
+
+i64 main() {
+    u64 input = file_open_read(&input_name[0], len(input_name));
+    if (input == 0) {
+        const [_]u8 msg = "Cannot open readings.txt\n";
+        return fail(1, &msg[0], len(msg));
+    }
+    Summary state = Summary { count: 0, low: 0, high: 0, token: [0; 20], used: 0 };
+    bool valid = true;
+    i64 n = io_read(input, &chunk[0], len(chunk));
+    while (n > 0) {
+        if (!ingest(&state, &chunk[0], bitcast<u64>(n))) {
+            valid = false;
+            break;
+        }
+        n = io_read(input, &chunk[0], len(chunk));
+    }
+    if (!file_close(input) || n < 0) {
+        const [_]u8 msg = "Cannot read readings.txt\n";
+        return fail(2, &msg[0], len(msg));
+    }
+    if (!valid || !finish(&state) || state.count == 0) {
+        const [_]u8 msg = "Expected signed decimal readings\n";
+        return fail(3, &msg[0], len(msg));
+    }
+    u64 size = render(state);
+    u64 output = file_create_new(&report_name[0], len(report_name));
+    if (output == 0) {
+        const [_]u8 msg = "Cannot create summary.csv (already exists or unavailable)\n";
+        return fail(4, &msg[0], len(msg));
+    }
+    bool written = io_write_all(output, &report[0], size);
+    if (!file_close(output) || !written) {
+        const [_]u8 msg = "Cannot write summary.csv\n";
+        return fail(5, &msg[0], len(msg));
+    }
+    if (!io_write_all(io_stdout(), &report[0], size)) {
+        return 6;
+    }
+    return 0;
+}
