@@ -10,3 +10,4 @@ dist/
 *.pdb
 *.s
 !examples/*.s
+*.egg-info/

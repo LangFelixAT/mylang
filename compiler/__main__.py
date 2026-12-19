@@ -8,64 +8,79 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from compiler import __version__
-from compiler.codegen import generate
-from compiler.lexer import LexerError, tokenize
-from compiler.parser import ParserError, parse
-from compiler.semantic import SemanticError, analyze
+from compiler.driver import DriverError, build, check_units, emit_assembly
 
 
-def create_argument_parser() -> argparse.ArgumentParser:
-    """Create the command-line parser without performing compilation."""
+def create_argument_parser(command: str | None = None) -> argparse.ArgumentParser:
+    """Keep the original single-file assembly interface as the default."""
     parser = argparse.ArgumentParser(
-        prog="mylangc",
+        prog=f"mylangc {command}" if command else "mylangc",
         description="Compile MyLang source code.",
+        epilog=(
+            "Use 'mylangc check --help' to validate sources or "
+            "'mylangc build --help' to create a Windows x64 executable."
+            if not command
+            else None
+        ),
     )
     parser.add_argument(
-        "--version",
-        action="version",
-        version=f"%(prog)s {__version__}",
+        "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument(
-        "source",
+        "sources",
         type=Path,
-        help="MyLang source file to compile.",
+        nargs="+" if command else 1,
+        metavar="source",
+        help="UTF-8 MyLang source file.",
     )
-    parser.add_argument(
-        "-o",
-        "--output",
-        type=Path,
-        required=True,
-        help="Assembly file to write.",
-    )
-    parser.add_argument(
-        "--library",
-        action="store_true",
-        help="Compile a source unit without requiring a main function.",
-    )
+    if command != "check":
+        parser.add_argument(
+            "-o",
+            "--output",
+            type=Path,
+            required=True,
+            help="Windows x64 .exe file." if command else "Assembly file to write.",
+        )
+    if command != "build":
+        parser.add_argument(
+            "--library", action="store_true", help="Allow a missing main function."
+        )
+    else:
+        parser.add_argument(
+            "--def",
+            dest="definitions",
+            type=Path,
+            action="append",
+            default=[],
+            help="Create an import library from this .def file. Repeatable.",
+        )
+        parser.add_argument(
+            "--link",
+            dest="links",
+            type=Path,
+            action="append",
+            default=[],
+            help="Link an additional .s, .obj, .o or .lib file. Repeatable.",
+        )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the compiler command-line interface."""
-    parser = create_argument_parser()
-    arguments = parser.parse_args(argv)
-
+    args = list(sys.argv[1:] if argv is None else argv)
+    command = args.pop(0) if args and args[0] in ("check", "build") else None
+    options = create_argument_parser(command).parse_intermixed_args(args)
     try:
-        source = arguments.source.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        print(f"{arguments.source}: file not found", file=sys.stderr)
+        units = check_units(options.sources, library=getattr(options, "library", False))
+        if command == "build":
+            build(units, options.output, options.definitions, options.links)
+        elif command == "check":
+            noun = "file" if len(units) == 1 else "files"
+            print(f"Checked {len(units)} source {noun}.")
+        else:
+            emit_assembly(units[0], options.output)
+    except (DriverError, OSError) as error:
+        print(error, file=sys.stderr)
         return 1
-
-    try:
-        program = parse(tokenize(source))
-        analysis = analyze(program, require_main=not arguments.library)
-    except (LexerError, ParserError, SemanticError) as error:
-        print(f"{arguments.source}:{error}", file=sys.stderr)
-        return 1
-
-    assembly = generate(program, analysis)
-    arguments.output.write_text(assembly, encoding="utf-8")
-
     return 0
 
 

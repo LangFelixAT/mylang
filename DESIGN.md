@@ -67,8 +67,9 @@ occurrences retain their lexical meaning for code generation.
 
 ### Source units are independently compiled
 
-Each compiler invocation has one source unit and no access to another unit's
-syntax or semantic analysis. Private definitions become object-local symbols
+Each unit is analyzed in its own scope. The check and build commands can
+compare public signatures and nested layouts across units after analysis.
+The driver has no equivalent type information for prebuilt foreign objects. Private definitions become object-local symbols
 and may repeat across units. Only explicit `extern`/`export` contracts cross
 that boundary. This keeps the underlying object/linker model visible and avoids
 requiring a module system before it has a concrete organizational role.
@@ -345,6 +346,15 @@ that ordinary mutable arrays stay valid text.
 so programmers need not count UTF-8 bytes manually. It retains the explicit
 element type and leaves `[]T` available for a future slice decision. Inference
 does not change layout and does not extend to function or field contracts.
+
+`len(array)` exposes the outer count already present in the static type.
+It accepts mutable arrays because the count cannot change. Treating the
+operand as unevaluated avoids aggregate copies and hidden effects in type
+expressions. It also lets a program ask for `len(*p)` when `p` points to an
+array without accessing memory. Pointers to individual elements still have
+no recoverable count. A future slice with a runtime length will require a
+separate design decision.
+
 The compiler may pool literal bytes, so address identity is not a string
 comparison mechanism. Text algorithms, allocation, and runtime string
 abstractions remain standard-library work.
@@ -376,7 +386,7 @@ implementation milestone:
 - the exact rules and failure behavior of checked numeric conversions and any
   future checked pointer construction;
 - dedicated null syntax and pointer-difference semantics;
-- convenient array-length/value-size queries and any broader array inference;
+- value-size queries and any broader array inference;
 - whether raw/multiline strings or interpolation justify additional syntax;
 - any future aggregate/pointer constexpr values and compile-time function execution;
 - whether `switch` or another multi-way control-flow construct belongs in the

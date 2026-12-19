@@ -31,7 +31,7 @@ def test_module_entry_point_displays_version() -> None:
     )
 
     assert result.returncode == 0
-    assert result.stdout.strip() == "mylangc 0.1.0"
+    assert result.stdout.strip() == "mylangc 0.2.0"
 
 
 def test_compiles_source_file_to_assembly(tmp_path: Path) -> None:

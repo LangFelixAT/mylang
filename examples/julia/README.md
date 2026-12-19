@@ -18,8 +18,8 @@ python examples/julia/render.py
 Start-Process build/julia/julia.gif
 ```
 
-Allow about 110 MB for generated files. The script writes assembly, an import
-library, a Windows executable, raw frames, a full-size PNG and a reduced GIF
+Allow about 110 MB for generated files. The script uses the build driver to write
+a Windows executable, raw frames, a full-size PNG and a reduced GIF
 to `build/julia/`. The GIF uses every third frame at half resolution.
 The renderer writes binary data to stdout, so use the script to capture it.
 

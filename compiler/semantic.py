@@ -70,6 +70,7 @@ from compiler.ast import (
     IntegerLiteral,
     LayoutOperator,
     LayoutQueryExpression,
+    LengthExpression,
     MemoryOrder,
     NameExpression,
     Program,
@@ -123,6 +124,63 @@ class Analysis:
     _resolving_layouts: set[str] = field(default_factory=set)
     _resolved_types: dict[int, Type] = field(default_factory=dict)
     _literal_symbols: dict[bytes, str] = field(default_factory=dict)
+
+    # Queries in type expressions can refer to later declarations. Resolve
+    # their types lazily, without inspecting function bodies or reading data.
+    _global_declarations: dict[
+        str, GlobalVariableDeclaration | ExternalGlobalDeclaration
+    ] = field(default_factory=dict)
+    _function_declarations: dict[
+        str, Function | ExternalFunctionDeclaration
+    ] = field(default_factory=dict)
+    _resolving_signatures: set[str] = field(default_factory=set)
+
+    def global_type(self, name: str) -> Type | None:
+        declaration = self._global_declarations.get(name)
+        if declaration is None:
+            return None
+        if name in self._globals:
+            return self._globals[name]
+        if name in self._resolving_signatures:
+            loc = declaration.location
+            raise SemanticError(
+                f"{loc.line}:{loc.column}: cyclic global type dependency for {name!r}"
+            )
+        self._resolving_signatures.add(name)
+        try:
+            return self.resolve(
+                declaration.type_syntax,
+                initializer=(
+                    declaration.initializer
+                    if isinstance(declaration, GlobalVariableDeclaration) else None
+                ),
+            )
+        finally:
+            self._resolving_signatures.remove(name)
+
+    def signature(self, name: str) -> _FunctionSignature | None:
+        function = self._function_declarations.get(name)
+        if function is None:
+            return None
+        if name in self._functions:
+            return self._functions[name]
+        if name in self._resolving_signatures:
+            loc = function.location
+            raise SemanticError(
+                f"{loc.line}:{loc.column}: cyclic function signature for {name!r}"
+            )
+        self._resolving_signatures.add(name)
+        try:
+            return _FunctionSignature(
+                declaration=function,
+                return_type=self.resolve(function.return_type_syntax),
+                parameter_types=tuple(
+                    self.resolve(parameter.type_syntax)
+                    for parameter in function.parameters
+                ),
+            )
+        finally:
+            self._resolving_signatures.remove(name)
 
     def literal_symbol(self, expression: StringLiteral) -> str:
         """Intern immutable literal bytes in this translation unit."""
@@ -431,6 +489,8 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
         _globals=globals_,
         _global_constants={},
         _global_references=set(),
+        _global_declarations={g.name: g for g in program.globals},
+        _function_declarations={f.name: f for f in program.functions},
     )
     occupied_names = {item.name for item in (*program.globals, *program.functions)}
     for declaration in program.constants:
@@ -454,13 +514,8 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
                 f"{location.line}:{location.column}: "
                 f"duplicate global variable {declaration.name!r}"
             )
-        global_type = analysis.resolve(
-            declaration.type_syntax,
-            initializer=(
-                declaration.initializer
-                if isinstance(declaration, GlobalVariableDeclaration) else None
-            ),
-        )
+        global_type = analysis.global_type(declaration.name)
+        assert global_type is not None
         if not isinstance(
             unqualified(global_type),
             IntegerType | BoolType | PointerType | ArrayType | StructType,
@@ -538,14 +593,8 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
                         f"duplicate parameter {parameter.name!r}"
                     )
                 parameter_names.add(parameter.name)
-        signature = _FunctionSignature(
-            declaration=function,
-            return_type=analysis.resolve(function.return_type_syntax),
-            parameter_types=tuple(
-                analysis.resolve(parameter.type_syntax)
-                for parameter in function.parameters
-            ),
-        )
+        signature = analysis.signature(function.name)
+        assert signature is not None
         if (
             isinstance(function, ExternalFunctionDeclaration)
             and function.abi == "win64"
@@ -1208,6 +1257,10 @@ def _analyze_index_expression(
     known_index = None
     if isinstance(expression.index, IntegerLiteral):
         known_index = expression.index.value
+    elif isinstance(expression.index, LengthExpression):
+        queried = analysis.type_of(expression.index.operand)
+        assert isinstance(queried, ArrayType)
+        known_index = queried.length
     elif isinstance(expression.index, NameExpression):
         constant = analysis.constant_reference(expression.index)
         if constant is not None:
@@ -1730,13 +1783,13 @@ def _analyze_value(
         return _record_expression_type(analysis, expression, field_type)
 
     if isinstance(expression, CallExpression):
-        if expression.name not in analysis._functions:
+        signature = analysis.signature(expression.name)
+        if signature is None:
             location = expression.location
             raise SemanticError(
                 f"{location.line}:{location.column}: "
                 f"unknown function {expression.name!r}"
             )
-        signature = analysis._functions[expression.name]
         function = signature.declaration
         expected_count = len(signature.parameter_types)
         actual_count = len(expression.arguments)
@@ -1776,6 +1829,25 @@ def _analyze_value(
             expression,
             signature.return_type,
         )
+
+    if isinstance(expression, LengthExpression):
+        operand = expression.operand
+        if isinstance(operand, StringLiteral):
+            # A length-only literal needs no pooled storage or relocation.
+            _record_expression_type(
+                analysis, operand, qualified(ArrayType(len(operand.value), U8)),
+            )
+        else:
+            array = _analyze_expression(operand, scopes, analysis, expression.location)
+            if isinstance(array, _ContextualInteger):
+                array = _resolve_contextual_integer(array, I64, analysis)
+            if not isinstance(array, ArrayType):
+                loc = expression.location
+                raise SemanticError(
+                    f"{loc.line}:{loc.column}: len requires a fixed-size array, "
+                    f"found {format_type(array)!r}"
+                )
+        return _record_expression_type(analysis, expression, U64)
 
     if isinstance(expression, LayoutQueryExpression):
         operator_location = expression.location or error_location
@@ -2411,7 +2483,7 @@ def _lookup_variable(
     if constant is not None:
         analysis._constant_references[id(expression)] = constant
         return constant.type
-    global_type = analysis._globals.get(expression.name)
+    global_type = analysis.global_type(expression.name)
     if global_type is not None:
         analysis._global_references.add(id(expression))
     return global_type

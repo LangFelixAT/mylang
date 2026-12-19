@@ -40,6 +40,7 @@ _KEYWORDS = {
     "to_address": TokenKind.TO_ADDRESS,
     "from_address": TokenKind.FROM_ADDRESS,
     "ptrcast": TokenKind.PTRCAST,
+    "len": TokenKind.LEN,
     "sizeof": TokenKind.SIZEOF,
     "alignof": TokenKind.ALIGNOF,
     "volatile_load": TokenKind.VOLATILE_LOAD,

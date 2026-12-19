@@ -21,6 +21,7 @@ from compiler.ast import (
     IntegerLiteral,
     LayoutOperator,
     LayoutQueryExpression,
+    LengthExpression,
     NameExpression,
     ArrayLiteralExpression,
     StructLiteralExpression,
@@ -428,6 +429,10 @@ def _evaluate_scalar_constant(
         return ScalarConstant.from_value(result_type, expression.base.value[index])
     if isinstance(expression, BooleanLiteral):
         return ScalarConstant.from_value(result_type, expression.value)
+    if isinstance(expression, LengthExpression):
+        array = context.type_of(expression.operand)
+        assert isinstance(array, ArrayType)
+        return ScalarConstant.from_value(result_type, array.length)
     if isinstance(expression, LayoutQueryExpression):
         queried_type = context.resolve(expression.type_syntax)
         value = (
@@ -510,7 +515,7 @@ def _validate_constant_expression(
     if isinstance(
         expression,
         IntegerLiteral | CharacterLiteral | StringLiteral
-        | BooleanLiteral | LayoutQueryExpression,
+        | BooleanLiteral | LayoutQueryExpression | LengthExpression,
     ):
         return
     if (

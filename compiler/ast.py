@@ -245,6 +245,12 @@ class ConversionExpression:
 
 
 @dataclass(frozen=True, slots=True)
+class LengthExpression:
+    operand: Expression
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class LayoutQueryExpression:
     operator: LayoutOperator
     type_syntax: TypeSyntax
@@ -305,6 +311,7 @@ Expression: TypeAlias = (
     | BinaryExpression
     | UnaryExpression
     | ConversionExpression
+    | LengthExpression
     | LayoutQueryExpression
     | VolatileLoadExpression
     | AtomicLoadExpression

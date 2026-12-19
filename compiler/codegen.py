@@ -40,6 +40,7 @@ from compiler.ast import (
     IntegerLiteral,
     LayoutOperator,
     LayoutQueryExpression,
+    LengthExpression,
     MemoryOrder,
     NameExpression,
     Program,
@@ -1757,6 +1758,11 @@ def _generate_expression(
 
     if isinstance(expression, BooleanLiteral):
         return [f"mov rax, {int(expression.value)}"]
+
+    if isinstance(expression, LengthExpression):
+        array = analysis.type_of(expression.operand)
+        assert isinstance(array, ArrayType)
+        return [f"mov rax, {array.length}"]
 
     if isinstance(expression, LayoutQueryExpression):
         queried_type = analysis.resolve(expression.type_syntax)

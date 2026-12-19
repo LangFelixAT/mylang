@@ -1,0 +1,29 @@
+struct Counts {
+    u64 lines;
+    u64 words;
+    u64 bytes;
+    bool inside_word;
+}
+
+bool whitespace(u8 byte) {
+    return byte == 32 || (byte >= 9 && byte <= 13);
+}
+
+// The caller supplies exactly count readable bytes. Carry the final word
+// state across chunks, including a chunk ending in the middle of a word.
+export "mylang" Counts consume(Counts state, *const u8 data, u64 count) {
+    for (u64 i = 0; i < count; i = i + 1) {
+        u8 byte = data[i];
+        if (byte == 10) {
+            state.lines = state.lines + 1;
+        }
+        if (whitespace(byte)) {
+            state.inside_word = false;
+        } else if (!state.inside_word) {
+            state.words = state.words + 1;
+            state.inside_word = true;
+        }
+    }
+    state.bytes = state.bytes + count;
+    return state;
+}

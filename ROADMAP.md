@@ -96,8 +96,8 @@ low-level costs are explicit.
 
 Const storage, pointer permissions, named compile-time scalar values, and
 text/byte/character literals are complete, as are C-style `for` loops.
-Next, settle convenient array-length queries before moving to type aliases
-and function pointers.
+Fixed-size array lengths are available through `len(array)`. Type aliases
+and function pointers are the next planned additions.
 Ordinary const objects remain distinct from constexpr names.
 
 - Const locals, parameters, globals, fields, and pointer permissions, including
@@ -113,7 +113,9 @@ Ordinary const objects remain distinct from constexpr names.
   conditions, existing statement actions, correct nested `break`/`continue`,
   control-flow analysis, and native acceptance coverage. (complete)
 - Decide whether `switch` or other control-flow forms earn language support.
-- Consider convenient array-length queries and broader inference when needed.
+- Fixed-size array length queries with compile-time checking, no operand
+  evaluation and native acceptance coverage. (complete)
+- Consider broader array inference when needed.
 - Decide the roles of enums and unions.
 - Define the boundary between checked slices and raw pointers.
 - Add function pointers and type aliases.
@@ -127,6 +129,20 @@ Ordinary const objects remain distinct from constexpr names.
 This phase does not require copying every C feature. Its completion criterion is
 that normal applications, libraries, and kernel code no longer require expected
 major changes to the grammar or core type system.
+
+### Hosted compiler release boundary
+
+A hosted Windows preview can ship during phase 3. Its contract covers the
+documented source language, assembly output and native Windows x64 examples.
+Before tagging a preview, check a clean checkout with the documented Python
+and LLVM versions, run all compiler and native tests, reproduce the examples,
+and record installation steps, known limitations and breaking changes. In
+particular, version 41 reserves `len` as a keyword. The internal ABI and
+language surface can still change.
+
+A stable compiler requires the remaining phase 3 decisions and a versioned
+specification with the hardening work below. A freestanding target and a booting
+kernel have their own acceptance criteria in phases 6 and 7.
 
 ## 4. Compiler hardening and optimization
 

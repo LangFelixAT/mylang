@@ -1487,3 +1487,21 @@ conditions, infinite-loop/return outcomes, statement restrictions, and header
 call traversal. `tests/programs/for_foundation.my` compiles, links, and executes
 with result 42, checking order, nested loop targets, skipped updates, aggregate
 copies, scoped declarations, memory operations, and stack-passed call arguments.
+
+## Version 41: fixed-size array lengths
+
+`len(expression)` returns the outer array count as a compile-time `u64`.
+It works for local, global, imported and inferred arrays, parameters, fields,
+nested rows, array-valued calls and string literals. Existing source using
+`len` as an identifier must rename it.
+
+Semantic analysis checks the operand without evaluating it. Resolving global
+types and function signatures on demand allows forward references from
+constant expressions and diagnoses circular dependencies. Generated code
+loads an immediate. Array storage, pointer representation and the ABI are
+unchanged.
+
+[The native example](examples/array_length.my) sums two rows, checks encoded
+byte lengths and verifies a call inside a query has no side effects. It exits
+with code 42. [The test suite](tests/test_array_length.py) also checks
+diagnostics, static initialization, lexical shadowing and emitted assembly.

@@ -1,0 +1,38 @@
+// A length query reads the type only, even when the operand contains a call.
+constexpr u64 WIDTH = len(row);
+const [_]u8 row = [10, 11];
+[2][WIDTH]u8 matrix = [[10, 11], [7, 14]];
+u64 calls = 0;
+
+[WIDTH]u8 next_row() {
+    calls = calls + 1;
+    return row;
+}
+
+i64 sum([WIDTH]u8 values) {
+    i64 total = 0;
+    for (u64 i = 0; i < len(values); i = i + 1) {
+        total = total + widen<i64>(values[i]);
+    }
+    return total;
+}
+
+i64 main() {
+    constexpr u64 COUNT = len(matrix);
+    [len(row)]u8 scratch = [0; len(row)];
+    *[WIDTH]u8 p = &scratch;
+    if (len(*p) != WIDTH || len(next_row()) != WIDTH || calls != 0) {
+        return 1;
+    }
+    if (len("é") != 2 || len(c"é") != 3 || len(b"") != 0) {
+        return 2;
+    }
+    i64 result = 0;
+    for (u64 r = 0; r < COUNT; r = r + 1) {
+        if (len(matrix[r]) != WIDTH) {
+            return 3;
+        }
+        result = result + sum(matrix[r]);
+    }
+    return result;
+}

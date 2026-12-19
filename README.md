@@ -4,6 +4,33 @@ MyLang is a small systems language with a Python compiler that emits readable
 x86-64 assembly. Programs run as native Windows executables. My long-term goal
 is to write a hobby operating system in the language.
 
+## Hosted compiler 0.2.0
+
+You can check source, inspect assembly and build multi-file Windows programs.
+The [language specification](SPEC.md) documents the current grammar and
+semantics. The [ABI](ABI.md) describes the generated calling convention.
+
+### Build a native filter
+
+Use Python 3.12+ and Windows x64 with clang, lld-link and llvm-dlltool
+on PATH. From this checkout, run
+
+```powershell
+python -m compiler check examples/wc/main.my examples/wc/core.my
+python -m compiler build examples/wc/main.my examples/wc/core.my --def examples/wc/kernel32.def -o build/wc.exe
+python -c "import subprocess; subprocess.run(['build/wc.exe'], input=b'hello world\nagain', check=True)"
+```
+
+The expected result is `1 3 17` for one newline, three words and seventeen bytes.
+The [counter](examples/wc/README.md) handles words split across 4 KiB
+buffers. Its counting logic has no Windows dependencies. A separate unit
+calls the operating system, handles short writes and formats decimal results.
+The compiler checks both units agree about the shared structure layout.
+
+[Install the compiler and build other programs](BUILD.md) ·
+[Release notes and limitations](CHANGELOG.md) ·
+[Array length example](examples/array_length.my)
+
 ## Drawing Julia sets with integers
 
 ![Animated Julia sets rendered by a native MyLang program](examples/julia/preview.gif)
@@ -118,7 +145,7 @@ i64 main() {
 }
 ```
 
-Compile the comprehensive example to assembly with:
+To inspect each stage separately, first emit assembly.
 
 ```powershell
 python -m compiler examples/ordinary_control_flow.my -o ordinary_control_flow.s
@@ -159,6 +186,10 @@ Run the test suite with:
 ```powershell
 python -m pytest
 ```
+
+The [driver tests](tests/test_driver.py) exercise native linking and interface checks.
+The [length tests](tests/test_array_length.py) cover unevaluated operands and compile-time use.
+The [word counter tests](tests/test_wc.py) run the native program with file and pipe input.
 
 The completed scalar-language feature coverage is mapped in
 [tests/SCALAR_FOUNDATION.md](tests/SCALAR_FOUNDATION.md), and the raw-pointer

@@ -16,7 +16,7 @@ may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `const`, `constexpr`,
 `bitcast`,
 `widen`, `truncate`, `to_address`, `from_address`, `ptrcast`, `sizeof`,
-`alignof`, `volatile_load`, `volatile_store`, `atomic_load`, `atomic_store`,
+`alignof`, `len`, `volatile_load`, `volatile_store`, `atomic_load`, `atomic_store`,
 `atomic_exchange`, `atomic_compare_exchange`, `atomic_fetch_add`,
 `atomic_fetch_sub`, `atomic_fetch_and`, `atomic_fetch_or`, `atomic_fetch_xor`,
 `compiler_fence`, `thread_fence`, `relaxed`, `acquire`, `release`, `acq_rel`,
@@ -135,7 +135,7 @@ primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | CHARACTER | BYTE_CHARACTER
                      | array_literal
                      | call_expression | struct_literal
-                     | conversion_expression | layout_query
+                     | conversion_expression | layout_query | length_query
                      | volatile_load_expression
                      | atomic_load_expression
                      | atomic_exchange_expression
@@ -154,6 +154,7 @@ conversion_expression = (("bitcast" | "widen" | "truncate"
                           | "from_address" | "ptrcast"),
                           "<", type, ">", "(", expression, ")")
                       | "to_address", "(", expression, ")";
+length_query         = "len", "(", expression, ")";
 layout_query         = ("sizeof" | "alignof"), "<", type, ">", "(", ")";
 volatile_load_expression = "volatile_load", "(", expression, ")";
 atomic_load_expression = "atomic_load", "(", expression, ",",
@@ -502,8 +503,8 @@ recursive and composes with pointers and other arrays.
 
 Array lengths and repetition counts are constant expressions of type `u64`,
 not just integer tokens. Unsuffixed literals receive `u64` context. Counts may
-use constexpr names and layout queries, but not runtime variables or ordinary
-const objects. There are no variable-length runtime arrays. Count arithmetic
+use constexpr names, layout queries and array-length queries. They cannot
+read runtime variables or ordinary const objects. There are no variable-length runtime arrays. Count arithmetic
 follows the normal wrapping `u64` rules.
 
 ```text
@@ -532,6 +533,35 @@ An explicit length requires an exact match: strings are never silently padded
 or truncated. `_` alone inside type brackets denotes inference, even if an
 identifier named `_` exists; `[_ + 0]T` can use that identifier as an expression.
 Repetition counts retain ordinary expression rules.
+
+### Array length
+
+`len(expression)` is a constant expression of type `u64`. Its operand must
+have a fixed-size array type, optionally const. For `[N]T`, the result is
+`N`, including zero. It counts outer elements independently of byte size.
+String literals count their encoded bytes, including the final zero of
+a `c` literal. A bare array literal lacks a destination type here. Bind it
+to a typed array first. Pointers carry no length. A pointer to an array
+requires explicit dereference.
+
+```text
+const [_]u8 label = "é";
+constexpr u64 BYTES = len(label);   // 2
+[3][BYTES]u8 grid = [[0; BYTES]; 3];
+[ len(grid) ]u8 flags = [0; len(grid)];
+constexpr u64 WIDTH = len(grid[0]); // 2
+```
+
+The compiler type-checks the operand in its lexical scope, including call
+arguments, access permissions and known array bounds. It never evaluates
+the operand. No call, pointer load, volatile or atomic operation, dynamic
+bounds check or scalar arithmetic inside the operand executes. For example,
+`len(make_array())` depends only on the checked return type. The ordinary
+rules for compile-time constants still apply to any embedded type syntax.
+Forward references to top-level declarations are valid. Cycles in signatures,
+global types, layouts or named constants are diagnosed.
+
+### Array literals and access
 
 An explicit literal provides exactly one expression per element:
 
@@ -568,8 +598,8 @@ values[index] = 42;
 *i64 pointer = &values[index];
 ```
 
-A literal or constexpr-name index outside `0` through `N - 1` is rejected during semantic
-analysis. A dynamic out-of-bounds index traps before memory is accessed; the
+An integer literal, constexpr name or direct `len(...)` index outside `0` through
+`N - 1` is rejected during semantic analysis. A dynamic out-of-bounds index traps before memory is accessed; the
 x86-64 backend currently emits `ud2` for that trap. If the array base is a
 place, indexing produces a place, allowing assignment, address-of, nested
 indexing, and chained struct-field access. Whole-array equality is not defined.
@@ -782,7 +812,7 @@ A scalar constant expression may recursively contain integer, character, and Boo
 literals, directly indexed string literals, and constexpr names; `-`, `~`, and `!`;
 every scalar arithmetic, bitwise, shift,
 comparison, equality, and logical operator; `bitcast`, `widen`, and
-`truncate`; and `sizeof` or `alignof`. It uses the same contextual typing,
+`truncate`; and `sizeof`, `alignof` or `len`. It uses the same contextual typing,
 wrapping, division, remainder, shift, comparison, conversion, and evaluation
 rules as an ordinary runtime expression.
 
@@ -957,8 +987,11 @@ compilation requires that the compiled source unit define this entry point.
 `--library` compiles a unit without requiring `main`; if that unit does define
 `main`, its signature is still checked and the symbol is exported normally.
 
-Each compiler invocation reads, parses, checks, and emits assembly for exactly
-one source unit. It does not inspect another unit's declarations or definitions.
+The assembly command processes one source unit. The check and build commands
+can take several units with exactly one hosted entry point across the program
+unless checking a library. Each unit is parsed and analyzed independently.
+The driver then checks compatible public symbol kinds, signatures and layouts
+across the supplied MyLang units before assembly or linking.
 Private function and global symbols are local to their assembled object, so
 their names may repeat in other units. `extern` and `export` exact-name symbols
 form the only current cross-unit boundary; matching names, types, structure

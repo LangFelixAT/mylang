@@ -38,6 +38,7 @@ class TokenKind(Enum):
     TO_ADDRESS = auto()
     FROM_ADDRESS = auto()
     PTRCAST = auto()
+    LEN = auto()
     SIZEOF = auto()
     ALIGNOF = auto()
     VOLATILE_LOAD = auto()

@@ -1,0 +1,72 @@
+# Building MyLang programs on Windows x64
+
+The compiler emits x86-64 assembly. The build driver asks Clang to assemble each unit, then runs LLD to link a console executable with `main` as its entry point. The executable runs without Python or a C runtime.
+
+## First run
+
+Open PowerShell at the repository root with Python 3.12 or newer. Install LLVM for Windows x64 and put its `bin` directory on PATH. The compiler has no Python runtime dependencies. The source checks and assembly commands also work without LLVM.
+
+```powershell
+python --version
+Get-Command clang, lld-link
+python -m compiler check examples/return_42.my
+python -m compiler build examples/return_42.my -o build/answer.exe
+if ($LASTEXITCODE -eq 0) {
+    .\build\answer.exe
+    $LASTEXITCODE
+}
+```
+
+The program exits with **42**. It has no console output of its own. The compiler returns 0 on success, 1 for compilation or tool errors, and 2 for invalid command syntax.
+
+To install the `mylangc` command, run `python -m pip install .` in a virtual environment. Replace `python -m compiler` with `mylangc` in any example below.
+
+## Check and build multiple files
+
+```powershell
+python -m compiler check --library examples/separate_library.my
+python -m compiler check examples/separate_main.my examples/separate_library.my
+python -m compiler build examples/separate_main.my examples/separate_library.my -o build/separate.exe
+```
+
+Pass the source files explicitly, in either order. The [main unit](examples/separate_main.my) and [library](examples/separate_library.my) exchange a structure and share a global. Their private variables can use the same name. The executable exits with 42.
+
+- `check` parses and type-checks each unit without writing files or invoking LLVM. Use `--library` to allow a missing entry point. A complete program needs exactly one `i64 main()` definition.
+- When given multiple MyLang sources together, the driver checks for duplicate public definitions and conflicting declarations. Public declarations must agree on symbol kind, calling convention, types and reachable structure layouts, including field names and order.
+- A declaration may refer to a separately supplied object. The linker resolves referenced external symbols during `build`. The driver cannot verify the types inside foreign assembly, object files or DLLs. Follow the [ABI](ABI.md) when writing those interfaces.
+
+## Inspect assembly and link an object
+
+```powershell
+python -m compiler examples/separate_library.my --library -o build/lib.s
+python -m compiler examples/separate_main.my -o build/main.s
+Get-Content build/main.s
+clang -c build/lib.s -o build/lib.obj
+python -m compiler build examples/separate_main.my --link build/lib.obj -o build/from-object.exe
+python -m compiler build examples/external_win64.my --link examples/external_win64.s -o build/win64.exe
+```
+
+Repeat `--link` to add individual `.s`, `.obj`, `.o` or `.lib` files. The driver uses Clang for assembly and passes binary inputs directly to LLD.
+
+## Import functions from Windows
+
+```powershell
+Get-Command llvm-dlltool
+python -m compiler build examples/julia/julia.my --def examples/julia/kernel32.def -o build/julia.exe
+```
+
+Each `--def` uses LLVM’s `llvm-dlltool` to generate a temporary import library from a DLL definition file. The Julia program emits raw binary pixel data. Use the [Julia rendering instructions](examples/julia/README.md) to create a viewable image.
+
+## Output handling and diagnostics
+
+Use a distinct output path. The driver creates parent directories and stages intermediate files beside the destination in a temporary directory. A successful build replaces an existing output. A failed build leaves the previous file in place, so check the compiler exit code before running it. Stop any running copy before rebuilding on Windows.
+
+If a source diagnostic includes line and column numbers, fix that location first. For an unresolved external symbol, supply its defining source, object or import library. If a tool is missing, verify its location with `Get-Command` in the same shell.
+
+## Verify the CLI
+
+With Python, pytest, Clang, LLD and llvm-dlltool available, run the focused integration tests from the repository root.
+
+```powershell
+python -m pytest tests/test_cli.py tests/test_driver.py
+```

@@ -43,6 +43,7 @@ from compiler.ast import (
     IntegerLiteral,
     LayoutOperator,
     LayoutQueryExpression,
+    LengthExpression,
     MemoryOrder,
     IfStatement,
     NameExpression,
@@ -96,6 +97,7 @@ _TOKEN_NAMES = {
     TokenKind.TO_ADDRESS: "'to_address'",
     TokenKind.FROM_ADDRESS: "'from_address'",
     TokenKind.PTRCAST: "'ptrcast'",
+    TokenKind.LEN: "'len'",
     TokenKind.SIZEOF: "'sizeof'",
     TokenKind.ALIGNOF: "'alignof'",
     TokenKind.VOLATILE_LOAD: "'volatile_load'",
@@ -972,6 +974,13 @@ class _Parser:
             TokenKind.PTRCAST,
         }:
             return self._parse_conversion_expression()
+
+        if self._check(TokenKind.LEN):
+            token = self._advance()
+            self._consume(TokenKind.LEFT_PAREN)
+            operand = self._parse_expression()
+            self._consume(TokenKind.RIGHT_PAREN)
+            return LengthExpression(operand, SourceLocation(token.line, token.column))
 
         if self._peek().kind in {TokenKind.SIZEOF, TokenKind.ALIGNOF}:
             return self._parse_layout_query_expression()

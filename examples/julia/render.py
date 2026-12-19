@@ -17,13 +17,9 @@ def run(*args, **kwargs):
 
 def build():
     BUILD.mkdir(parents=True, exist_ok=True)
-    assembly = BUILD / "julia.s"
-    library = BUILD / "kernel32.lib"
     exe = BUILD / "julia.exe"
-    run(sys.executable, "-m", "compiler", HERE / "julia.my", "-o", assembly)
-    run("llvm-dlltool", "-m", "i386:x86-64", "-d", HERE / "kernel32.def", "-l", library)
-    run("clang", "-fuse-ld=lld", "-nostdlib", "-Wl,/entry:main",
-        "-Wl,/subsystem:console", assembly, library, "-o", exe)
+    run(sys.executable, "-m", "compiler", "build", HERE / "julia.my",
+        "--def", HERE / "kernel32.def", "-o", exe)
     with (BUILD / "raw.bin").open("wb") as stream:
         run(exe, stdout=stream)
 
