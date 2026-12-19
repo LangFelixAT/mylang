@@ -13,6 +13,7 @@ from compiler.ast import (
     BinaryOperator,
     BooleanLiteral,
     CallExpression,
+    FunctionReference,
     ConversionExpression,
     ConversionOperator,
     Expression,
@@ -36,6 +37,7 @@ from compiler.types import (
     BoolType,
     IntegerType,
     PointerType,
+    FunctionType,
     StructLayout,
     StructType,
     Type,
@@ -103,7 +105,7 @@ class ScalarConstant:
 class AddressConstant:
     """An absolute or symbol-relative 64-bit address representation."""
 
-    type: PointerType | IntegerType
+    type: PointerType | IntegerType | FunctionType
     symbol: str | None
     addend: int
 
@@ -258,6 +260,10 @@ def _evaluate_constant(
     expression: Expression,
     context: ConstantContext,
 ) -> ConstantValue:
+    if isinstance(expression, FunctionReference):
+        signature = context.type_of(expression)
+        assert isinstance(signature, FunctionType)
+        return AddressConstant(signature, expression.name, 0)
     if isinstance(expression, StringLiteral):
         return ArrayConstant(
             ArrayType(len(expression.value), U8),
@@ -515,7 +521,7 @@ def _validate_constant_expression(
     if isinstance(
         expression,
         IntegerLiteral | CharacterLiteral | StringLiteral
-        | BooleanLiteral | LayoutQueryExpression | LengthExpression,
+        | BooleanLiteral | LayoutQueryExpression | LengthExpression | FunctionReference,
     ):
         return
     if (

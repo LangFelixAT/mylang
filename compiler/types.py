@@ -10,6 +10,7 @@ from compiler.ast import (
     ArrayTypeSyntax,
     ConstTypeSyntax,
     Expression,
+    FunctionTypeSyntax,
     NamedTypeSyntax,
     PointerTypeSyntax,
     TypeSyntax,
@@ -79,7 +80,16 @@ class ConstType:
     inner: Type
 
 
-Type: TypeAlias = IntegerType | BoolType | PointerType | ArrayType | StructType | ConstType
+@dataclass(frozen=True, slots=True)
+class FunctionType:
+    """A MyLang-ABI code address. This is not a data pointer."""
+    parameters: tuple[Type, ...]
+    result: Type
+
+
+Type: TypeAlias = (
+    IntegerType | BoolType | PointerType | ArrayType | StructType | ConstType | FunctionType
+)
 
 
 def unqualified(type_: Type) -> Type:
@@ -160,6 +170,9 @@ def format_type(type_: Type) -> str:
         return f"const {format_type(type_.inner)}"
     if isinstance(type_, IntegerType):
         return type_.spelling
+    if isinstance(type_, FunctionType):
+        args = ", ".join(format_type(t) for t in type_.parameters)
+        return f"fnptr({args}):{format_type(type_.result)}"
     if isinstance(type_, BoolType):
         return "bool"
     if isinstance(type_, PointerType):
@@ -175,13 +188,19 @@ def resolve_type_syntax(
     type_syntax: TypeSyntax,
     named_types: Mapping[str, Type] | None = None,
     resolve_count: Callable[[int | Expression | None], int] | None = None,
+    resolve_child: Callable[[TypeSyntax], Type] | None = None,
 ) -> Type:
     """Resolve parsed type syntax to the corresponding semantic type."""
 
+    def child(syntax: TypeSyntax) -> Type:
+        if resolve_child is not None:
+            return resolve_child(syntax)
+        return resolve_type_syntax(syntax, named_types, resolve_count)
+
+    if isinstance(type_syntax, FunctionTypeSyntax):
+        return FunctionType(tuple(child(t) for t in type_syntax.parameters), child(type_syntax.result))
     if isinstance(type_syntax, ConstTypeSyntax):
-        return qualified(
-            resolve_type_syntax(type_syntax.inner, named_types, resolve_count)
-        )
+        return qualified(child(type_syntax.inner))
     if isinstance(type_syntax, NamedTypeSyntax):
         if type_syntax.name in BUILTIN_TYPES:
             return BUILTIN_TYPES[type_syntax.name]
@@ -189,13 +208,9 @@ def resolve_type_syntax(
             return named_types[type_syntax.name]
         raise TypeError(f"unknown type name: {type_syntax.name}")
     if isinstance(type_syntax, PointerTypeSyntax):
-        return PointerType(
-            resolve_type_syntax(type_syntax.pointee, named_types, resolve_count)
-        )
+        return PointerType(child(type_syntax.pointee))
     if isinstance(type_syntax, ArrayTypeSyntax):
-        element = resolve_type_syntax(
-            type_syntax.element_type, named_types, resolve_count
-        )
+        element = child(type_syntax.element_type)
         length = type_syntax.length
         if resolve_count is not None:
             length = resolve_count(length)

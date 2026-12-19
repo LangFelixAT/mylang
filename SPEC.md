@@ -1038,3 +1038,19 @@ and exits the switch automatically. A missing default permits execution to
 continue if no label matches. Break and continue target the enclosing loop.
 The parser lowers switches to a scoped binding and conditional branches.
 The keywords enum, switch, case and default are reserved from 1.0.
+
+## Typed function pointers
+
+A value of type `fnptr(i64, i64):i64` designates a MyLang function taking
+two i64 arguments and returning i64. The result type must be unqualified.
+Use `fnref(add)` to take the address of a declared MyLang function, including
+an external MyLang declaration. A reference can initialize a global dispatch
+table. Parameter and result types must match, with aliases expanded.
+
+Use `invoke(target, x, y)` to call through a function pointer. The target
+is evaluated once before the arguments, which are evaluated left to right.
+The ordinary argument count and type rules apply. Matching function pointers
+support runtime equality and inequality. Function pointers cannot be
+dereferenced as data pointers or used as Win64 callbacks. No closure
+environment is captured. See [callbacks.my](examples/callbacks.my).
+The words fnptr, fnref and invoke are reserved from 1.0.

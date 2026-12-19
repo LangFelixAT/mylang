@@ -23,6 +23,7 @@ from compiler.ast import (
     BooleanLiteral,
     BreakStatement,
     CallExpression,
+    FunctionReference,
     ContinueStatement,
     ConversionExpression,
     ConversionOperator,
@@ -61,6 +62,7 @@ from compiler.types import (
     I64,
     IntegerType,
     PointerType,
+    FunctionType,
     StructType,
     Type,
 )
@@ -126,6 +128,8 @@ def _expression_tree(expression: Expression) -> Iterator[Expression]:
         yield from _expression_tree(expression.pointer)
         yield from _expression_tree(expression.operand)
     elif isinstance(expression, CallExpression):
+        if expression.callee is not None:
+            yield from _expression_tree(expression.callee)
         for argument in expression.arguments:
             yield from _expression_tree(argument)
     elif isinstance(expression, StructLiteralExpression):
@@ -758,7 +762,7 @@ def _expression_contains_call(expression: Expression) -> bool:
 
 def _memory_width(type_: Type) -> int:
     type_ = unqualified(type_)
-    if isinstance(type_, PointerType):
+    if isinstance(type_, PointerType | FunctionType):
         return 64
     if isinstance(type_, BoolType):
         return 8
@@ -1847,6 +1851,8 @@ def _generate_expression(
         if folded is not None:
             return [f"mov rax, {int(folded.value)}"]
 
+    if isinstance(expression, FunctionReference):
+        return [f"lea rax, [rip + {expression.name}]"]
     if isinstance(expression, StringLiteral):
         return [f"lea rax, [rip + {analysis.literal_symbol(expression)}]"]
     if isinstance(expression, IntegerLiteral | CharacterLiteral):
@@ -2010,7 +2016,7 @@ def _generate_expression(
         return [*instructions, *_load_from_address(field_type)]
 
     if isinstance(expression, CallExpression):
-        if analysis.function_abi(expression.name) == "win64":
+        if expression.callee is None and analysis.function_abi(expression.name) == "win64":
             return _generate_win64_call(
                 expression,
                 local_offsets,
@@ -2019,6 +2025,16 @@ def _generate_expression(
                 stack_depth,
             )
         instructions = []
+        # Capture the target once before any nested argument calls. Its saved
+        # slot sits below the arguments and contributes to the alignment depth.
+        indirect = expression.callee is not None
+        if expression.callee is not None:
+            instructions.extend(_generate_expression(
+                expression.callee, local_offsets, analysis, label_ids, stack_depth,
+            ))
+            instructions.append("push rax")
+            stack_depth += 1
+        call = "call r11" if indirect else f"call {expression.name}"
         result_type = analysis.type_of(expression)
         has_hidden_return = _is_aggregate_type(result_type)
         if has_hidden_return:
@@ -2043,11 +2059,14 @@ def _generate_expression(
         if argument_count <= len(_ARGUMENT_REGISTERS):
             for register in reversed(_ARGUMENT_REGISTERS[:register_count]):
                 instructions.append(f"pop {register}")
+            if indirect:
+                instructions.append("mov r11, qword ptr [rsp]")
             if stack_depth % 2:
                 instructions.append("sub rsp, 8")
-            instructions.append(f"call {expression.name}")
-            if stack_depth % 2:
-                instructions.append("add rsp, 8")
+            instructions.append(call)
+            cleanup = (stack_depth % 2 + int(indirect)) * 8
+            if cleanup:
+                instructions.append(f"add rsp, {cleanup}")
             if has_hidden_return:
                 instructions.append(_local_address(result_offset))
             return instructions
@@ -2070,8 +2089,10 @@ def _generate_expression(
                 else f"qword ptr [r10 + {source_offset}]"
             )
             instructions.extend([f"mov rax, {source}", "push rax"])
-        instructions.append(f"call {expression.name}")
-        cleanup_size = (temporary_slot_count + needs_padding) * 8
+        if indirect:
+            instructions.append(f"mov r11, qword ptr [r10 + {argument_count * 8}]")
+        instructions.append(call)
+        cleanup_size = (temporary_slot_count + needs_padding + int(indirect)) * 8
         instructions.append(f"add rsp, {cleanup_size}")
         if has_hidden_return:
             instructions.append(_local_address(result_offset))

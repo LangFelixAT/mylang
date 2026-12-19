@@ -125,7 +125,15 @@ class ConstTypeSyntax:
     location: SourceLocation | None = field(default=None, compare=False)
 
 
+@dataclass(frozen=True, slots=True)
+class FunctionTypeSyntax:
+    parameters: tuple[TypeSyntax, ...]
+    result: TypeSyntax
+    location: SourceLocation
+
+
 TypeSyntax: TypeAlias = (
+    FunctionTypeSyntax |
     NamedTypeSyntax | PointerTypeSyntax | ArrayTypeSyntax | ConstTypeSyntax
 )
 
@@ -180,10 +188,17 @@ class NameExpression:
 
 
 @dataclass(frozen=True, slots=True)
+class FunctionReference:
+    name: str
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class CallExpression:
     name: str
     arguments: tuple[Expression, ...]
     location: SourceLocation
+    callee: Expression | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +319,7 @@ Expression: TypeAlias = (
     | BooleanLiteral
     | NameExpression
     | CallExpression
+    | FunctionReference
     | StructLiteralExpression
     | FieldAccessExpression
     | ArrayLiteralExpression

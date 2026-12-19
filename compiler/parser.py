@@ -41,6 +41,8 @@ from compiler.ast import (
     FenceKind,
     FenceStatement,
     Function,
+    FunctionReference,
+    FunctionTypeSyntax,
     GlobalVariableDeclaration,
     IndexExpression,
     IntegerLiteral,
@@ -437,6 +439,21 @@ class _Parser:
         return expression
 
     def _parse_type(self) -> TypeSyntax:
+        if self._check(TokenKind.FNPTR):
+            start = self._advance()
+            self._consume(TokenKind.LEFT_PAREN)
+            parameters = []
+            if not self._check(TokenKind.RIGHT_PAREN):
+                while True:
+                    parameters.append(self._parse_type())
+                    if not self._check(TokenKind.COMMA):
+                        break
+                    self._advance()
+            self._consume(TokenKind.RIGHT_PAREN)
+            self._consume(TokenKind.COLON)
+            return FunctionTypeSyntax(
+                tuple(parameters), self._parse_type(), SourceLocation(start.line, start.column)
+            )
         if self._check(TokenKind.CONST):
             token = self._advance()
             return ConstTypeSyntax(
@@ -504,7 +521,7 @@ class _Parser:
                 continue
             break
         kind = self._tokens[index].kind
-        if kind in _TYPE_KINDS:
+        if kind is TokenKind.FNPTR or kind in _TYPE_KINDS:
             return True
         return kind is TokenKind.IDENTIFIER and (
             has_array_constructor
@@ -998,6 +1015,22 @@ class _Parser:
         return expression
 
     def _parse_primary(self) -> Expression:
+        if self._check(TokenKind.FNREF):
+            start = self._advance()
+            self._consume(TokenKind.LEFT_PAREN)
+            name = self._consume(TokenKind.IDENTIFIER)
+            self._consume(TokenKind.RIGHT_PAREN)
+            return FunctionReference(name.lexeme, SourceLocation(start.line, start.column))
+        if self._check(TokenKind.INVOKE):
+            start = self._advance()
+            self._consume(TokenKind.LEFT_PAREN)
+            callee = self._parse_expression()
+            args = []
+            while self._check(TokenKind.COMMA):
+                self._advance()
+                args.append(self._parse_expression())
+            self._consume(TokenKind.RIGHT_PAREN)
+            return CallExpression("invoke", tuple(args), SourceLocation(start.line, start.column), callee)
         if self._peek().kind in {
             TokenKind.STRING, TokenKind.BYTE_STRING, TokenKind.C_STRING,
             TokenKind.CHARACTER, TokenKind.BYTE_CHARACTER,

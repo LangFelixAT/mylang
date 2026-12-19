@@ -37,7 +37,7 @@ def children(e: a.Expression) -> tuple[a.Expression, ...]:
         case a.AtomicFetchExpression():
             return (e.pointer, e.operand)
         case a.CallExpression():
-            return e.arguments
+            return e.arguments if e.callee is None else (e.callee, *e.arguments)
         case a.StructLiteralExpression():
             return tuple(f.expression for f in e.fields)
         case a.ArrayLiteralExpression():
@@ -268,7 +268,9 @@ def _describe(v, folded, analysis):
     if hasattr(e, "operator"):
         op = e.operator.name.lower()
     if isinstance(e, a.CallExpression):
-        op = f"call @{e.name}"
+        op = f"call @{e.name}" if e.callee is None else "invoke"
+    if isinstance(e, a.FunctionReference):
+        return f"fnref @{e.name}:{kind}"
     if isinstance(e, a.FieldAccessExpression):
         op = f"field.{e.field}"
     if isinstance(e, a.LengthExpression):

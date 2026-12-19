@@ -1,7 +1,6 @@
 """Validate meaning that cannot be checked by the parser alone."""
 
 from dataclasses import dataclass, field
-from collections.abc import Callable
 from enum import Enum, auto
 
 from compiler.types import (
@@ -20,6 +19,7 @@ from compiler.types import (
     EnumType,
     IntegerType,
     PointerType,
+    FunctionType,
     StructField,
     StructLayout,
     StructType,
@@ -55,6 +55,7 @@ from compiler.ast import (
     BooleanLiteral,
     BreakStatement,
     CallExpression,
+    FunctionReference,
     ContinueStatement,
     ConversionExpression,
     ConversionOperator,
@@ -78,7 +79,6 @@ from compiler.ast import (
     ReturnStatement,
     SourceLocation,
     NamedTypeSyntax,
-    PointerTypeSyntax,
     ArrayTypeSyntax,
     StructDefinition,
     AliasDeclaration,
@@ -322,23 +322,27 @@ class Analysis:
                     result = qualified(result)
                 self._resolved_types[key] = result
                 return result
-            names: dict[str, Type] = {**self._struct_types, **self._enums}
-            leaf = outer
-            while isinstance(leaf, PointerTypeSyntax | ArrayTypeSyntax | ConstTypeSyntax):
-                if isinstance(leaf, PointerTypeSyntax):
-                    leaf = leaf.pointee
-                elif isinstance(leaf, ArrayTypeSyntax):
-                    leaf = leaf.element_type
-                else:
-                    leaf = leaf.inner
-            if isinstance(leaf, NamedTypeSyntax) and leaf.name in self._aliases:
-                names[leaf.name] = self._ensure_alias(leaf.name)
-            self._resolved_types[key] = _resolve_program_type(
-                type_syntax,
-                names,
-                location,
-                lambda count: _evaluate_count(count, scopes or [], self, location),
-            )
+            if isinstance(type_syntax, NamedTypeSyntax) and type_syntax.name in self._aliases:
+                result = self._ensure_alias(type_syntax.name)
+            else:
+                try:
+                    result = resolve_type_syntax(
+                        type_syntax,
+                        {**self._struct_types, **self._enums},
+                        lambda count: _evaluate_count(count, scopes or [], self, location),
+                        lambda child: self.resolve(child, scopes),
+                    )
+                except TypeError:
+                    if not isinstance(type_syntax, NamedTypeSyntax):
+                        raise
+                    raise SemanticError(
+                        f"{location.line}:{location.column}: unknown type {type_syntax.name!r}"
+                    ) from None
+                if isinstance(result, FunctionType) and isinstance(result.result, ConstType):
+                    raise SemanticError(
+                        f"{location.line}:{location.column}: function pointer return cannot be const"
+                    )
+            self._resolved_types[key] = result
         return self._resolved_types[key]
 
     def function_abi(self, name: str) -> str:
@@ -391,7 +395,7 @@ class Analysis:
             return type_.width // 8
         if isinstance(type_, BoolType):
             return 1
-        if isinstance(type_, PointerType):
+        if isinstance(type_, PointerType | FunctionType):
             return 8
         if isinstance(type_, ArrayType):
             return type_.length * self.size_of(type_.element_type)
@@ -407,7 +411,7 @@ class Analysis:
             return type_.width // 8
         if isinstance(type_, BoolType):
             return 1
-        if isinstance(type_, PointerType):
+        if isinstance(type_, PointerType | FunctionType):
             return 8
         if isinstance(type_, ArrayType):
             return self.alignment_of(type_.element_type)
@@ -447,33 +451,6 @@ class _FlowOutcome(Enum):
 
 def _align_up(value: int, alignment: int) -> int:
     return (value + alignment - 1) // alignment * alignment
-
-
-def _resolve_program_type(
-    type_syntax: TypeSyntax,
-    struct_types: dict[str, Type],
-    fallback_location: SourceLocation,
-    resolve_count: Callable[[int | Expression | None], int] | None = None,
-) -> Type:
-    try:
-        return resolve_type_syntax(type_syntax, struct_types, resolve_count)
-    except TypeError:
-        named_syntax = type_syntax
-        while isinstance(
-            named_syntax, PointerTypeSyntax | ArrayTypeSyntax | ConstTypeSyntax
-        ):
-            if isinstance(named_syntax, ConstTypeSyntax):
-                named_syntax = named_syntax.inner
-            elif isinstance(named_syntax, PointerTypeSyntax):
-                named_syntax = named_syntax.pointee
-            else:
-                named_syntax = named_syntax.element_type
-        if not isinstance(named_syntax, NamedTypeSyntax):
-            raise
-        location = named_syntax.location or fallback_location
-        raise SemanticError(
-            f"{location.line}:{location.column}: unknown type {named_syntax.name!r}"
-        ) from None
 
 
 def _register_struct_types(
@@ -565,7 +542,7 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
         assert global_type is not None
         if not isinstance(
             unqualified(global_type),
-            IntegerType | BoolType | PointerType | ArrayType | StructType,
+            IntegerType | BoolType | PointerType | FunctionType | ArrayType | StructType,
         ):
             location = declaration.location
             raise SemanticError(
@@ -646,6 +623,9 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
             isinstance(function, ExternalFunctionDeclaration)
             and function.abi == "win64"
         ):
+            if isinstance(unqualified(signature.return_type), FunctionType):
+                location = function.location
+                raise SemanticError(f"{location.line}:{location.column}: win64 callback ABI unsupported")
             if isinstance(signature.return_type, StructType | ArrayType):
                 location = function.location
                 raise SemanticError(
@@ -661,6 +641,9 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
                 ),
                 start=1,
             ):
+                if isinstance(unqualified(parameter_type), FunctionType):
+                    loc = parameter.location
+                    raise SemanticError(f"{loc.line}:{loc.column}: win64 callback ABI unsupported")
                 if isinstance(unqualified(parameter_type), StructType | ArrayType):
                     location = parameter.location
                     raise SemanticError(
@@ -1849,16 +1832,40 @@ def _analyze_value(
         )
         return _record_expression_type(analysis, expression, field_type)
 
-    if isinstance(expression, CallExpression):
+    if isinstance(expression, FunctionReference):
+        location = expression.location
         signature = analysis.signature(expression.name)
         if signature is None:
-            location = expression.location
             raise SemanticError(
-                f"{location.line}:{location.column}: "
-                f"unknown function {expression.name!r}"
+                f"{location.line}:{location.column}: unknown function {expression.name!r}"
             )
-        function = signature.declaration
-        expected_count = len(signature.parameter_types)
+        decl = signature.declaration
+        if isinstance(decl, ExternalFunctionDeclaration) and decl.abi != "mylang":
+            raise SemanticError(
+                f"{location.line}:{location.column}: fnref requires the MyLang ABI"
+            )
+        return _record_expression_type(
+            analysis, expression, FunctionType(signature.parameter_types, signature.return_type)
+        )
+
+    if isinstance(expression, CallExpression):
+        location = expression.location
+        if expression.callee is not None:
+            callee = _analyze_expression(expression.callee, scopes, analysis, location)
+            if not isinstance(callee, FunctionType):
+                raise SemanticError(
+                    f"{location.line}:{location.column}: invoke requires a function pointer"
+                )
+            parameters, result = callee.parameters, callee.result
+        else:
+            signature = analysis.signature(expression.name)
+            if signature is None:
+                raise SemanticError(
+                    f"{location.line}:{location.column}: "
+                    f"unknown function {expression.name!r}"
+                )
+            parameters, result = signature.parameter_types, signature.return_type
+        expected_count = len(parameters)
         actual_count = len(expression.arguments)
         if actual_count != expected_count:
             location = expression.location
@@ -1867,13 +1874,8 @@ def _analyze_value(
                 f"function {expression.name!r} expects "
                 f"{expected_count} arguments, found {actual_count}"
             )
-        for index, (argument, parameter, parameter_type) in enumerate(
-            zip(
-                expression.arguments,
-                function.parameters,
-                signature.parameter_types,
-                strict=True,
-            ),
+        for index, (argument, parameter_type) in enumerate(
+            zip(expression.arguments, parameters, strict=True),
             start=1,
         ):
             argument_type = _analyze_expression(
@@ -1894,7 +1896,7 @@ def _analyze_value(
         return _record_expression_type(
             analysis,
             expression,
-            signature.return_type,
+            result,
         )
 
     if isinstance(expression, LengthExpression):

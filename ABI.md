@@ -280,3 +280,14 @@ Windows dependency. Variadic functions, floating-point values, and a stable
 external symbol contract are deliberately unspecified until those features exist.
 The current aggregate convention is internal and is not a C or Windows
 aggregate ABI.
+
+## Indirect MyLang calls
+
+A function pointer occupies eight bytes aligned to eight bytes. Global
+initializers use symbol relocations and runtime references take the address
+of the entry label. The compiler saves the target across argument evaluation
+and loads it into volatile r11 before the indirect call. The saved slot
+participates in stack alignment and is reclaimed by the caller. The register
+and stack arguments, hidden aggregate return address and result conventions
+are identical to a direct MyLang call. Cross-unit checks recurse through
+the parameter and result types, including referenced aggregate layouts.

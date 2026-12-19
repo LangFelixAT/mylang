@@ -13,6 +13,7 @@ from compiler.semantic import Analysis, SemanticError
 from compiler.types import (
     ArrayType,
     ConstType,
+    FunctionType,
     PointerType,
     StructLayout,
     StructType,
@@ -38,6 +39,10 @@ def signature(
     def visit(t: Type) -> None:
         if isinstance(t, ConstType):
             visit(t.inner)
+        elif isinstance(t, FunctionType):
+            visit(t.result)
+            for argument in t.parameters:
+                visit(argument)
         elif isinstance(t, PointerType):
             visit(t.pointee)
         elif isinstance(t, ArrayType):
