@@ -140,6 +140,18 @@ def native_smoke(source, work, compiler, version):
             cwd=work,
         )
         run(exe, cwd=work, expected=42, timeout=10)
+        reducer = work / f"reduce{mode}.exe"
+        run(
+            compiler,
+            "build",
+            *flags,
+            examples / "reduce" / "main.my",
+            examples / "reduce" / "fold.my",
+            "-o",
+            reducer,
+            cwd=work,
+        )
+        run(reducer, cwd=work, expected=42, timeout=10)
         wc = examples / "wc"
         counter = work / f"wc{mode}.exe"
         run(

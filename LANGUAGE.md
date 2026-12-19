@@ -1505,3 +1505,65 @@ unchanged.
 byte lengths and verifies a call inside a query has no side effects. It exits
 with code 42. [The test suite](tests/test_array_length.py) also checks
 diagnostics, static initialization, lexical shadowing and emitted assembly.
+
+## Hosted 1.0
+
+The numbered versions above describe implementation stages. The compiler
+package version follows the [hosted compatibility policy](CHANGELOG.md).
+The [reference](SPEC.md) takes precedence over historical descriptions.
+
+### Names and control flow
+
+A file-level `alias Row = [2]i64;` gives an existing type another spelling.
+Forward references resolve in declaration scope. Cycles are errors.
+An `enum State { Waiting, Reading, Done }` creates a distinct type.
+Select a member with `State::Reading`. The representation is unsigned 32-bit.
+Values outside the named members are possible. Declarations crossing unit boundaries
+must agree on member order.
+
+```text
+i64 classify(State value) {
+    switch (value) {
+        case State::Waiting: { return 0; }
+        case State::Reading: { return 1; }
+        default: { return 2; }
+    }
+}
+```
+
+Switch evaluates its selector once. Each arm has a braced scope and ends
+without falling through. Supply at least one case, use distinct constant
+labels, and put the optional default last. Inside a loop, `break` and
+`continue` retain their loop meanings. See [states.my](examples/states.my).
+
+### Passing behavior
+
+`fnptr(i64, i64):i64` describes a MyLang function taking two signed
+64-bit integers and returning one. Obtain a reference with `fnref(add)`
+and call it with `invoke(operation, 20, 22)`. The callee is evaluated
+before its arguments. The compiler checks the complete signature, including
+the result. This mechanism targets the MyLang ABI. Win64 imports cannot
+serve as these callbacks. See [callbacks.my](examples/callbacks.my).
+
+### Borrowing part of an array
+
+```text
+i64 main() {
+    [4]i64 data = [1, 20, 22, 4];
+    slice<i64> all = view(data);
+    slice<const i64> pair = view(all, 1, 2);
+    if (len(pair) != 2) { return 1; }
+    return pair[0] + pair[1];
+}
+```
+
+Use `view(array)` for a whole addressable array. In `view(base, start, count)`,
+the base can be an array or a slice. Both bounds are `u64`. The third argument counts elements.
+The view borrows its backing storage. Copies share that storage, and the
+owner must outlive every use. Bounds checks apply to the requested range
+and to indexed access. Raw pointer indexing remains unchecked.
+
+`len(sliceValue)` reads a runtime element count. The older `len(array)`
+is still a compile-time query with an unevaluated operand. Write
+`slice<const T>` to prevent writes through the view. Qualifying only the
+descriptor with `const` prevents rebinding it.

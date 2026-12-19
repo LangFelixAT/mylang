@@ -38,9 +38,9 @@ of temporary space for the native suite and raw Julia frames.
 2. Check valid and invalid sources. Confirm that a failing check returns 1
    and reports the offending line with a caret. Exercise typed IR emission
    and assembly generation.
-3. Build and execute the separate compilation example, the streaming word
+3. Build and execute the separate compilation and callback reduction examples, the streaming word
    counter and the standard library summary application at both optimization
-   levels. Check the first program's exit status, a binary input spanning
+   levels. Check both examples' exit status, a binary input spanning
    the 4096-byte read boundary, and exact console and file output.
 4. Compile the Julia renderer with optimization. Capture the full native
    byte stream, verify its SHA-256 digest and compare 100 pixels per frame

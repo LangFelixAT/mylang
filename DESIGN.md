@@ -1,4 +1,4 @@
-# MyLang design decisions
+# MyLang 1.0 design decisions
 
 This document distinguishes intentional language rules from temporary compiler
 limitations. The rules are part of the language unless a later documented
@@ -192,9 +192,7 @@ uses `ud2`. Indexed elements are places when their array base is a place, so raw
 unchecked access remains available explicitly by taking an element address and
 using pointers. Whole-array equality is not synthesized.
 
-Raw pointers carry an address and element type but no implied length; a future
-slice will pair a pointer with a
-length. Moving among these representations requires an explicit operation.
+Raw pointers have no implied length. A slice pairs a borrowed address with a runtime count. No array implicitly decays to either representation.
 
 Raw memory access is available through prefix pointer types such as `*i64`,
 address-of `&place`, and dereference `*pointer`. Raw pointers are typed numerical
@@ -344,20 +342,17 @@ that ordinary mutable arrays stay valid text.
 
 `[_]T` infers the outer length of a declaration from a literal/repetition,
 so programmers need not count UTF-8 bytes manually. It retains the explicit
-element type and leaves `[]T` available for a future slice decision. Inference
-does not change layout and does not extend to function or field contracts.
+element type. Inference preserves layout and applies only to declarations.
 
 `len(array)` exposes the outer count already present in the static type.
 It accepts mutable arrays because the count cannot change. Treating the
 operand as unevaluated avoids aggregate copies and hidden effects in type
 expressions. It also lets a program ask for `len(*p)` when `p` points to an
 array without accessing memory. Pointers to individual elements still have
-no recoverable count. A future slice with a runtime length will require a
-separate design decision.
+no recoverable count. A slice carries its own count, so len on a slice evaluates the descriptor at runtime.
 
 The compiler may pool literal bytes, so address identity is not a string
-comparison mechanism. Text algorithms, allocation, and runtime string
-abstractions remain standard-library work.
+comparison mechanism. The core library provides byte operations. Programs manage allocation and text encoding explicitly.
 
 ### For loops reuse existing statements and lexical scopes
 
@@ -378,6 +373,51 @@ needed for this feature. Code generation uses labels and jumps with the existing
 stack/call machinery; no iterator object, allocation, or calling-convention
 change is involved.
 
+## Hosted language and compiler decisions
+
+### Give values useful names without hiding conversions
+
+A transparent alias resolves in the file scope that declares it. Local
+shadowing at a use site cannot change the layout of an aliased type.
+The resolved type determines compatibility across source units. A named
+enum instead introduces a distinct type. Its ordered member list matters
+at the interface because reordering the names changes their numeric values.
+
+### Select one switch arm
+
+The selector is bound once so a call or memory read cannot repeat for
+each comparison. Mutually exclusive braced arms give every case a lexical
+scope. There is no implicit fallthrough and no new loop target. A break
+or continue in a switch refers to the enclosing loop.
+
+### Separate code addresses from data addresses
+
+A function pointer records a MyLang signature including its result type.
+The compiler resolves `fnref` against a function and checks the callee and
+arguments at `invoke`. Evaluating the callee first matters when an argument
+changes a global dispatch slot. Static tables of references need no heap
+allocation. Cross-ABI callbacks would also need argument adaptation and a
+platform entry convention, which are outside the hosted contract.
+
+### Borrow bounded storage explicitly
+
+A view of an addressable array borrows its original elements. Subviews
+retain the parent's element permissions. A range is valid when the start
+does not exceed the length and the count does not exceed the remaining
+length. This avoids overflow in the check for a large start or count.
+An empty range at the end is valid. The descriptor can be copied without
+copying data. The caller must keep the original storage alive. A successful
+bounds check cannot establish that the address is still valid.
+
+### Keep a reference path through the backend
+
+The default `-O0` path generates assembly from the checked syntax tree.
+Its IR dump shows the corresponding control flow. At `-O1`, the backend
+and IR printer use the optimized graph. Direct scalar definitions may
+disappear only if their values are dead and their evaluation can safely
+be removed. The [IR notes](docs/IR.md) explain what happens to calls,
+trapping operations, aliases and values at branch joins.
+
 ## Open design questions
 
 The direction above intentionally leaves these details unresolved until their
@@ -389,16 +429,13 @@ implementation milestone:
 - value-size queries and any broader array inference;
 - whether raw/multiline strings or interpolation justify additional syntax;
 - any future aggregate/pointer constexpr values and compile-time function execution;
-- whether `switch` or another multi-way control-flow construct belongs in the
-  language;
-- the semantics and syntax of enums, unions, function pointers, and type
-  aliases;
+- whether unions need explicit layout and active-member rules.
 - whether modules/imports should sit above explicit linkage declarations, and
   what visibility model they use across separately compiled source units;
 - the syntax and layout policy for packed data and foreign representations;
 - the explicit syntax and safety boundaries for inline assembly, symbol names,
   section placement, alignment, and special function-entry attributes;
-- the boundary between checked slice access and unchecked raw memory;
+- whether the compiler should diagnose escaping borrows.
 - the spelling and scope of any future `unsafe` regions.
 
 ## Temporary implementation boundaries
@@ -407,12 +444,12 @@ implementation milestone:
   values, including relocatable addresses of local or imported globals and
   static subobjects. Imports and exports use the MyLang data-layout contract;
   foreign data layouts are not implemented.
-- Win64 imports support scalar signatures only. Win64 exports, foreign
+- Win64 imports support scalar signatures only. Win64 exports and foreign
   aggregate ABI rules are not implemented.
 - Hosted output relies on Clang/LLD to assemble and link textual assembly.
 - The internal calling convention is not a Windows foreign-function interface.
-- Diagnostics stop after the first error and do not yet display source excerpts.
-- Optimization and debug-information generation are not implemented.
+- Diagnostics stop at the first error. Check and build show context when available.
+- Optimization is intraprocedural. Debug information is unavailable.
 
 These are engineering milestones, not desired permanent restrictions on the
 language.

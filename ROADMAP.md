@@ -88,84 +88,37 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 - Win64 exports, foreign aggregate layouts and ABI classification, and broader
   assembly interoperability.
 
-## 3. Language surface completion
+## 3. Hosted 1.0
 
-Settle a coherent kernel-capable source language before treating its syntax and
-type system as stable. Features are added only after their semantics and
-low-level costs are explicit.
+This milestone defines the first versioned Windows x64 contract. See the
+[specification](SPEC.md), [ABI](ABI.md) and [migration policy](CHANGELOG.md).
+The [acceptance ledger](V1.md) records evidence and outstanding release work.
 
-Const storage, pointer permissions, named compile-time scalar values, and
-text/byte/character literals are complete, as are C-style `for` loops.
-Fixed-size array lengths are available through `len(array)`. Type aliases
-and function pointers are the next planned additions.
-Ordinary const objects remain distinct from constexpr names.
+- Explicit linkage and checked cross-unit signatures.
+- Scoped constants, fixed-size array lengths and checked borrowed slices.
+- Transparent aliases, distinct enums and switch dispatch with scoped arms.
+- Typed MyLang function references and indirect calls.
+- Typed control flow, readable IR, reference and optimized code generation.
+- Optional core library units and a Windows I/O layer.
+- Native examples spanning callbacks, byte streams and file processing.
 
-- Const locals, parameters, globals, fields, and pointer permissions, including
-  read-only static storage and cross-unit acceptance coverage. (complete)
-- Typed integer/Boolean constexpr names, lexical scope, forward top-level
-  dependencies, constant-expression array lengths/repetition counts, and native
-  acceptance coverage. (complete)
-- UTF-8 text, arbitrary byte strings, explicitly zero-terminated text, fixed
-  character types, checked escapes, read-only static literal storage,
-  declaration-only outer array-length inference, and cross-unit native
-  acceptance coverage. (complete)
-- C-style `for` loops with optional clauses, scoped initialization, Boolean
-  conditions, existing statement actions, correct nested `break`/`continue`,
-  control-flow analysis, and native acceptance coverage. (complete)
-- Decide whether `switch` or other control-flow forms earn language support.
-- Fixed-size array length queries with compile-time checking, no operand
-  evaluation and native acceptance coverage. (complete)
-- Consider broader array inference when needed.
-- Decide the roles of enums and unions.
-- Define the boundary between checked slices and raw pointers.
-- Add function pointers and type aliases.
-- Decide whether modules/imports should provide higher-level source
-  organization beyond explicit import/export linkage.
-- Add the minimum explicit low-level facilities required by kernels, including
-  inline assembly and layout/section/alignment attributes.
-- Resolve the remaining open questions in `DESIGN.md` and close this phase with
-  comprehensive acceptance programs.
+## 4. Compiler hardening after 1.0
 
-This phase does not require copying every C feature. Its completion criterion is
-that normal applications, libraries, and kernel code no longer require expected
-major changes to the grammar or core type system.
+- Extend differential tests for optimization, especially around traps,
+  escaping addresses and ordered memory operations.
+- Measure runtime and code size separately from static IR counts. Improve
+  instruction selection and investigate register allocation.
+- Explore debug information and richer diagnostic recovery.
+- Evaluate proposed language additions against the 1.x compatibility
+  policy. Modules, unions, explicit foreign layouts and inline assembly
+  remain design questions.
 
-### Hosted compiler release boundary
+## 5. Library growth
 
-A hosted Windows preview can ship during phase 3. Its contract covers the
-documented source language, assembly output and native Windows x64 examples.
-Before tagging a preview, check a clean checkout with the documented Python
-and LLVM versions, run all compiler and native tests, reproduce the examples,
-and record installation steps, known limitations and breaking changes. In
-particular, version 41 reserves `len` as a keyword. The internal ABI and
-language surface can still change.
-
-A stable compiler requires the remaining phase 3 decisions and a versioned
-specification with the hardening work below. A freestanding target and a booting
-kernel have their own acceptance criteria in phases 6 and 7.
-
-## 4. Compiler hardening and optimization
-
-- Consolidate a stable versioned language specification.
-- Introduce a typed lower-level intermediate representation and explicit
-  control-flow representation where they make analysis and optimization clear.
-- Preserve a readable unoptimized mode as a correctness reference.
-- Establish representative benchmarks and assembly-quality regression tests.
-- Add constant folding, dead-code elimination, copy propagation, improved
-  instruction selection, register allocation, and later higher-level
-  optimizations incrementally.
-- Improve diagnostics and add debug information without weakening freestanding
-  behavior.
-
-## 5. Standard library
-
-- Build a freestanding core with no operating-system dependency or hidden
-  allocation.
-- Add memory, string/byte, slice, integer, and foundational algorithm support.
-- Keep hosted Windows facilities such as files, terminal I/O, processes, and
-  allocation in a separate platform layer.
-- Use real library programs to expose remaining language gaps and to guide
-  continued optimization with representative workloads.
+The current [core](stdlib/core/) operates on caller-owned storage. The
+[Windows layer](stdlib/windows/) handles synchronous I/O. Future work
+includes reusable algorithms, broader platform services and explicit
+allocation interfaces. Keep platform dependencies out of the core.
 
 ## 6. Freestanding target
 
