@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 
 from compiler.ast import Program
 from compiler.codegen import generate
+from compiler.diagnostics import format_diagnostic
 from compiler.interfaces import Interfaces
 from compiler.lexer import LexerError, tokenize
 from compiler.parser import ParserError, parse
@@ -28,12 +29,15 @@ class Unit:
     analysis: Analysis
 
 
-def check_units(sources: list[Path], *, library: bool) -> list[Unit]:
+def check_units(
+    sources: list[Path], *, library: bool, context: bool = True
+) -> list[Unit]:
     units = []
     interfaces = Interfaces()
     for source in sources:
         try:
-            program = parse(tokenize(source.read_text(encoding="utf-8-sig")))
+            text = source.read_text(encoding="utf-8-sig")
+            program = parse(tokenize(text))
             analysis = analyze(program, require_main=not library and len(sources) == 1)
             interfaces.add(source, program, analysis)
         except FileNotFoundError:
@@ -41,7 +45,12 @@ def check_units(sources: list[Path], *, library: bool) -> list[Unit]:
         except UnicodeDecodeError:
             raise DriverError(f"{source}: expected UTF-8 source") from None
         except (LexerError, ParserError, SemanticError) as error:
-            raise DriverError(f"{source}:{error}") from None
+            message = (
+                format_diagnostic(source, text, str(error))
+                if context
+                else f"{source}:{error}"
+            )
+            raise DriverError(message) from None
 
         units.append(Unit(source, program, analysis))
     if not library and not interfaces.has_main:
@@ -58,11 +67,18 @@ def prepare_output(output: Path, inputs: list[Path]) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
 
 
-def emit_assembly(unit: Unit, output: Path) -> None:
+def emit_assembly(
+    unit: Unit, output: Path, *, optimize: int = 0, ir: bool = False
+) -> None:
+    from compiler.ir import emit_ir
+
+    render = emit_ir if ir else generate
     prepare_output(output, [unit.source])
     with TemporaryDirectory(dir=output.parent) as tmp:
         staged = Path(tmp) / "unit.s"
-        staged.write_text(generate(unit.program, unit.analysis), encoding="utf-8")
+        staged.write_text(
+            render(unit.program, unit.analysis, optimize=optimize), encoding="utf-8"
+        )
         staged.replace(output)
 
 
@@ -90,7 +106,12 @@ def run_tool(name: str, *args: str | Path) -> None:
 
 
 def build(
-    units: list[Unit], output: Path, definitions: list[Path], links: list[Path]
+    units: list[Unit],
+    output: Path,
+    definitions: list[Path],
+    links: list[Path],
+    *,
+    optimize: int = 0,
 ) -> None:
     """Use one temporary directory per build, including the final link step."""
     if output.suffix.lower() != ".exe":
@@ -125,7 +146,10 @@ def build(
 
         for i, unit in enumerate(units):
             assembly = root / f"unit{i}.s"
-            assembly.write_text(generate(unit.program, unit.analysis), encoding="utf-8")
+            assembly.write_text(
+                generate(unit.program, unit.analysis, optimize=optimize),
+                encoding="utf-8",
+            )
             assemble(assembly)
         for link in links:
             if link.suffix.lower() == ".s":

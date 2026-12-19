@@ -66,6 +66,7 @@ from compiler.types import (
 )
 from compiler.constants import ScalarConstant, StaticImage, constant_image
 from compiler.semantic import Analysis, analyze
+from compiler.ir import Graph, Slot, lower
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
 _WIN64_ARGUMENT_REGISTERS = ("rcx", "rdx", "r8", "r9")
@@ -209,14 +210,21 @@ def _normalize_expression_result(
     return [*instructions, *_integer_normalization(analysis.type_of(expression))]
 
 
-def generate(program: Program, analysis: Analysis | None = None) -> str:
+def generate(
+    program: Program, analysis: Analysis | None = None, *, optimize: int = 0,
+) -> str:
     """Generate Intel-syntax x86-64 assembly for a complete program."""
 
+    if optimize not in (0, 1):
+        raise ValueError("optimization level must be 0 or 1")
     if analysis is None:
         analysis = analyze(program)
     label_ids = count()
     functions = [
-        _generate_function(function, label_ids, analysis)
+        _generate_function(
+            function, label_ids, analysis,
+            lower(function, analysis, optimize=1) if optimize else None,
+        )
         for function in program.functions
         if isinstance(function, Function)
     ]
@@ -349,6 +357,7 @@ def _generate_function(
     function: Function,
     label_ids: Iterator[int],
     analysis: Analysis,
+    graph: Graph | None = None,
 ) -> str:
     statements = function.body.statements
     allocator = _StackAllocator(analysis)
@@ -364,20 +373,37 @@ def _generate_function(
     }
     if hidden_return_offset is not None:
         local_offsets[_RETURN_POINTER_KEY] = hidden_return_offset
-    declaration_offsets = [
-        allocator.allocate(analysis.resolve(declaration.type_syntax))
-        for declaration in _variable_declarations(function.body)
-    ]
-    for expression in _block_expressions(function.body):
+    if graph is None:
+        declaration_offsets = [
+            allocator.allocate(analysis.resolve(declaration.type_syntax))
+            for declaration in _variable_declarations(function.body)
+        ]
+        expressions = _block_expressions(function.body)
+        slot_offsets = iter(declaration_offsets)
+        needs_call_frame = _block_contains_call(function.body)
+    else:
+        slots = {p: local_offsets[p.name] for p in graph.parameters}
+        live_expressions = []
+        for block in graph.blocks.values():
+            for op in block.body:
+                if op.target and op.target not in slots:
+                    slots[op.target] = allocator.allocate(op.target.type)
+                for value in op.inputs():
+                    if value.slot and value.slot not in slots:
+                        slots[value.slot] = allocator.allocate(value.slot.type)
+                    live_expressions.append(value.source)
+        expressions = iter(live_expressions)
+        needs_call_frame = any(isinstance(e, CallExpression) for e in live_expressions)
+
+    for expression in expressions:
         expression_type = analysis.type_of(expression)
         if _is_aggregate_type(expression_type) and isinstance(
             expression,
             StructLiteralExpression | ArrayLiteralExpression | CallExpression,
         ):
             local_offsets[id(expression)] = allocator.allocate(expression_type)
-    slot_offsets = iter(declaration_offsets)
     instructions: list[str] = []
-    needs_frame = bool(allocator.size) or _block_contains_call(function.body)
+    needs_frame = bool(allocator.size) or needs_call_frame
 
     if needs_frame:
         instructions.extend(
@@ -418,6 +444,12 @@ def _generate_function(
                     *_copy_aggregate_value(analysis.size_of(parameter_type)),
                 ]
             )
+
+    if graph is not None:
+        instructions.extend(
+            _generate_graph(graph, slots, local_offsets, label_ids, needs_frame, analysis)
+        )
+        statements = ()
 
     for statement in statements:
         if isinstance(statement, ConstantDeclaration):
@@ -553,6 +585,65 @@ def _generate_function(
     )
 
     return "\n".join([f"{function.name}:", body])
+
+
+class _IROffsets(dict[object, int]):
+    """Per-instruction lexical frame and folded subexpression values."""
+
+    def __init__(self, base: dict[object, int], folded: dict[int, ScalarConstant]):
+        super().__init__(base)
+        self.folded = folded
+
+
+def _generate_graph(
+    graph: Graph,
+    slots: dict[Slot, int],
+    base: dict[object, int],
+    label_ids: Iterator[int],
+    needs_frame: bool,
+    analysis: Analysis,
+) -> list[str]:
+    """Emit CFG edges directly, reusing the reference ABI and expression selector."""
+    labels = {i: f".Lbb{next(label_ids)}" for i in graph.blocks}
+    order = list(graph.blocks)
+    result = []
+    for pos, index in enumerate(order):
+        block = graph.blocks[index]
+        next_block = order[pos + 1] if pos + 1 < len(order) else None
+        result.append(f"{labels[index]}:")
+        for op in block.body:
+            offsets = _IROffsets(base, op.folded)
+            for value in op.inputs():
+                if value.slot:
+                    offsets[value.slot.name] = slots[value.slot]
+            if op.opcode == "branch":
+                result.extend(
+                    _generate_expression(op.roots[0].source, offsets, analysis, label_ids)
+                )
+                yes, no = block.successors
+                result.append("test rax, rax")
+                if next_block == yes:
+                    result.append(f"jz {labels[no]}")
+                else:
+                    result.append(f"jnz {labels[yes]}")
+                    if next_block != no:
+                        result.append(f"jmp {labels[no]}")
+            else:
+                # A declaration's initializer still sees the previous binding.
+                if op.opcode == "set":
+                    offsets[op.target.name] = slots[op.target]
+                storage = (slots[op.target],) if op.opcode == "init" else ()
+                result.extend(_generate_control_flow_block(
+                    Block((op.source,)), offsets, label_ids, iter(storage), needs_frame,
+                    None, None, analysis, new_scope=False,
+                ))
+        if len(block.successors) == 1 and block.successors[0] != next_block:
+            result.append(f"jmp {labels[block.successors[0]]}")
+        elif not block.successors and (
+            not block.body or block.body[-1].opcode != "return"
+        ):
+            result.append("ud2")
+    return result
 
 
 def _block_contains_call(block: Block) -> bool:
@@ -1751,6 +1842,11 @@ def _generate_expression(
     label_ids: Iterator[int],
     stack_depth: int = 0,
 ) -> list[str]:
+    if isinstance(local_offsets, _IROffsets):
+        folded = local_offsets.folded.get(id(expression))
+        if folded is not None:
+            return [f"mov rax, {int(folded.value)}"]
+
     if isinstance(expression, StringLiteral):
         return [f"lea rax, [rip + {analysis.literal_symbol(expression)}]"]
     if isinstance(expression, IntegerLiteral | CharacterLiteral):
