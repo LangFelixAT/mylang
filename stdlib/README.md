@@ -133,3 +133,5 @@ ranges, embedded NULs, malformed paths, a binary pipe larger than 128 KiB,
 and the signed and unsigned 64-bit boundaries. The core programs link
 without Windows import definitions. The reporting program uses only the
 seven imports listed in [kernel32.def](windows/kernel32.def).
+
+See the [build guide](../docs/build.md) for toolchain setup and diagnostics.

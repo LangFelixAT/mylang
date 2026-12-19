@@ -1,9 +1,9 @@
 # MyLang language notes
 
 This document records how the language evolved. The consolidated current
-language is specified in [SPEC.md](SPEC.md); calling details are in
-[ABI.md](ABI.md), and deliberate restrictions are recorded in
-[DESIGN.md](DESIGN.md).
+rules live in the [language specification](language-specification.md). See the
+[calling convention](calling-convention.md) and [design decisions](design.md)
+for implementation details and rationale.
 
 ## Goals
 
@@ -1501,16 +1501,16 @@ constant expressions and diagnoses circular dependencies. Generated code
 loads an immediate. Array storage, pointer representation and the ABI are
 unchanged.
 
-[The native example](examples/array_length.my) sums two rows, checks encoded
+[The native example](../examples/array_length.my) sums two rows, checks encoded
 byte lengths and verifies a call inside a query has no side effects. It exits
-with code 42. [The test suite](tests/test_array_length.py) also checks
+with code 42. [The test suite](../tests/test_array_length.py) also checks
 diagnostics, static initialization, lexical shadowing and emitted assembly.
 
 ## Hosted 1.0
 
 The numbered versions above describe implementation stages. The compiler
-package version follows the [hosted compatibility policy](CHANGELOG.md).
-The [reference](SPEC.md) takes precedence over historical descriptions.
+package version follows the [release numbering in the changelog](../CHANGELOG.md).
+The [reference](language-specification.md) takes precedence over historical descriptions.
 
 ### Names and control flow
 
@@ -1534,7 +1534,7 @@ i64 classify(State value) {
 Switch evaluates its selector once. Each arm has a braced scope and ends
 without falling through. Supply at least one case, use distinct constant
 labels, and put the optional default last. Inside a loop, `break` and
-`continue` retain their loop meanings. See [states.my](examples/states.my).
+`continue` retain their loop meanings. See [states.my](../examples/states.my).
 
 ### Passing behavior
 
@@ -1543,7 +1543,7 @@ labels, and put the optional default last. Inside a loop, `break` and
 and call it with `invoke(operation, 20, 22)`. The callee is evaluated
 before its arguments. The compiler checks the complete signature, including
 the result. This mechanism targets the MyLang ABI. Win64 imports cannot
-serve as these callbacks. See [callbacks.my](examples/callbacks.my).
+serve as these callbacks. See [callbacks.my](../examples/callbacks.my).
 
 ### Borrowing part of an array
 

@@ -349,7 +349,7 @@ It accepts mutable arrays because the count cannot change. Treating the
 operand as unevaluated avoids aggregate copies and hidden effects in type
 expressions. It also lets a program ask for `len(*p)` when `p` points to an
 array without accessing memory. Pointers to individual elements still have
-no recoverable count. A slice carries its own count, so len on a slice evaluates the descriptor at runtime.
+no recoverable count. A slice carries its own count, so `len` evaluates its descriptor at runtime.
 
 The compiler may pool literal bytes, so address identity is not a string
 comparison mechanism. The core library provides byte operations. Programs manage allocation and text encoding explicitly.
@@ -415,7 +415,7 @@ The default `-O0` path generates assembly from the checked syntax tree.
 Its IR dump shows the corresponding control flow. At `-O1`, the backend
 and IR printer use the optimized graph. Direct scalar definitions may
 disappear only if their values are dead and their evaluation can safely
-be removed. The [IR notes](docs/IR.md) explain what happens to calls,
+be removed. The [IR notes](optimization.md) explain what happens to calls,
 trapping operations, aliases and values at branch joins.
 
 ## Open design questions
@@ -440,8 +440,8 @@ implementation milestone:
 
 ## Temporary implementation boundaries
 
-- Globals support compile-time integer, Boolean, pointer, array, and structure
-  values, including relocatable addresses of local or imported globals and
+- Globals support integer, enum, Boolean, raw pointer, function pointer,
+  array and structure constants, including relocatable addresses of local or imported globals and
   static subobjects. Imports and exports use the MyLang data-layout contract;
   foreign data layouts are not implemented.
 - Win64 imports support scalar signatures only. Win64 exports and foreign
@@ -451,5 +451,4 @@ implementation milestone:
 - Diagnostics stop at the first error. Check and build show context when available.
 - Optimization is intraprocedural. Debug information is unavailable.
 
-These are engineering milestones, not desired permanent restrictions on the
-language.
+The [roadmap](roadmap.md) tracks work beyond the hosted release.

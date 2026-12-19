@@ -13,6 +13,7 @@ import sys
 import tempfile
 import tomllib
 import venv
+from zipfile import ZipFile
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,6 +86,16 @@ def build_wheel(source, work, version):
             f"Expected one mylang-compiler wheel at {version}, got {wheels}"
         )
     wheel = wheels[0]
+    with ZipFile(wheel) as package:
+        info = next(n for n in package.namelist() if n.endswith(".dist-info/METADATA"))
+        if b"License-Expression: MIT" not in package.read(info):
+            raise GateError("Wheel must advertise the MIT license")
+        license_path = info.removesuffix("METADATA") + "licenses/LICENSE"
+        if (
+            package.read(license_path).splitlines()
+            != (source / "LICENSE").read_bytes().splitlines()
+        ):
+            raise GateError("Wheel license differs from the repository")
     environment = work / "isolated"
     venv.create(environment, with_pip=False)
     scripts = environment / "Scripts"
@@ -128,6 +139,9 @@ def native_smoke(source, work, compiler, version):
         run(compiler, *flags, answer, "-o", assembly, cwd=work)
         if b"main:" not in assembly.read_bytes():
             raise GateError(f"Missing main label in {assembly}")
+        fib = work / f"fib{mode}.exe"
+        run(compiler, "build", *flags, examples / "fibonacci.my", "-o", fib, cwd=work)
+        run(fib, cwd=work, expected=55, timeout=10)
         exe = work / f"answer{mode}.exe"
         run(
             compiler,
@@ -235,7 +249,7 @@ def verify(work, expected_version, output):
         raise GateError("Native verification requires Windows x64 with 64-bit Python")
     for tool in ("git", "clang", "lld-link", "llvm-dlltool"):
         if not shutil.which(tool):
-            raise GateError(f"{tool} missing from PATH. See docs/VERIFICATION.md")
+            raise GateError(f"{tool} missing from PATH. See docs/verification.md")
     print(sys.version)
     print(run("clang", "--version", cwd=work).stdout.decode().strip())
     source = work / "source"

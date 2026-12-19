@@ -100,7 +100,7 @@ assembler or linker and never runs a MyLang program. Optional repetitions
 alternate level order after warmup and report median Python lowering time
 in microseconds, excluding parsing, type checking and counting.
 
-The table reports static counts for the default inputs, from O0 to O1.
+The table reports static counts for the default inputs, from `-O0` to `-O1`.
 Operations include branches and returns. Unconditional jumps are represented
 by graph edges alone. Value nodes include leaves and nested operands, with
 each folded subtree counted as one immediate.

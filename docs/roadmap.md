@@ -35,8 +35,7 @@ Each milestone should end with an executable example and automated tests.
 
 ## 2. Systems-language core
 
-The agreed semantic direction is recorded in [DESIGN.md](DESIGN.md); syntax and
-edge cases listed there as open remain to be decided at the relevant milestone.
+The [design notes](design.md) explain the language rules and open questions.
 
 - Machine integers: fixed-width signed and unsigned 8-, 16-, 32-, and 64-bit
   types, contextual literals, same-width bitcasts, lossless widening, and
@@ -91,8 +90,8 @@ edge cases listed there as open remain to be decided at the relevant milestone.
 ## 3. Hosted 1.0
 
 This milestone defines the first versioned Windows x64 contract. See the
-[specification](SPEC.md), [ABI](ABI.md) and [migration policy](CHANGELOG.md).
-The [acceptance ledger](V1.md) records evidence and outstanding release work.
+[specification](language-specification.md), [ABI](calling-convention.md) and [changelog](../CHANGELOG.md).
+The [verification guide](verification.md) describes the checks for a hosted release.
 
 - Explicit linkage and checked cross-unit signatures.
 - Scoped constants, fixed-size array lengths and checked borrowed slices.
@@ -115,10 +114,11 @@ The [acceptance ledger](V1.md) records evidence and outstanding release work.
 
 ## 5. Library growth
 
-The current [core](stdlib/core/) operates on caller-owned storage. The
-[Windows layer](stdlib/windows/) handles synchronous I/O. Future work
-includes reusable algorithms, broader platform services and explicit
-allocation interfaces. Keep platform dependencies out of the core.
+The [core library](../stdlib/README.md) already includes memory operations,
+byte searches, integer conversion, heapsort and binary search. The
+[Windows layer](../stdlib/windows/) handles synchronous I/O. Future work
+includes additional algorithms, platform services and explicit allocation
+interfaces. Keep platform dependencies out of the core.
 
 ## 6. Freestanding target
 

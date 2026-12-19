@@ -40,3 +40,5 @@ The renderer writes binary data to stdout, so use the script to capture it.
 The digest is a regression check for this exact configuration. If you change
 the equation or dimensions, update the reference calculation and verify the
 new output before replacing the digest.
+
+See the [build guide](../../docs/build.md) for toolchain setup and diagnostics.

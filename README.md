@@ -1,97 +1,101 @@
-# MyLang 1.0
+# MyLang
 
-MyLang is a small systems language with a Python compiler targeting Windows
-x64. Follow a program from source through typed control flow to readable
-assembly, or use LLVM to build a standalone console executable.
+[![Windows CI](https://github.com/LangFelixAT/mylang/actions/workflows/hosted.yml/badge.svg?branch=main)](https://github.com/LangFelixAT/mylang/actions/workflows/hosted.yml)
+[![Version](https://img.shields.io/badge/version-1.0.0-16766e)](CHANGELOG.md)
+[![Target](https://img.shields.io/badge/target-Windows_x64-284765)](docs/build.md)
+[![MIT](https://img.shields.io/badge/license-MIT-805320)](LICENSE)
 
-**Version 1.0.0** · The [acceptance ledger](V1.md) records the verified
-Windows build and test results. The scope is hosted Windows
-development. A freestanding target and a hobby operating system remain
-long-term goals.
+MyLang is a statically typed systems language with a handwritten compiler.
+It turns source into readable x86-64 assembly and builds native Windows
+programs. The compiler runs in Python. The executables run without it.
 
-[Language reference](SPEC.md) · [Calling convention](ABI.md) ·
-[Build guide](BUILD.md) · [Migration and compatibility](CHANGELOG.md)
+[Get started](docs/getting-started.md) · [Language reference](docs/language-specification.md) · [Compiler internals](docs/architecture.md) · [All documentation](docs/README.md)
 
-## Afterglow
+<p align="center">
+  <a href="examples/raytracer/README.md"><img width="424" src="docs/assets/afterglow.gif" alt="Five reflective spheres at sunset as the camera moves across a checkerboard"></a>
+</p>
 
-[Trace a ray through five mirrored spheres](examples/raytracer/README.md)
-and follow one lighting function from source to x86-64 assembly.
-The native program computes every pixel with fixed-point arithmetic.
+**[Afterglow](examples/raytracer/README.md)** uses fixed-point arithmetic for
+everything from camera motion to recursive reflections. Watch the little
+gold sphere in the chrome one. A MyLang executable computes every pixel.
+[View the shading code](examples/raytracer/scene.my) · [Still image](examples/raytracer/preview.png)
 
-[![Afterglow, rendered by MyLang](examples/raytracer/preview.png)](examples/raytracer/README.md)
+## Run a first program
 
-## Read the compiler's output
+The [Fibonacci example](examples/fibonacci.my) uses recursion and signed
+64-bit integers. The result is the process exit code.
 
-Python 3.12 or later is enough to check source and inspect the generated
-text. From the repository root, try the [diamond example](benchmarks/diamond.my).
-
-```powershell
-python -m compiler check benchmarks/diamond.my
-python -m compiler benchmarks/diamond.my --emit-ir -O0 -o build/before.ir
-python -m compiler benchmarks/diamond.my --emit-ir -O1 -o build/after.ir
-python -m compiler benchmarks/diamond.my -O1 -o build/diamond.s
-```
-
-Both branches compute 42. The conditional call changes a global. Which
-instructions can disappear while preserving that effect? The
-[optimizer walkthrough](docs/IR.md) follows the values through the join.
-
-## A dispatch table in MyLang
-
-```text
-alias Binary = fnptr(i64, i64):i64;
-const [2]Binary operations = [fnref(add), fnref(multiply)];
-
-i64 add(i64 a, i64 b) { return a + b; }
-i64 multiply(i64 a, i64 b) { return a * b; }
+```c
+i64 fibonacci(i64 n) {
+    if (n < 2) {
+        return n;
+    }
+    return fibonacci(n - 1) + fibonacci(n - 2);
+}
 
 i64 main() {
-    return invoke(operations[1], invoke(operations[0], 2, 4), 7);
+    return fibonacci(10);
 }
 ```
 
-The program computes (2 + 4) × 7. The compiler checks the signature of
-each function reference and each indirect call. The [full example](examples/callbacks.my)
-also passes the selected operation to another function.
-
-Explore [transparent aliases](examples/aliases.my), [enum dispatch](examples/states.my)
-and [checked borrowed slices](examples/slices.my). Fixed-width integers,
-explicit conversions, arrays, structs, raw pointers and typed atomic operations
-provide the lower-level building blocks.
-
-## Programs you can inspect
-
-| Program | What it exercises |
-| --- | --- |
-| [Sum and maximum](examples/reduce/main.my) | Choose a callback with a switch, then [fold a borrowed slice](examples/reduce/fold.my) across a source-unit boundary. |
-| [Streaming word counter](examples/wc/README.md) | Two source units share state across 4 KiB input chunks. |
-| [Measurement report](examples/stdlib/README.md) | Parse signed integers from a file and write the same CSV to a file and the console. |
-| [Julia set renderer](examples/julia/README.md) | Compute 180 frames with fixed-point arithmetic and stream the bytes through Windows APIs. |
-
-![Native Julia set sweep with a palette applied in Python](examples/julia/preview.gif)
-
-## Build a native filter
-
-Use Windows x64 with clang, lld-link and llvm-dlltool on PATH.
+With Python 3.12+ and Windows LLVM on PATH, run these commands in PowerShell
+from the repository root.
 
 ```powershell
-python -m compiler build examples/wc/main.my examples/wc/core.my --def examples/wc/kernel32.def -O1 -o build/wc.exe
+python -m compiler check examples/fibonacci.my
+python -m compiler build examples/fibonacci.my -O1 -o build/fib.exe
 if ($LASTEXITCODE -ne 0) { throw "Compilation failed" }
-python -c "import subprocess; subprocess.run(['build/wc.exe'], input=b'hello world\nagain', check=True)"
+.\build\fib.exe
+$LASTEXITCODE  # 55
 ```
 
-Expected output is `1 3 17` for one newline, three words and seventeen bytes.
-The generated program uses no Python or C runtime. Library sources and
-Windows imports are linked explicitly.
+Only have Python? [Inspect the IR and assembly](docs/getting-started.md)
+without installing LLVM. To install the `mylangc` command, run
+`python -m pip install .` inside a virtual environment.
 
-## Scope and development
+## Follow the compiler
 
-The hosted standard library covers [memory, bytes and integers](stdlib/core/)
-and [Windows I/O](stdlib/windows/). Programs manage storage and borrowed
-lifetimes themselves. The compiler cannot validate arbitrary raw addresses
-or prove that an external object matches its declaration.
+![The checked syntax tree goes directly to code generation at O0 or through an optimized graph at O1. Clang and LLD produce a Windows executable.](docs/assets/pipeline.svg)
 
-Start with the [design decisions](DESIGN.md) and [implementation history](LANGUAGE.md).
-The [tests](tests/) include feature checklists and native acceptance programs.
-Use [release verification](docs/VERIFICATION.md) for a clean wheel and
-native acceptance pass. See the [roadmap](ROADMAP.md) for future work.
+The default `-O0` path generates code directly from the checked syntax tree.
+At `-O1`, the compiler builds a typed control-flow graph, propagates constants
+and removes unreachable paths and unused computations when safe.
+
+For [`return 6 * 7;`](examples/return_42.my), the compiler can do the entire
+calculation before the program runs.
+
+| Stage | Output |
+| --- | --- |
+| Unoptimized IR | `return multiply(6:i64, 7:i64):i64` |
+| Optimized IR | `return 42:i64` |
+| Optimized instructions | `mov rax, 42` followed by `ret` |
+
+What happens when *both* branches compute 42 but evaluating the condition
+changes a global? The [optimizer walkthrough](docs/optimization.md) explains
+which operations survive and how to reproduce the measurements.
+
+## Explore the language
+
+| Example | What to look for |
+| --- | --- |
+| [Dispatch table](examples/callbacks.my) | Function signatures, static references and indirect calls |
+| [Sum and maximum](examples/reduce/main.my) | An enum switch selects a callback for a borrowed slice across two source files |
+| [Streaming word counter](examples/wc/README.md) | State carried across 4 KiB input chunks |
+| [Measurement report](examples/stdlib/README.md) | Parse integers and write a CSV using the [standard library](stdlib/README.md) |
+| [Julia sets](examples/julia/README.md) | Generate 180 frames with fixed-point arithmetic and verify the full output |
+
+<details>
+<summary>Watch the Julia set sweep</summary>
+
+![Julia set sweep with a palette applied in Python](examples/julia/preview.gif)
+
+</details>
+
+## Scope
+
+Version 1.0 targets hosted Windows x64. Programs manage their own memory.
+Slices check bounds, but the programmer must keep their backing storage alive.
+There is no floating-point type, garbage collector or freestanding target.
+A hobby operating system remains a [long-term goal](docs/roadmap.md).
+
+[Run the tests](docs/verification.md) · [Compatibility and migration](CHANGELOG.md) · [MIT license](LICENSE)

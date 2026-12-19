@@ -56,3 +56,5 @@ python -m pytest tests/test_wc.py
 The [native tests](../../tests/test_wc.py) pass both pipes and files to the
 executable. They check empty input, binary data, a split CRLF, words spanning
 multiple reads, long streams and failures on invalid handle permissions.
+
+See the [build guide](../../docs/build.md) for toolchain setup and diagnostics.

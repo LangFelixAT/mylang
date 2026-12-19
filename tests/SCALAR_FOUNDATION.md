@@ -81,11 +81,10 @@ Clang/LLD, and the Windows process loader, then requires exit code `42`.
 - [x] Unreachable source remains name- and type-checked:
   `test_unreachable_code_is_still_analyzed`.
 
-The non-returning infinite-loop case is intentionally not embedded in the native
-acceptance executable. Avira quarantined the larger no-runtime executable when it
-contained an unused explicit infinite loop. Its compiler behavior remains covered
-at the semantic seam, while the smaller `examples/foundations.my` provides a
-separate compilable example.
+[Semantic tests](test_semantic.py) check non-returning loops and distinguish
+reachable from unreachable breaks. [The foundations example](../examples/foundations.my)
+shows a non-returning function separately from the native acceptance program,
+which must terminate with exit code 42.
 
 ## Program and diagnostic contracts
 

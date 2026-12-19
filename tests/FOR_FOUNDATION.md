@@ -1,6 +1,6 @@
 # For-loop foundation acceptance
 
-Current syntax and semantics are specified in [SPEC.md](../SPEC.md). Permanent
+Current syntax and semantics are specified in [the language specification](../docs/language-specification.md). Permanent
 tests live in [test_for.py](test_for.py). Its native test compiles
 [for_foundation.my](programs/for_foundation.my) through the CLI, assembles and
 links without a standard library, then executes with result 42.

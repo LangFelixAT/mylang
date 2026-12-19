@@ -1,6 +1,6 @@
 # Verifying a hosted MyLang release
 
-Run these checks on Windows x64 from a Git checkout. Use 64-bit Python 3.12,
+Run the [release verifier](../tools/verify_release.py) on Windows x64 from the repository root. Use 64-bit Python 3.12,
 Git and Windows LLVM with Clang, LLD and llvm-dlltool. The compiler itself
 has no Python package dependencies. The release tool uses pip, setuptools
 and pytest from the Python environment that launches it.
@@ -8,12 +8,12 @@ and pytest from the Python environment that launches it.
 ```powershell
 Get-Command git, clang, lld-link, llvm-dlltool
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade "pip>=23" "setuptools>=77,<83" "pytest>=8,<10"
+.\.venv\Scripts\python.exe -m pip install --upgrade "pip>=23" "setuptools>=77.0.3,<83" "pytest>=8,<10"
 .\.venv\Scripts\python.exe tools/verify_release.py
 ```
 
-For the 1.0.0 release, require that exact project version and
-retain the wheel after all checks pass.
+For a 1.0.0 release, replace the last command above with the version-pinned
+invocation below. It retains the wheel after all checks pass.
 
 ```powershell
 git status --short
@@ -28,19 +28,20 @@ temporary trees for package construction and source tests. Use a clean
 checkout to verify only committed content. Reserve a few hundred megabytes
 of temporary space for the native suite and raw Julia frames.
 
-## Gates
+## What the verifier checks
 
 1. Confirm the Windows x64 environment, record the Python and Clang versions
    and check project metadata. Build a single wheel without package-index
-   access or a cached wheel. Install it without dependencies into a fresh
+   access or a cached wheel. Verify its MIT metadata and license text. Install it without dependencies into a fresh
    virtual environment. Run both the console command and the isolated
    Python module outside the checkout and compare their versions.
 2. Check valid and invalid sources. Confirm that a failing check returns 1
    and reports the offending line with a caret. Exercise typed IR emission
    and assembly generation.
-3. Build and execute the separate compilation and callback reduction examples, the streaming word
+3. Check that the [first program](getting-started.md) returns 55 at both levels.
+   Build and execute the separate compilation and callback reduction examples, the streaming word
    counter and the standard library summary application at both optimization
-   levels. Check both examples' exit status, a binary input spanning
+   levels. Check the first two programs’ exit codes, a binary input spanning
    the 4096-byte read boundary, and exact console and file output.
 4. Compile the Julia renderer with optimization. Capture the full native
    byte stream, verify its SHA-256 digest and compare 100 pixels per frame
@@ -59,8 +60,7 @@ not publish, tag, or change the checked-out branch.
 The [Windows workflow](../.github/workflows/hosted.yml) uses the same
 script on pushes, pull requests and manual runs. The runner must have
 Windows LLVM under Program Files. Successful workflows retain the wheel
-as a private repository workflow artifact for seven days, subject to the
-repository's access settings.
+as a workflow artifact for seven days, subject to repository access settings.
 
 ## Reading diagnostics
 

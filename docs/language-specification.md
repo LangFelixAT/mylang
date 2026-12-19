@@ -1,8 +1,8 @@
 # MyLang 1.0 language specification
 
 This document describes the language implemented by the current compiler.
-Historical development notes live in [LANGUAGE.md](LANGUAGE.md), while machine-
-level calling details live in [ABI.md](ABI.md).
+See the [language history](history.md) for earlier versions and the
+[calling convention](calling-convention.md) for machine-level details.
 
 ## Source text and tokens
 
@@ -21,7 +21,8 @@ may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `atomic_fetch_sub`, `atomic_fetch_and`, `atomic_fetch_or`, `atomic_fetch_xor`,
 `compiler_fence`, `thread_fence`, `relaxed`, `acquire`, `release`, `acq_rel`,
 `seq_cst`, `alias`, `enum`, `switch`, `case`, `default`, `fnptr`, `fnref`, `invoke`
-and `slice`. The built-in `view(...)` is contextual.
+and `slice`. The built-in `view(...)` is contextual. A variable or field may be
+named `view`, but a function cannot use that name.
 
 Quoted literals begin and end on the same source line. Double quotes produce
 byte arrays; single quotes produce fixed-type integer character values.
@@ -215,7 +216,7 @@ Character literals have fixed types: `'A'` is `u32` and `b'A'` is `u8`.
 Unlike contextual integer literals, they do not implicitly adopt a destination
 integer type. Ordinary explicit conversions apply.
 
-The current language has no target-sized integer aliases. On its sole x86-64
+The language provides no built-in target-sized integer aliases. On its sole x86-64
 target, object sizes, lengths, alignments, array indices, and numerical addresses
 use `u64`; signed address offsets use `i64`. A future target with another pointer
 width may motivate additional types, but does not change these fixed-width types.
@@ -505,7 +506,7 @@ mutate the source. Structure equality is not defined.
 Fields are laid out in declaration order. Each field begins at the next offset
 satisfying that field type's natural alignment. Padding may therefore occur
 between fields, and the final size is rounded up to the structure's maximum
-field alignment so arrays can later place consecutive elements correctly.
+field alignment so consecutive array elements remain correctly aligned.
 Nested structures use their own completed size and alignment. This natural
 x86-64 layout is deterministic but is not yet a stable foreign or packed layout.
 
@@ -551,8 +552,8 @@ Repetition counts retain ordinary expression rules.
 ### Array length
 
 For a fixed-size array, optionally const, `len(expression)` is a constant
-expression of type `u64`. Slice lengths instead use the runtime rules below. For `[N]T`, the result is
-`N`, including zero. It counts outer elements independently of byte size.
+expression of type `u64`. For `[N]T`, the result is `N`, including zero.
+[Slice lengths](#checked-borrowed-slices) use runtime evaluation. It counts outer elements independently of byte size.
 String literals count their encoded bytes, including the final zero of
 a `c` literal. A bare array literal lacks a destination type here. Bind it
 to a typed array first. Pointers carry no length. A pointer to an array
@@ -562,11 +563,11 @@ requires explicit dereference.
 const [_]u8 label = "é";
 constexpr u64 BYTES = len(label);   // 2
 [3][BYTES]u8 grid = [[0; BYTES]; 3];
-[ len(grid) ]u8 flags = [0; len(grid)];
+[len(grid)]u8 flags = [0; len(grid)];
 constexpr u64 WIDTH = len(grid[0]); // 2
 ```
 
-The compiler type-checks the operand in its lexical scope, including call
+For an array length query, the compiler type-checks the operand in its lexical scope, including call
 arguments, access permissions and known array bounds. It never evaluates
 the operand. No call, pointer load, volatile or atomic operation, dynamic
 bounds check or scalar arithmetic inside the operand executes. For example,
@@ -826,7 +827,7 @@ A scalar constant expression may recursively contain integer, character, and Boo
 literals, directly indexed string literals, and constexpr names; `-`, `~`, and `!`;
 every scalar arithmetic, bitwise, shift,
 comparison, equality, and logical operator; `bitcast`, `widen`, and
-`truncate`; and `sizeof`, `alignof` or `len`. It uses the same contextual typing,
+`truncate`; and `sizeof`, `alignof` or fixed-array `len`. It uses the same contextual typing,
 wrapping, division, remainder, shift, comparison, conversion, and evaluation
 rules as an ordinary runtime expression.
 
@@ -968,14 +969,14 @@ expressions cannot be statements.
 An external declaration names a function whose body is supplied as a linker
 symbol by separately assembled or compiled code. Its symbol name is the source
 identifier without mangling. `extern "mylang"` selects the internal MyLang
-calling convention, while `extern "win64"` selects the Windows x64 calling
-convention documented in `ABI.md`.
+calling convention, while `extern "win64"` selects the Windows x64
+[calling convention](calling-convention.md).
 
 Both forms participate in the same function namespace and type checking as a
-definition; a declaration and definition cannot share a name. Win64 signatures
-currently support fixed-width integers, `bool`, and raw pointers. Structures
-and arrays are rejected as Win64 parameters and returns until their platform
-ABI classification is implemented. An external declaration cannot provide the
+definition. Within one unit a declaration and definition cannot share a name. Win64 signatures
+support fixed-width integers, enums, `bool` and raw pointers. Structures,
+arrays, slices and MyLang function pointers cannot cross this boundary
+as direct parameters or return values. An external declaration cannot provide the
 hosted `main` definition.
 
 An ordinary function definition has internal linker visibility.
@@ -1017,7 +1018,7 @@ runtime initialization order.
 ## Diagnostics
 
 Invalid input is rejected by the lexer, parser, or semantic analyzer before
-assembly is emitted. Diagnostics use one-based `line:column` locations. Syntax
+assembly is emitted. Diagnostics with a source position use one-based `line:column` locations. Syntax
 errors name tokens using their source spelling, and operator type errors point to
 the responsible operator.
 
@@ -1051,7 +1052,7 @@ at least one case and at most one final default. Each body has its own scope
 and exits the switch automatically. A missing default permits execution to
 continue if no label matches. Break and continue target the enclosing loop.
 The parser lowers switches to a scoped binding and conditional branches.
-The keywords enum, switch, case and default are reserved from 1.0.
+The keywords `enum`, `switch`, `case` and `default` are reserved from 1.0.
 
 ## Typed function pointers
 
@@ -1066,8 +1067,8 @@ is evaluated once before the arguments, which are evaluated left to right.
 The ordinary argument count and type rules apply. Matching function pointers
 support runtime equality and inequality. Function pointers cannot be
 dereferenced as data pointers or used as Win64 callbacks. No closure
-environment is captured. See [callbacks.my](examples/callbacks.my).
-The words fnptr, fnref and invoke are reserved from 1.0.
+environment is captured. See [callbacks.my](../examples/callbacks.my).
+The words `fnptr`, `fnref` and `invoke` are reserved from 1.0.
 
 ## Checked borrowed slices
 
@@ -1077,7 +1078,8 @@ where source is an addressable array or a slice. Both bounds have type
 `u64` and count is measured in elements. Evaluation proceeds once in source
 order. A valid range requires `start <= len(source)` and
 `count <= len(source) - start`. This permits an empty range at the end and
-avoids overflow. The compiler rejects known out-of-range array bounds.
+avoids overflow. For arrays, the compiler diagnoses invalid ranges it can establish
+from integer literals, constexpr names and direct array-length queries.
 Invalid dynamic ranges and out-of-range indices trap with `ud2`.
 
 For a slice, `len(s)` evaluates its operand and returns a runtime `u64`.
@@ -1092,7 +1094,9 @@ backing storage alive and stable for every access. Returning a view of a
 local array or by-value array parameter leaves dangling storage. Bounds
 checks cannot detect stale pointers or corruption through raw memory.
 Descriptor fields are private. Raw pointers cannot supply a checked length.
+A view cannot borrow a temporary array returned by a call. A view expression
+and a slice length are ineligible for constant initialization.
 
-See [the two-unit reduction](examples/reduce/main.my) and its
-[fold implementation](examples/reduce/fold.my) for a borrowed input range
+See [the two-unit reduction](../examples/reduce/main.my) and its
+[fold implementation](../examples/reduce/fold.my) for a borrowed input range
 and a typed callback chosen by an enum switch.

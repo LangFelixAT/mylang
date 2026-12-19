@@ -1,6 +1,6 @@
 # Literal foundation acceptance
 
-The implemented rules live in [SPEC.md](../SPEC.md). The permanent regression
+The implemented rules live in [the language specification](../docs/language-specification.md). The permanent regression
 suite is [test_literals.py](test_literals.py). Its native acceptance test compiles
 [literal_library.my](programs/literal_library.my) and
 [literal_foundation.my](programs/literal_foundation.my) independently, links them,

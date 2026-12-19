@@ -1,17 +1,25 @@
 [project]
 name = "mylang-compiler"
 version = "1.0.0"
-description = "A small compiled x86-64 systems language built for learning"
+description = "A statically typed systems language with a handwritten optimizing compiler for Windows x64"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["compiler", "x86-64", "systems-programming"]
+
+[project.urls]
+Repository = "https://github.com/LangFelixAT/mylang"
+Documentation = "https://github.com/LangFelixAT/mylang/tree/main/docs"
+Changelog = "https://github.com/LangFelixAT/mylang/blob/main/CHANGELOG.md"
 
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project.scripts]

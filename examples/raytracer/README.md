@@ -13,7 +13,7 @@ compiler walkthrough, Python also draws typography and diagrams over the footage
 ## Reproduce the films
 
 From the repository root, use 64-bit Python 3.12 or newer on Windows x64 with
-Clang, LLD and llvm-dlltool available as in the [build guide](../../BUILD.md).
+Clang, LLD and llvm-dlltool available as in the [build guide](../../docs/build.md).
 The walkthrough uses Segoe UI and Consolas with DejaVu fallbacks.
 
 ```powershell

@@ -6,9 +6,8 @@ foreign-function interface.
 
 ## Values and return results
 
-Every integer type, `bool`, and raw pointer occupies one
-eight-byte machine word
-in the current internal convention and stack-frame implementation. Pointer
+Each integer, enum, Boolean, raw pointer and function pointer occupies one
+eight-byte word in the internal convention and stack-frame implementation. Pointer
 values are passed and returned like other 64-bit scalar values. Unsigned values
 narrower than 64 bits are zero-extended through the word; signed narrow values
 are sign-extended. Boolean values are normalized to `0` or `1`. Call arguments,
@@ -224,11 +223,12 @@ type.
 
 ## Separate source units
 
-The compiler emits one assembly file per MyLang source unit. A normal
-invocation requires and exports a valid hosted `main` definition; `--library`
-removes only the requirement that `main` exist and emits no implicit
-`.globl main` when it is absent. Each assembly file can be assembled to its own
-object file before linking.
+The compiler emits one assembly file per MyLang source unit. A hosted
+program needs exactly one `main` definition across the supplied units.
+Use `--library` with the single-source command or with `check` to allow a
+missing entry point. The [build driver](build.md) checks public declarations
+across the MyLang sources supplied together, including nested layouts.
+It assembles each unit into its own object before linking.
 
 Unmarked functions and globals become object-local symbols, so separate units
 may reuse their names without collision. Exported and imported symbols preserve
@@ -244,9 +244,10 @@ constructor, hidden startup function, or cross-unit initialization order.
 ## External Win64 symbols
 
 `extern "win64" T name(parameters);` imports an unmangled symbol using the
-Windows x64 calling convention. It currently accepts fixed-width integer,
-Boolean, and raw-pointer parameters and results. Structures and arrays are
-rejected until their Win64 classification and foreign layout are implemented.
+Windows x64 calling convention. It accepts fixed-width integers,
+enums, Booleans and raw pointers as arguments and results. Structures,
+arrays, slices and MyLang function pointers cannot be passed or returned
+directly through this interface.
 
 Arguments are evaluated from left to right and retained in canonical MyLang
 word form while the call is arranged. The first four arguments are placed in
@@ -286,7 +287,7 @@ aggregate ABI.
 A function pointer occupies eight bytes aligned to eight bytes. Global
 initializers use symbol relocations and runtime references take the address
 of the entry label. The compiler saves the target across argument evaluation
-and loads it into volatile r11 before the indirect call. The saved slot
+and loads it into volatile `r11` before the indirect call. The saved slot
 participates in stack alignment and is reclaimed by the caller. The register
 and stack arguments, hidden aggregate return address and result conventions
 are identical to a direct MyLang call. Cross-unit checks recurse through

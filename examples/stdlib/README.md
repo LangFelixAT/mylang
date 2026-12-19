@@ -57,3 +57,5 @@ of storage regardless of the input file size.
 
 The program only creates its output after validating the complete input.
 A second run in the same directory leaves the original CSV untouched.
+
+See the [build guide](../../docs/build.md) for toolchain setup and diagnostics.
