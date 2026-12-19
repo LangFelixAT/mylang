@@ -1,0 +1,44 @@
+// One byte per pixel, streamed to standard output in row-major order.
+extern "win64" u64 GetStdHandle(u32 kind);
+extern "win64" i32 WriteFile(u64 handle, *u8 bytes, u32 count, *u32 written, u64 async);
+
+constexpr i64 UNIT = 1 << 24;
+constexpr i64 SIDE = 768;
+constexpr i64 FRAMES = 180;
+constexpr i64 CX = -4 * UNIT / 5;
+
+u8 escape(i64 x, i64 y, i64 cy) {
+    for (u8 n = 0; n < 96; n = n + 1) {
+        i64 xx = x * x;
+        i64 yy = y * y;
+        if (xx + yy > 4 * UNIT * UNIT) {
+            return n;
+        }
+        y = ((2 * x * y) >> 24) + cy;
+        x = ((xx - yy) >> 24) + CX;
+    }
+    return 96;
+}
+
+i64 coordinate(i64 pixel) {
+    return (2 * pixel + 1 - SIDE) * 7 * UNIT / (4 * SIDE);
+}
+
+i64 main() {
+    u64 output = GetStdHandle(0xffff_fff5);
+    [768]u8 row = [0; 768];
+    u32 written = 0;
+    for (i64 frame = 0; frame < FRAMES; frame = frame + 1) {
+        i64 cy = (20 + frame) * UNIT / 1000;
+        for (i64 j = 0; j < SIDE; j = j + 1) {
+            i64 y = coordinate(j);
+            for (i64 i = 0; i < SIDE; i = i + 1) {
+                row[bitcast<u64>(i)] = escape(coordinate(i), y, cy);
+            }
+            if (WriteFile(output, &row[0], 768, &written, 0) == 0 || written != 768) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}

@@ -1,13 +1,39 @@
 # MyLang
 
-MyLang is a learning project: a small compiled systems language targeting
-x86-64, with the long-term goal of using it to build a hobby operating system.
+MyLang is a small systems language with a Python compiler that emits readable
+x86-64 assembly. Programs run as native Windows executables. My long-term goal
+is to write a hobby operating system in the language.
 
-The project intentionally starts in hosted mode. Early MyLang programs will run
-as normal Windows executables, giving the compiler a fast development and test
-cycle. A freestanding target, custom bootloader, and kernel will come later.
+## Drawing Julia sets with integers
 
-## Current status
+![Animated Julia sets rendered by a native MyLang program](examples/julia/preview.gif)
+
+The [Julia set example](examples/julia/) uses signed integers, shifts, loops,
+a fixed-size array and two Windows API calls. The executable computes one byte
+per pixel for 180 frames. Python verifies the results and applies the palette.
+
+On Windows x64 with Python 3.12+, Pillow and LLVM installed, run
+
+```powershell
+python examples/julia/render.py
+Start-Process build/julia/julia.gif
+```
+
+See the [build instructions](examples/julia/README.md) for dependencies and
+the [source](examples/julia/julia.my) for the fixed-point arithmetic.
+
+## How the compiler works
+
+The [lexer](compiler/lexer.py) and [parser](compiler/parser.py) build a syntax tree.
+[Semantic analysis](compiler/semantic.py) checks types, scopes and control flow.
+The [backend](compiler/codegen.py) emits assembly for Clang and LLD. The compiler
+itself has no third-party Python dependencies.
+
+MyLang currently targets hosted Windows. A freestanding target, bootloader
+and kernel are [future work](ROADMAP.md).
+
+<details>
+<summary>Implemented language features</summary>
 
 The compiler supports initialized and mutable signed and unsigned 8-, 16-, 32-,
 and 64-bit integers plus `bool`, contextual decimal, hexadecimal, and binary
@@ -75,7 +101,11 @@ while recursive fixed-array types add contiguous layout, complete and repetition
 literals, bounds-checked `u64` indexing, nested element places, zero-length
 arrays, and the same complete by-value behavior before programs are translated
 into textual x86-64 assembly. Compile-time `sizeof<T>()` and `alignof<T>()`
-queries expose every current type's deterministic layout as `u64`:
+queries expose every current type's deterministic layout as `u64`.
+
+</details>
+
+## Compile a program
 
 ```text
 i64 add(i64 left, i64 right) {
@@ -87,18 +117,6 @@ i64 main() {
     return add(20, 22);
 }
 ```
-
-The implemented pipeline is:
-
-```text
-MyLang source -> MyLang compiler -> x86-64 assembly -> assembler/linker -> executable
-```
-
-The planned development sequence is static data and linkage, completion of the
-source-language surface, specification hardening and compiler optimization, a
-freestanding core plus hosted standard-library layer, a freestanding target,
-and finally the bootloader and kernel. The detailed and current sequence lives
-in [ROADMAP.md](ROADMAP.md).
 
 Compile the comprehensive example to assembly with:
 
