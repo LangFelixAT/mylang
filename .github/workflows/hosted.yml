@@ -1,0 +1,43 @@
+name: Hosted Windows verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Locate Windows LLVM
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:ProgramFiles "LLVM\bin"
+          foreach ($tool in "clang", "lld-link", "llvm-dlltool") {
+            if (!(Test-Path (Join-Path $bin "$tool.exe"))) {
+              throw "Missing $tool.exe from the Windows runner's LLVM installation"
+            }
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+      - name: Install verification dependencies
+        run: python -m pip install --upgrade "pip>=23" "setuptools>=77,<83" "pytest>=8,<10"
+      - name: Build, install, exercise and test
+        run: python tools/verify_release.py --output dist
+      - name: Retain the checked wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: mylang-windows-x64-verified
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 7

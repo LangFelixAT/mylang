@@ -1,0 +1,29 @@
+// Both arms set the same scale. The optimizer can retain just the effectful call.
+i64 visits = 0;
+
+bool observe(i64 value) {
+    visits = visits + 1;
+    return value > 0;
+}
+
+i64 scaled(i64 value) {
+    i64 scale = 0;
+    if (observe(value)) {
+        scale = 6 * 7;
+    } else {
+        scale = 21 + 21;
+    }
+    i64 unused = value * 100;
+    if (scale == 42) {
+        return value * scale;
+    }
+    return 0;
+}
+
+i64 main() {
+    i64 result = scaled(1);
+    if (visits != 1) {
+        return 1;
+    }
+    return result;
+}
