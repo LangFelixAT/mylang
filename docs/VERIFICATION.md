@@ -12,7 +12,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe tools/verify_release.py
 ```
 
-For the 1.0.0 release candidate, require that exact project version and
+For the 1.0.0 release, require that exact project version and
 retain the wheel after all checks pass.
 
 ```powershell

@@ -13,10 +13,10 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           architecture: x64
@@ -35,7 +35,7 @@ jobs:
       - name: Build, install, exercise and test
         run: python tools/verify_release.py --expect-version 1.0.0 --output dist
       - name: Retain the checked wheel
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: mylang-windows-x64-verified
           path: dist/*.whl

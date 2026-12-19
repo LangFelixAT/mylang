@@ -1,9 +1,9 @@
 # Hosted compiler release notes
 
-## 1.0.0 release candidate
+## 1.0.0
 
 The hosted target is Windows x64. The [release ledger](V1.md) records
-outstanding gates. Version strings identify the candidate source and wheel.
+the native acceptance results and installed wheel checks.
 
 ### Changes since 0.2.0
 

@@ -4,8 +4,8 @@ MyLang is a small systems language with a Python compiler targeting Windows
 x64. Follow a program from source through typed control flow to readable
 assembly, or use LLVM to build a standalone console executable.
 
-**Release status** · The 1.0.0 source is a release candidate. The
-[acceptance ledger](V1.md) tracks verification. The scope is hosted Windows
+**Version 1.0.0** · The [acceptance ledger](V1.md) records the verified
+Windows build and test results. The scope is hosted Windows
 development. A freestanding target and a hobby operating system remain
 long-term goals.
 
