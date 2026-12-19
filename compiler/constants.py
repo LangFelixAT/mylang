@@ -518,10 +518,16 @@ def _validate_constant_expression(
     expression: Expression,
     context: ConstantContext,
 ) -> None:
+    if isinstance(expression, LengthExpression):
+        if not isinstance(context.type_of(expression.operand), ArrayType):
+            raise ConstantEvaluationError(
+                expression, "slice length is a runtime value",
+            )
+        return
     if isinstance(
         expression,
         IntegerLiteral | CharacterLiteral | StringLiteral
-        | BooleanLiteral | LayoutQueryExpression | LengthExpression | FunctionReference,
+        | BooleanLiteral | LayoutQueryExpression | FunctionReference,
     ):
         return
     if (

@@ -51,6 +51,9 @@ def _fold(
         return
     for child in v.operands:
         _fold(child, facts, analysis, folded)
+    if isinstance(expr, a.LengthExpression) and v.operands:
+        # A slice length reads the descriptor and evaluates its producer.
+        return
     if not isinstance(v.type, (IntegerType, BoolType)):
         return
     if isinstance(expr, a.BinaryExpression):

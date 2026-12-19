@@ -1,0 +1,9 @@
+alias Step = fnptr(i64, i64):i64;
+
+export "mylang" i64 fold(slice<const i64> values, Step step, i64 initial) {
+    i64 result = initial;
+    for (u64 i = 0; i < len(values); i = i + 1) {
+        result = invoke(step, result, values[i]);
+    }
+    return result;
+}

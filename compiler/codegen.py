@@ -50,6 +50,7 @@ from compiler.ast import (
     UnaryExpression,
     UnaryOperator,
     VariableDeclaration,
+    ViewExpression,
     VolatileLoadExpression,
     VolatileStoreStatement,
     WhileStatement,
@@ -63,12 +64,13 @@ from compiler.types import (
     IntegerType,
     PointerType,
     FunctionType,
+    SliceType,
     StructType,
     Type,
 )
 from compiler.constants import ScalarConstant, StaticImage, constant_image
 from compiler.semantic import Analysis, analyze
-from compiler.ir import Graph, Slot, lower
+from compiler.ir import Graph, Slot, children, lower
 
 _ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
 _WIN64_ARGUMENT_REGISTERS = ("rcx", "rdx", "r8", "r9")
@@ -106,78 +108,45 @@ def _variable_declarations(block: Block) -> Iterator[VariableDeclaration]:
             yield from _variable_declarations(statement.body)
 
 
-def _expression_tree(expression: Expression) -> Iterator[Expression]:
+def _expression_tree(expression: Expression, analysis: Analysis) -> Iterator[Expression]:
     yield expression
-    if isinstance(expression, BinaryExpression):
-        yield from _expression_tree(expression.left)
-        yield from _expression_tree(expression.right)
-    elif isinstance(expression, UnaryExpression | ConversionExpression):
-        yield from _expression_tree(expression.operand)
-    elif isinstance(expression, VolatileLoadExpression):
-        yield from _expression_tree(expression.pointer)
-    elif isinstance(expression, AtomicLoadExpression):
-        yield from _expression_tree(expression.pointer)
-    elif isinstance(expression, AtomicExchangeExpression):
-        yield from _expression_tree(expression.pointer)
-        yield from _expression_tree(expression.value)
-    elif isinstance(expression, AtomicCompareExchangeExpression):
-        yield from _expression_tree(expression.pointer)
-        yield from _expression_tree(expression.expected)
-        yield from _expression_tree(expression.desired)
-    elif isinstance(expression, AtomicFetchExpression):
-        yield from _expression_tree(expression.pointer)
-        yield from _expression_tree(expression.operand)
-    elif isinstance(expression, CallExpression):
-        if expression.callee is not None:
-            yield from _expression_tree(expression.callee)
-        for argument in expression.arguments:
-            yield from _expression_tree(argument)
-    elif isinstance(expression, StructLiteralExpression):
-        for initializer in expression.fields:
-            yield from _expression_tree(initializer.expression)
-    elif isinstance(expression, ArrayLiteralExpression):
-        for element in expression.elements:
-            yield from _expression_tree(element)
-    elif isinstance(expression, IndexExpression):
-        yield from _expression_tree(expression.base)
-        yield from _expression_tree(expression.index)
-    elif isinstance(expression, FieldAccessExpression):
-        yield from _expression_tree(expression.base)
+    for operand in children(expression, analysis):
+        yield from _expression_tree(operand, analysis)
 
 
-def _block_expressions(block: Block) -> Iterator[Expression]:
+def _block_expressions(block: Block, analysis: Analysis) -> Iterator[Expression]:
     for statement in block.statements:
         if isinstance(statement, VariableDeclaration):
-            yield from _expression_tree(statement.initializer)
+            yield from _expression_tree(statement.initializer, analysis)
         elif isinstance(statement, AssignmentStatement):
-            yield from _expression_tree(statement.target)
-            yield from _expression_tree(statement.expression)
+            yield from _expression_tree(statement.target, analysis)
+            yield from _expression_tree(statement.expression, analysis)
         elif isinstance(statement, VolatileStoreStatement):
-            yield from _expression_tree(statement.pointer)
-            yield from _expression_tree(statement.value)
+            yield from _expression_tree(statement.pointer, analysis)
+            yield from _expression_tree(statement.value, analysis)
         elif isinstance(statement, AtomicStoreStatement):
-            yield from _expression_tree(statement.pointer)
-            yield from _expression_tree(statement.value)
+            yield from _expression_tree(statement.pointer, analysis)
+            yield from _expression_tree(statement.value, analysis)
         elif isinstance(statement, ExpressionStatement | ReturnStatement):
-            yield from _expression_tree(statement.expression)
+            yield from _expression_tree(statement.expression, analysis)
         elif isinstance(statement, BlockStatement):
-            yield from _block_expressions(statement.body)
+            yield from _block_expressions(statement.body, analysis)
         elif isinstance(statement, IfStatement):
-            yield from _expression_tree(statement.condition)
-            yield from _block_expressions(statement.then_body)
+            yield from _expression_tree(statement.condition, analysis)
+            yield from _block_expressions(statement.then_body, analysis)
             if statement.else_body is not None:
-                yield from _block_expressions(statement.else_body)
+                yield from _block_expressions(statement.else_body, analysis)
         elif isinstance(statement, ForStatement):
             if statement.initializer is not None:
-                yield from _block_expressions(Block((statement.initializer,)))
+                yield from _block_expressions(Block((statement.initializer,)), analysis)
             if statement.condition is not None:
-                yield from _expression_tree(statement.condition)
+                yield from _expression_tree(statement.condition, analysis)
             if statement.update is not None:
-                yield from _block_expressions(Block((statement.update,)))
-            yield from _block_expressions(statement.body)
+                yield from _block_expressions(Block((statement.update,)), analysis)
+            yield from _block_expressions(statement.body, analysis)
         elif isinstance(statement, WhileStatement):
-            yield from _expression_tree(statement.condition)
-            yield from _block_expressions(statement.body)
+            yield from _expression_tree(statement.condition, analysis)
+            yield from _block_expressions(statement.body, analysis)
 
 
 def _is_unsigned_integer(type_: Type) -> bool:
@@ -382,9 +351,8 @@ def _generate_function(
             allocator.allocate(analysis.resolve(declaration.type_syntax))
             for declaration in _variable_declarations(function.body)
         ]
-        expressions = _block_expressions(function.body)
+        expressions = _block_expressions(function.body, analysis)
         slot_offsets = iter(declaration_offsets)
-        needs_call_frame = _block_contains_call(function.body)
     else:
         slots = {p: local_offsets[p.name] for p in graph.parameters}
         live_expressions = []
@@ -397,13 +365,32 @@ def _generate_function(
                         slots[value.slot] = allocator.allocate(value.slot.type)
                     live_expressions.append(value.source)
         expressions = iter(live_expressions)
-        needs_call_frame = any(isinstance(e, CallExpression) for e in live_expressions)
 
+    needs_call_frame = False
     for expression in expressions:
+        if isinstance(expression, CallExpression):
+            needs_call_frame = True
+            # Aggregate arguments travel as addresses. If a later expression
+            # can write through an alias, freeze the earlier value at its turn.
+            may_write = False
+            for i in reversed(range(len(expression.arguments))):
+                arg = expression.arguments[i]
+                arg_type = analysis.type_of(arg)
+                if may_write and _is_aggregate_type(arg_type):
+                    key = ("argument", id(expression), i)
+                    local_offsets[key] = allocator.allocate(arg_type)
+                if not may_write:
+                    may_write = any(
+                        isinstance(node, (
+                            CallExpression, AtomicExchangeExpression,
+                            AtomicCompareExchangeExpression, AtomicFetchExpression,
+                        ))
+                        for node in _expression_tree(arg, analysis)
+                    )
         expression_type = analysis.type_of(expression)
         if _is_aggregate_type(expression_type) and isinstance(
             expression,
-            StructLiteralExpression | ArrayLiteralExpression | CallExpression,
+            StructLiteralExpression | ArrayLiteralExpression | CallExpression | ViewExpression,
         ):
             local_offsets[id(expression)] = allocator.allocate(expression_type)
     instructions: list[str] = []
@@ -648,116 +635,6 @@ def _generate_graph(
         ):
             result.append("ud2")
     return result
-
-
-def _block_contains_call(block: Block) -> bool:
-    for statement in block.statements:
-        if isinstance(statement, VariableDeclaration) and _expression_contains_call(
-            statement.initializer
-        ):
-            return True
-        if isinstance(statement, AssignmentStatement) and (
-            _expression_contains_call(statement.target)
-            or _expression_contains_call(statement.expression)
-        ):
-            return True
-        if isinstance(statement, VolatileStoreStatement) and (
-            _expression_contains_call(statement.pointer)
-            or _expression_contains_call(statement.value)
-        ):
-            return True
-        if isinstance(statement, AtomicStoreStatement) and (
-            _expression_contains_call(statement.pointer)
-            or _expression_contains_call(statement.value)
-        ):
-            return True
-        if isinstance(statement, ExpressionStatement) and _expression_contains_call(
-            statement.expression
-        ):
-            return True
-        if isinstance(statement, ReturnStatement) and _expression_contains_call(
-            statement.expression
-        ):
-            return True
-        if isinstance(statement, BlockStatement) and _block_contains_call(
-            statement.body
-        ):
-            return True
-        if isinstance(statement, IfStatement):
-            if _expression_contains_call(statement.condition):
-                return True
-            if _block_contains_call(statement.then_body):
-                return True
-            if statement.else_body is not None and _block_contains_call(
-                statement.else_body
-            ):
-                return True
-        if isinstance(statement, ForStatement):
-            if statement.initializer is not None and _block_contains_call(
-                Block((statement.initializer,))
-            ):
-                return True
-            if statement.condition is not None and _expression_contains_call(
-                statement.condition
-            ):
-                return True
-            if statement.update is not None and _block_contains_call(
-                Block((statement.update,))
-            ):
-                return True
-            if _block_contains_call(statement.body):
-                return True
-        if isinstance(statement, WhileStatement):
-            if _expression_contains_call(statement.condition):
-                return True
-            if _block_contains_call(statement.body):
-                return True
-    return False
-
-
-def _expression_contains_call(expression: Expression) -> bool:
-    if isinstance(expression, CallExpression):
-        return True
-    if isinstance(expression, BinaryExpression):
-        return _expression_contains_call(expression.left) or _expression_contains_call(
-            expression.right
-        )
-    if isinstance(expression, ConversionExpression | UnaryExpression):
-        return _expression_contains_call(expression.operand)
-    if isinstance(expression, VolatileLoadExpression):
-        return _expression_contains_call(expression.pointer)
-    if isinstance(expression, AtomicLoadExpression):
-        return _expression_contains_call(expression.pointer)
-    if isinstance(expression, AtomicExchangeExpression):
-        return _expression_contains_call(
-            expression.pointer
-        ) or _expression_contains_call(expression.value)
-    if isinstance(expression, AtomicCompareExchangeExpression):
-        return (
-            _expression_contains_call(expression.pointer)
-            or _expression_contains_call(expression.expected)
-            or _expression_contains_call(expression.desired)
-        )
-    if isinstance(expression, AtomicFetchExpression):
-        return _expression_contains_call(
-            expression.pointer
-        ) or _expression_contains_call(expression.operand)
-    if isinstance(expression, FieldAccessExpression):
-        return _expression_contains_call(expression.base)
-    if isinstance(expression, StructLiteralExpression):
-        return any(
-            _expression_contains_call(initializer.expression)
-            for initializer in expression.fields
-        )
-    if isinstance(expression, ArrayLiteralExpression):
-        return any(
-            _expression_contains_call(element) for element in expression.elements
-        )
-    if isinstance(expression, IndexExpression):
-        return _expression_contains_call(expression.base) or _expression_contains_call(
-            expression.index
-        )
-    return False
 
 
 def _memory_width(type_: Type) -> int:
@@ -1037,6 +914,75 @@ def _generate_array_literal_into_local(
     return instructions
 
 
+def _checked_slice_offset(stride: int, trap: str) -> list[str]:
+    """Add rax elements to the address in r10 without wrapping a machine word."""
+    scale = [] if stride == 1 else [
+        f"mov rcx, {stride}",
+        "mul rcx",
+        f"jc {trap}",
+    ]
+    return [*scale, "add rax, r10", f"jc {trap}"]
+
+
+def _generate_view(
+    expression: ViewExpression,
+    local_offsets: dict[object, int],
+    analysis: Analysis,
+    label_ids: Iterator[int],
+    stack_depth: int,
+) -> list[str]:
+    # Evaluate and capture the source pair before either bound can modify it.
+    source = analysis.type_of(expression.source)
+    result = _generate_expression(
+        expression.source, local_offsets, analysis, label_ids, stack_depth,
+    )
+    if isinstance(source, ArrayType):
+        result.append(f"mov rcx, {source.length}")
+    else:
+        assert isinstance(source, SliceType)
+        result.extend(["mov rcx, qword ptr [rax + 8]", "mov rax, qword ptr [rax]"])
+    if expression.start is not None:
+        assert expression.count is not None
+        index = next(label_ids)
+        trap, done = f".Lview_trap{index}", f".Lview_done{index}"
+        result.extend([
+            "push rax",
+            "push rcx",
+            *_generate_expression(
+                expression.start, local_offsets, analysis, label_ids, stack_depth + 2,
+            ),
+            "push rax",
+            *_generate_expression(
+                expression.count, local_offsets, analysis, label_ids, stack_depth + 3,
+            ),
+            "pop rcx",  # start
+            "pop rdx",  # original length
+            "pop r10",  # original data
+            # start + count may wrap. Subtract only after checking start.
+            "cmp rcx, rdx",
+            f"ja {trap}",
+            "sub rdx, rcx",
+            "cmp rax, rdx",
+            f"ja {trap}",
+            "mov r11, rax",
+            "mov rax, rcx",
+            *_checked_slice_offset(analysis.size_of(source.element_type), trap),
+            "mov rcx, r11",
+            f"jmp {done}",
+            f"{trap}:",
+            "ud2",
+            f"{done}:",
+        ])
+    # The internal aggregate ABI represents a value by its temporary address.
+    result.extend([
+        _local_address(local_offsets[id(expression)], register="rdx"),
+        "mov qword ptr [rdx], rax",
+        "mov qword ptr [rdx + 8], rcx",
+        "mov rax, rdx",
+    ])
+    return result
+
+
 def _generate_index_address(
     expression: IndexExpression,
     base_instructions: list[str],
@@ -1046,6 +992,26 @@ def _generate_index_address(
     stack_depth: int,
 ) -> list[str]:
     base_type = analysis.type_of(expression.base)
+    if isinstance(base_type, SliceType):
+        index = next(label_ids)
+        trap, done = f".Lslice_trap{index}", f".Lslice_done{index}"
+        return [
+            *base_instructions,
+            "push qword ptr [rax]",
+            "push qword ptr [rax + 8]",
+            *_generate_expression(
+                expression.index, local_offsets, analysis, label_ids, stack_depth + 2,
+            ),
+            "pop rcx",
+            "pop r10",
+            "cmp rax, rcx",
+            f"jae {trap}",
+            *_checked_slice_offset(analysis.size_of(base_type.element_type), trap),
+            f"jmp {done}",
+            f"{trap}:",
+            "ud2",
+            f"{done}:",
+        ]
     if isinstance(base_type, ArrayType):
         element_type = base_type.element_type
         in_bounds_label = f".Lindex_in_bounds{next(label_ids)}"
@@ -1059,7 +1025,7 @@ def _generate_index_address(
         element_type = base_type.pointee
         bounds_check = []
     else:
-        raise TypeError("index base must have an array or pointer type")
+        raise TypeError("index base must have an array, slice or pointer type")
     element_size = analysis.size_of(element_type)
     scale = [] if element_size == 1 else [f"imul rax, {element_size}"]
     return [
@@ -1102,12 +1068,12 @@ def _generate_place_address(
             base_instructions = _generate_place_address(
                 expression.base, local_offsets, analysis, label_ids, stack_depth
             )
-        elif isinstance(base_type, PointerType):
+        elif isinstance(base_type, (PointerType, SliceType)):
             base_instructions = _generate_expression(
                 expression.base, local_offsets, analysis, label_ids, stack_depth
             )
         else:
-            raise TypeError("index base must have an array or pointer type")
+            raise TypeError("index base must have an array, slice or pointer type")
         return _generate_index_address(
             expression,
             base_instructions,
@@ -1861,8 +1827,18 @@ def _generate_expression(
     if isinstance(expression, BooleanLiteral):
         return [f"mov rax, {int(expression.value)}"]
 
+    if isinstance(expression, ViewExpression):
+        return _generate_view(expression, local_offsets, analysis, label_ids, stack_depth)
+
     if isinstance(expression, LengthExpression):
         array = analysis.type_of(expression.operand)
+        if isinstance(array, SliceType):
+            return [
+                *_generate_expression(
+                    expression.operand, local_offsets, analysis, label_ids, stack_depth,
+                ),
+                "mov rax, qword ptr [rax + 8]",
+            ]
         assert isinstance(array, ArrayType)
         return [f"mov rax, {array.length}"]
 
@@ -2053,6 +2029,14 @@ def _generate_expression(
                     stack_depth + index + int(has_hidden_return),
                 )
             )
+            offset = local_offsets.get(("argument", id(expression), index))
+            if offset is not None:
+                size = analysis.size_of(analysis.type_of(argument))
+                instructions.extend([
+                    _local_address(offset, register="rcx"),
+                    *_copy_aggregate_value(size),
+                    _local_address(offset),
+                ])
             instructions.append("push rax")
         argument_count = len(expression.arguments) + int(has_hidden_return)
         register_count = min(argument_count, len(_ARGUMENT_REGISTERS))

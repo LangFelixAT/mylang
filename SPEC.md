@@ -1,4 +1,4 @@
-# MyLang language specification
+# MyLang 1.0 language specification
 
 This document describes the language implemented by the current compiler.
 Historical development notes live in [LANGUAGE.md](LANGUAGE.md), while machine-
@@ -20,7 +20,8 @@ may also be Unicode alphanumeric characters. The reserved words are `i8`, `u8`,
 `atomic_exchange`, `atomic_compare_exchange`, `atomic_fetch_add`,
 `atomic_fetch_sub`, `atomic_fetch_and`, `atomic_fetch_or`, `atomic_fetch_xor`,
 `compiler_fence`, `thread_fence`, `relaxed`, `acquire`, `release`, `acq_rel`,
-and `seq_cst`.
+`seq_cst`, `alias`, `enum`, `switch`, `case`, `default`, `fnptr`, `fnref`, `invoke`
+and `slice`. The built-in `view(...)` is contextual.
 
 Quoted literals begin and end on the same source line. Double quotes produce
 byte arrays; single quotes produce fixed-type integer character values.
@@ -41,12 +42,16 @@ diagnostics, while its concrete type is determined during semantic analysis.
 ```text
 program              = { top_level }, EOF;
 top_level            = struct_definition | function
+                     | alias_declaration | enum_declaration
                      | constant_declaration
                      | global_variable_declaration
                      | external_global_declaration
                      | exported_global_definition
                      | external_function_declaration
                      | exported_function_definition;
+alias_declaration    = "alias", IDENTIFIER, "=", type, ";";
+enum_declaration     = "enum", IDENTIFIER, "{", IDENTIFIER,
+                       { ",", IDENTIFIER }, [ "," ], "}";
 struct_definition    = "struct", IDENTIFIER, "{",
                        { struct_field }, "}";
 struct_field         = type, IDENTIFIER, ";";
@@ -58,7 +63,9 @@ external_function_declaration =
 exported_function_definition =
                        "export", STRING, type, IDENTIFIER, "(",
                        [ parameter_list ], ")", block;
-type                 = "const", type | "*", type | array_type | scalar_type | IDENTIFIER;
+type                 = "const", type | "*", type | array_type | scalar_type
+                     | IDENTIFIER | function_pointer | "slice", "<", type, ">";
+function_pointer     = "fnptr", "(", [ type, { ",", type } ], ")", ":", type;
 array_type           = "[", (expression | "_"), "]", type;
 scalar_type          = "i8" | "u8" | "i16" | "u16"
                      | "i32" | "u32" | "i64" | "u64" | "bool";
@@ -79,7 +86,7 @@ statement            = variable_declaration | assignment_statement
                      | volatile_store_statement
                      | atomic_expression_statement
                      | atomic_store_statement | fence_statement
-                     | block | if_statement
+                     | block | if_statement | switch_statement
                      | while_statement | for_statement | return_statement
                      | break_statement | continue_statement;
 variable_declaration = type, IDENTIFIER, "=", expression, ";";
@@ -101,6 +108,9 @@ fence_action         = ("compiler_fence" | "thread_fence"), "(",
                        memory_order, ")";
 if_statement         = "if", "(", expression, ")", block,
                        [ "else", (if_statement | block) ];
+switch_statement     = "switch", "(", expression, ")", "{", case_clause,
+                       { case_clause }, [ "default", ":", block ], "}";
+case_clause          = "case", expression, ":", block;
 while_statement      = "while", "(", expression, ")", block;
 for_statement        = "for", "(", [ for_initializer ], ";",
                        [ expression ], ";", [ for_action ], ")", block;
@@ -135,6 +145,9 @@ primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | CHARACTER | BYTE_CHARACTER
                      | array_literal
                      | call_expression | struct_literal
+                     | IDENTIFIER, ":", ":", IDENTIFIER
+                     | "fnref", "(", IDENTIFIER, ")"
+                     | "view", "(", expression, [ ",", expression, ",", expression ], ")"
                      | conversion_expression | layout_query | length_query
                      | volatile_load_expression
                      | atomic_load_expression
@@ -142,7 +155,8 @@ primary              = INTEGER | "true" | "false" | IDENTIFIER
                      | atomic_compare_exchange_expression
                      | atomic_fetch_expression
                      | "(", expression, ")";
-call_expression      = IDENTIFIER, "(", [ argument_list ], ")";
+call_expression      = IDENTIFIER, "(", [ argument_list ], ")"
+                     | "invoke", "(", expression, { ",", expression }, ")";
 struct_literal       = IDENTIFIER, "{", [ field_initializer_list ], "}";
 field_initializer_list = field_initializer, { ",", field_initializer },
                          [ "," ];
@@ -536,8 +550,8 @@ Repetition counts retain ordinary expression rules.
 
 ### Array length
 
-`len(expression)` is a constant expression of type `u64`. Its operand must
-have a fixed-size array type, optionally const. For `[N]T`, the result is
+For a fixed-size array, optionally const, `len(expression)` is a constant
+expression of type `u64`. Slice lengths instead use the runtime rules below. For `[N]T`, the result is
 `N`, including zero. It counts outer elements independently of byte size.
 String literals count their encoded bytes, including the final zero of
 a `c` literal. A bare array literal lacks a destination type here. Bind it
@@ -1054,3 +1068,31 @@ support runtime equality and inequality. Function pointers cannot be
 dereferenced as data pointers or used as Win64 callbacks. No closure
 environment is captured. See [callbacks.my](examples/callbacks.my).
 The words fnptr, fnref and invoke are reserved from 1.0.
+
+## Checked borrowed slices
+
+A `slice<T>` refers to a contiguous range in existing storage. Construct a
+full slice with `view(array)` or a range with `view(source, start, count)`,
+where source is an addressable array or a slice. Both bounds have type
+`u64` and count is measured in elements. Evaluation proceeds once in source
+order. A valid range requires `start <= len(source)` and
+`count <= len(source) - start`. This permits an empty range at the end and
+avoids overflow. The compiler rejects known out-of-range array bounds.
+Invalid dynamic ranges and out-of-range indices trap with `ud2`.
+
+For a slice, `len(s)` evaluates its operand and returns a runtime `u64`.
+Indexing with `s[i]` requires a `u64` below this length and accesses the
+original element. A copy of the slice shares the same backing storage.
+Const arrays yield read-only elements. A `slice<T>` may be copied into a
+`slice<const T>`. This conversion cannot remove const or add it at arbitrary
+depth. A `const slice<T>` freezes only the descriptor.
+
+No allocation, reference counting or lifetime analysis occurs. Keep the
+backing storage alive and stable for every access. Returning a view of a
+local array or by-value array parameter leaves dangling storage. Bounds
+checks cannot detect stale pointers or corruption through raw memory.
+Descriptor fields are private. Raw pointers cannot supply a checked length.
+
+See [the two-unit reduction](examples/reduce/main.my) and its
+[fold implementation](examples/reduce/fold.my) for a borrowed input range
+and a typed callback chosen by an enum switch.

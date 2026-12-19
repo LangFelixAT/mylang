@@ -125,7 +125,7 @@ storage and emit `.extern name`. Exported definitions retain the same storage
 layout and emit `.globl name`. All forms preserve the exact source identifier
 without mangling.
 
-An aggregate—currently a structure or fixed-size array—occupies its natural
+An aggregate (structure, slice or fixed-size array) occupies its natural
 language-visible size and alignment in a stack frame. Aggregate expressions are
 lowered internally as addresses to stable stack or static storage. Copies move the
 complete aggregate representation. This includes structure padding, which has
@@ -291,3 +291,12 @@ participates in stack alignment and is reclaimed by the caller. The register
 and stack arguments, hidden aggregate return address and result conventions
 are identical to a direct MyLang call. Cross-unit checks recurse through
 the parameter and result types, including referenced aggregate layouts.
+
+## Slice layout
+
+A slice has size 16 and alignment 8. Byte offset 0 holds the first element
+address and offset 8 holds the unsigned 64-bit element count. A zero length
+does not imply a null address. Slices use aggregate argument and return rules.
+Copying a descriptor preserves the address and length without copying the
+elements. The element type, including const qualification, participates in
+cross-unit matching. The layout confers no Win64 by-value ABI support.

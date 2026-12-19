@@ -1,0 +1,21 @@
+// Borrow the middle of a buffer. Passing the slice copies only its descriptor.
+slice<i64> interior(slice<i64> values) {
+    return view(values, 1, len(values) - 2);
+}
+
+i64 sum(slice<const i64> values) {
+    i64 total = 0;
+    for (u64 i = 0; i < len(values); i = i + 1) {
+        total = total + values[i];
+    }
+    return total;
+}
+
+i64 main() {
+    [5]i64 buffer = [100, 10, 11, 12, 200];
+    slice<i64> middle = interior(view(buffer));
+    middle[1] = 20;
+    if (buffer[2] != 20) { return 1; }
+    if (len(view(middle, len(middle), 0)) != 0) { return 2; }
+    return sum(middle);
+}

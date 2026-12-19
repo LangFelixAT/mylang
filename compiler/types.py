@@ -8,6 +8,7 @@ from typing import TypeAlias
 
 from compiler.ast import (
     ArrayTypeSyntax,
+    SliceTypeSyntax,
     ConstTypeSyntax,
     Expression,
     FunctionTypeSyntax,
@@ -74,6 +75,17 @@ class StructType:
 
 
 @dataclass(frozen=True, slots=True)
+class SliceType(StructType):
+    """Borrowed, bounded storage with a compiler-owned descriptor layout."""
+
+    element_type: Type
+
+    def __init__(self, element_type: Type):
+        object.__setattr__(self, "name", f"slice<{format_type(element_type)}>")
+        object.__setattr__(self, "element_type", element_type)
+
+
+@dataclass(frozen=True, slots=True)
 class ConstType:
     """Read-only storage; its representation is identical to the inner type."""
 
@@ -108,6 +120,11 @@ def can_initialize(source: Type, target: Type) -> bool:
     """Allow a value copy or an immediate, never deep, pointer permission reduction."""
 
     source, target = unqualified(source), unqualified(target)
+    if isinstance(source, SliceType) and isinstance(target, SliceType):
+        return source == target or (
+            isinstance(target.element_type, ConstType)
+            and source.element_type == target.element_type.inner
+        )
     return source == target or (
         isinstance(source, PointerType)
         and isinstance(target, PointerType)
@@ -197,6 +214,8 @@ def resolve_type_syntax(
             return resolve_child(syntax)
         return resolve_type_syntax(syntax, named_types, resolve_count)
 
+    if isinstance(type_syntax, SliceTypeSyntax):
+        return SliceType(child(type_syntax.element_type))
     if isinstance(type_syntax, FunctionTypeSyntax):
         return FunctionType(tuple(child(t) for t in type_syntax.parameters), child(type_syntax.result))
     if isinstance(type_syntax, ConstTypeSyntax):

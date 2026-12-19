@@ -132,7 +132,14 @@ class FunctionTypeSyntax:
     location: SourceLocation
 
 
+@dataclass(frozen=True, slots=True)
+class SliceTypeSyntax:
+    element_type: TypeSyntax
+    location: SourceLocation
+
+
 TypeSyntax: TypeAlias = (
+    SliceTypeSyntax |
     FunctionTypeSyntax |
     NamedTypeSyntax | PointerTypeSyntax | ArrayTypeSyntax | ConstTypeSyntax
 )
@@ -260,6 +267,14 @@ class ConversionExpression:
 
 
 @dataclass(frozen=True, slots=True)
+class ViewExpression:
+    source: Expression
+    start: Expression | None
+    count: Expression | None
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class LengthExpression:
     operand: Expression
     location: SourceLocation
@@ -327,6 +342,7 @@ Expression: TypeAlias = (
     | BinaryExpression
     | UnaryExpression
     | ConversionExpression
+    | ViewExpression
     | LengthExpression
     | LayoutQueryExpression
     | VolatileLoadExpression

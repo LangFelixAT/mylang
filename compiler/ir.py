@@ -8,7 +8,7 @@ from typing import Iterator
 from compiler import ast as a
 from compiler.constants import ScalarConstant
 from compiler.semantic import Analysis, analyze
-from compiler.types import Type, format_type
+from compiler.types import SliceType, Type, format_type
 
 
 @dataclass(frozen=True)
@@ -21,9 +21,18 @@ class Slot:
         return f"%{self.name}.{self.index}"
 
 
-def children(e: a.Expression) -> tuple[a.Expression, ...]:
-    """Runtime operands only. len, sizeof and alignof do not evaluate operands."""
+def children(e: a.Expression, analysis: Analysis) -> tuple[a.Expression, ...]:
+    """Only slice lengths evaluate their operand. Fixed array lengths are static."""
     match e:
+        case a.LengthExpression():
+            if isinstance(analysis.type_of(e.operand), SliceType):
+                return (e.operand,)
+            return ()
+        case a.ViewExpression():
+            if e.start is None:
+                return (e.source,)
+            assert e.count is not None
+            return (e.source, e.start, e.count)
         case a.BinaryExpression():
             return (e.left, e.right)
         case a.UnaryExpression() | a.ConversionExpression():
@@ -124,7 +133,10 @@ class _Builder:
         ):
             slot = self.scope[e.name]
         return Value(
-            e, self.analysis.type_of(e), tuple(self.value(c) for c in children(e)), slot
+            e,
+            self.analysis.type_of(e),
+            tuple(self.value(c) for c in children(e, self.analysis)),
+            slot,
         )
 
     def branch(self, condition, yes, no):
@@ -274,7 +286,18 @@ def _describe(v, folded, analysis):
     if isinstance(e, a.FieldAccessExpression):
         op = f"field.{e.field}"
     if isinstance(e, a.LengthExpression):
-        op = f"len[{analysis.type_of(e.operand).length}]"
+        operand_type = analysis.type_of(e.operand)
+        op = (
+            "slice.len"
+            if isinstance(operand_type, SliceType)
+            else f"len[{operand_type.length}]"
+        )
+    if isinstance(e, a.ViewExpression):
+        op = "slice.view"
+    if isinstance(e, a.IndexExpression) and isinstance(
+        analysis.type_of(e.base), SliceType
+    ):
+        op = "slice.index"
     if isinstance(e, a.LayoutQueryExpression):
         op += f"[{format_type(analysis.resolve(e.type_syntax))}]"
     if isinstance(e, a.AtomicFetchExpression):

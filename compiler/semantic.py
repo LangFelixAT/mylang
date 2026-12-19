@@ -23,6 +23,7 @@ from compiler.types import (
     StructField,
     StructLayout,
     StructType,
+    SliceType,
     Type,
     format_type,
     resolve_type_syntax,
@@ -73,6 +74,7 @@ from compiler.ast import (
     LayoutOperator,
     LayoutQueryExpression,
     LengthExpression,
+    ViewExpression,
     MemoryOrder,
     NameExpression,
     Program,
@@ -356,6 +358,13 @@ class Analysis:
     def layout_of(self, type_: StructType) -> StructLayout:
         """Return the natural layout of a nominal structure type."""
 
+        if isinstance(type_, SliceType):
+            return StructLayout(
+                type_,
+                (StructField("data", PointerType(type_.element_type), 0),
+                 StructField("length", U64, 8)),
+                16, 8,
+            )
         name = type_.name
         if name in self._struct_layouts:
             return self._struct_layouts[name]
@@ -422,6 +431,8 @@ class Analysis:
     def field_of(self, type_: StructType, name: str) -> StructField | None:
         """Return a resolved field from a structure."""
 
+        if isinstance(type_, SliceType):
+            return None
         return self.layout_of(type_).field(name)
 
     def global_constant(self, name: str) -> ConstantValue:
@@ -574,6 +585,11 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
         globals_[declaration.name] = global_type
 
     for function in program.functions:
+        if function.name == "view":
+            loc = function.location
+            raise SemanticError(
+                f"{loc.line}:{loc.column}: view is reserved for slice construction"
+            )
         if function.name in globals_:
             location = function.location
             raise SemanticError(
@@ -1250,6 +1266,66 @@ def _analyze_loop_control(
         )
 
 
+def _known_bound(expression: Expression, analysis: Analysis) -> int | None:
+    if isinstance(expression, IntegerLiteral):
+        return expression.value
+    if isinstance(expression, LengthExpression):
+        queried = analysis.type_of(expression.operand)
+        if isinstance(queried, ArrayType):
+            return queried.length
+    if isinstance(expression, NameExpression):
+        constant = analysis.constant_reference(expression)
+        if constant is not None:
+            return int(constant.value)
+    return None
+
+
+def _analyze_view(
+    expression: ViewExpression, scopes: list[Scope], analysis: Analysis,
+) -> Type:
+    location = expression.location
+    source = _analyze_expression(expression.source, scopes, analysis, location)
+    if isinstance(source, ArrayType):
+        # Borrow the original storage, never a temporary returned aggregate.
+        place = _analyze_place(expression.source, scopes, analysis, location)
+        element = source.element_type
+        if isinstance(place, ConstType):
+            element = qualified(element)
+    elif isinstance(source, SliceType):
+        if expression.start is None:
+            raise SemanticError(
+                f"{location.line}:{location.column}: view of a slice requires start and count"
+            )
+        element = source.element_type
+    else:
+        raise SemanticError(
+            f"{location.line}:{location.column}: view requires an array or slice"
+        )
+
+    if expression.start is not None:
+        assert expression.count is not None
+        for label, bound in (("start", expression.start), ("count", expression.count)):
+            actual = _analyze_expression(bound, scopes, analysis, location, expected_type=U64)
+            if actual != U64:
+                raise SemanticError(
+                    f"{location.line}:{location.column}: view {label} must have type 'u64'"
+                )
+        if isinstance(source, ArrayType):
+            start = _known_bound(expression.start, analysis)
+            count = _known_bound(expression.count, analysis)
+            if (
+                (start is not None and start > source.length)
+                or (count is not None and count > source.length)
+                or (start is not None and count is not None and count > source.length - start)
+            ):
+                raise SemanticError(
+                    f"{location.line}:{location.column}: view range is outside "
+                    f"array type {format_type(source)!r}"
+                )
+
+    return _record_expression_type(analysis, expression, SliceType(element))
+
+
 def _analyze_index_expression(
     expression: IndexExpression,
     scopes: list[Scope],
@@ -1278,6 +1354,11 @@ def _analyze_index_expression(
         if isinstance(analysis.place_type(expression.base), ConstType):
             element_type = qualified(element_type)
         index_kind = "array"
+    elif isinstance(base_type, SliceType):
+        # Outer const freezes the descriptor. Only the element qualification
+        # governs writes through that descriptor.
+        element_type = base_type.element_type
+        index_kind = "slice"
     elif isinstance(base_type, PointerType):
         element_type = base_type.pointee
         index_kind = "pointer"
@@ -1304,17 +1385,7 @@ def _analyze_index_expression(
             f"{index_kind} index must have type 'u64', "
             f"found {format_type(index_type)!r}"
         )
-    known_index = None
-    if isinstance(expression.index, IntegerLiteral):
-        known_index = expression.index.value
-    elif isinstance(expression.index, LengthExpression):
-        queried = analysis.type_of(expression.index.operand)
-        assert isinstance(queried, ArrayType)
-        known_index = queried.length
-    elif isinstance(expression.index, NameExpression):
-        constant = analysis.constant_reference(expression.index)
-        if constant is not None:
-            known_index = int(constant.value)
+    known_index = _known_bound(expression.index, analysis)
     if (
         isinstance(base_type, ArrayType)
         and known_index is not None
@@ -1756,7 +1827,7 @@ def _analyze_value(
 
     if isinstance(expression, StructLiteralExpression):
         struct_type = analysis.resolve(expression.type_syntax, scopes)
-        if not isinstance(struct_type, StructType):
+        if not isinstance(struct_type, StructType) or isinstance(struct_type, SliceType):
             location = expression.location or error_location
             raise SemanticError(
                 f"{location.line}:{location.column}: "
@@ -1899,6 +1970,9 @@ def _analyze_value(
             result,
         )
 
+    if isinstance(expression, ViewExpression):
+        return _analyze_view(expression, scopes, analysis)
+
     if isinstance(expression, LengthExpression):
         operand = expression.operand
         if isinstance(operand, StringLiteral):
@@ -1910,10 +1984,10 @@ def _analyze_value(
             array = _analyze_expression(operand, scopes, analysis, expression.location)
             if isinstance(array, _ContextualInteger):
                 array = _resolve_contextual_integer(array, I64, analysis)
-            if not isinstance(array, ArrayType):
+            if not isinstance(array, ArrayType | SliceType):
                 loc = expression.location
                 raise SemanticError(
-                    f"{loc.line}:{loc.column}: len requires a fixed-size array, "
+                    f"{loc.line}:{loc.column}: len requires a fixed-size array or slice, "
                     f"found {format_type(array)!r}"
                 )
         return _record_expression_type(analysis, expression, U64)

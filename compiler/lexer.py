@@ -48,6 +48,7 @@ _KEYWORDS = {
     "to_address": TokenKind.TO_ADDRESS,
     "from_address": TokenKind.FROM_ADDRESS,
     "ptrcast": TokenKind.PTRCAST,
+    "slice": TokenKind.SLICE,
     "len": TokenKind.LEN,
     "sizeof": TokenKind.SIZEOF,
     "alignof": TokenKind.ALIGNOF,

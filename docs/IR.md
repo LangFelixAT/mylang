@@ -52,7 +52,9 @@ blocks are removed at either level. Block IDs can have gaps.
 - Operands are typed expression trees. Evaluation order, including short
   circuit behavior, remains part of each operation. Nested calls and memory
   accesses therefore matter even if a statement's result is unused.
-  The type-only operand of `len` is absent from the runtime tree.
+  The type-only operand of `len(array)` is absent from the runtime tree.
+  `slice.len` evaluates its descriptor at runtime. Checked `slice.view` and
+  `slice.index` retain their source, bounds and potential traps.
 - A `for` loop with an update sends `continue` to that update before the
   condition. A `while` loop sends it directly to the condition. A `break`
   edge exits the innermost loop.

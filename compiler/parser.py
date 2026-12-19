@@ -49,6 +49,8 @@ from compiler.ast import (
     LayoutOperator,
     LayoutQueryExpression,
     LengthExpression,
+    ViewExpression,
+    SliceTypeSyntax,
     MemoryOrder,
     IfStatement,
     NameExpression,
@@ -198,7 +200,7 @@ class ParserError(ValueError):
 
 class _Parser:
     def __init__(self, tokens: list[Token]) -> None:
-        self._tokens = tokens
+        self._tokens = list(tokens)
         self._current = 0
 
     def parse_program(self) -> Program:
@@ -439,6 +441,20 @@ class _Parser:
         return expression
 
     def _parse_type(self) -> TypeSyntax:
+        if self._check(TokenKind.SLICE):
+            start = self._advance()
+            self._consume(TokenKind.LESS)
+            element = self._parse_type()
+            # Nested type arguments may close with >>. Keep expression shifts
+            # untouched and never modify the caller's tokens.
+            if self._check(TokenKind.RIGHT_SHIFT):
+                close = self._peek()
+                self._tokens[self._current] = Token(
+                    TokenKind.GREATER, ">", close.line, close.column + 1,
+                )
+            else:
+                self._consume(TokenKind.GREATER)
+            return SliceTypeSyntax(element, SourceLocation(start.line, start.column))
         if self._check(TokenKind.FNPTR):
             start = self._advance()
             self._consume(TokenKind.LEFT_PAREN)
@@ -521,7 +537,7 @@ class _Parser:
                 continue
             break
         kind = self._tokens[index].kind
-        if kind is TokenKind.FNPTR or kind in _TYPE_KINDS:
+        if kind in {TokenKind.FNPTR, TokenKind.SLICE} or kind in _TYPE_KINDS:
             return True
         return kind is TokenKind.IDENTIFIER and (
             has_array_constructor
@@ -1149,6 +1165,12 @@ class _Parser:
                             break
                         self._advance()
                 self._consume(TokenKind.RIGHT_PAREN)
+                if token.lexeme == "view":
+                    if len(arguments) == 1:
+                        return ViewExpression(arguments[0], None, None, location)
+                    if len(arguments) == 3:
+                        return ViewExpression(*arguments, location)
+                    self._error(token, "view expects one or three arguments")
                 return CallExpression(
                     name=token.lexeme,
                     arguments=tuple(arguments),
