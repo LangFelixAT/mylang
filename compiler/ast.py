@@ -359,6 +359,13 @@ class VariableDeclaration:
 
 
 @dataclass(frozen=True, slots=True)
+class SwitchBinding(VariableDeclaration):
+    """Single evaluation of a selector, with case labels for static checks."""
+
+    labels: tuple[Expression, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ConstantDeclaration:
     """A typed compile-time name with no addressable storage."""
 
@@ -499,6 +506,13 @@ class ExternalFunctionDeclaration:
 
 
 @dataclass(frozen=True, slots=True)
+class EnumDeclaration:
+    name: str
+    members: tuple[str, ...]
+    location: SourceLocation
+
+
+@dataclass(frozen=True, slots=True)
 class AliasDeclaration:
     name: str
     target: TypeSyntax
@@ -512,3 +526,4 @@ class Program:
     globals: tuple[GlobalDeclaration, ...] = ()
     constants: tuple[ConstantDeclaration, ...] = ()
     aliases: tuple[AliasDeclaration, ...] = ()
+    enums: tuple[EnumDeclaration, ...] = ()

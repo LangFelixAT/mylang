@@ -1,0 +1,17 @@
+enum State { Waiting, Reading, Done }
+u64 calls = 0;
+State next() {
+    calls = calls + 1;
+    return State::Reading;
+}
+
+i64 main() {
+    switch (next()) {
+        case State::Waiting: { return 1; }
+        case State::Reading: {
+            if (calls == 1) { return 42; }
+            return 2;
+        }
+        default: { return 3; }
+    }
+}

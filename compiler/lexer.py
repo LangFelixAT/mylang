@@ -13,6 +13,10 @@ _HEXADECIMAL_DIGITS = frozenset("0123456789abcdefABCDEF")
 _KEYWORDS = {
     "const": TokenKind.CONST,
     "constexpr": TokenKind.CONSTEXPR,
+    "enum": TokenKind.ENUM,
+    "switch": TokenKind.SWITCH,
+    "case": TokenKind.CASE,
+    "default": TokenKind.DEFAULT,
     "alias": TokenKind.ALIAS,
     "struct": TokenKind.STRUCT,
     "extern": TokenKind.EXTERN,

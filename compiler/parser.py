@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from compiler.ast import (
     AliasDeclaration,
+    EnumDeclaration,
+    SwitchBinding,
     ForInitializer,
     ForStatement,
     ForUpdate,
@@ -203,8 +205,10 @@ class _Parser:
         globals_ = []
         constants = []
         aliases = []
+        enums = []
         while (
-            self._check(TokenKind.ALIAS)
+            self._check(TokenKind.ENUM)
+            or self._check(TokenKind.ALIAS)
             or self._check(TokenKind.STRUCT)
             or self._check(TokenKind.CONSTEXPR)
             or self._check(TokenKind.EXTERN)
@@ -212,7 +216,26 @@ class _Parser:
             or self._check(TokenKind.STAR)
             or self._starts_type()
         ):
-            if self._check(TokenKind.ALIAS):
+            if self._check(TokenKind.ENUM):
+                self._advance()
+                name = self._consume(TokenKind.IDENTIFIER)
+                self._consume(TokenKind.LEFT_BRACE)
+                members = []
+                while not self._check(TokenKind.RIGHT_BRACE):
+                    member = self._consume(TokenKind.IDENTIFIER)
+                    if member.lexeme in members:
+                        self._error(member, "duplicate enum member")
+                    members.append(member.lexeme)
+                    if not self._check(TokenKind.COMMA):
+                        break
+                    self._advance()
+                self._consume(TokenKind.RIGHT_BRACE)
+                if not members:
+                    self._error(name, "enum requires at least one member")
+                enums.append(EnumDeclaration(
+                    name.lexeme, tuple(members), SourceLocation(name.line, name.column)
+                ))
+            elif self._check(TokenKind.ALIAS):
                 self._advance()
                 name = self._consume(TokenKind.IDENTIFIER)
                 self._consume(TokenKind.EQUAL)
@@ -250,6 +273,7 @@ class _Parser:
             globals=tuple(globals_),
             constants=tuple(constants),
             aliases=tuple(aliases),
+            enums=tuple(enums),
         )
 
     def _parse_struct_definition(self) -> StructDefinition:
@@ -497,7 +521,39 @@ class _Parser:
         self._consume(TokenKind.RIGHT_BRACE)
         return Block(statements=tuple(statements))
 
+    def _parse_switch(self) -> BlockStatement:
+        """Lower to one temporary and mutually exclusive, scoped branches."""
+        token = self._advance()
+        location = SourceLocation(token.line, token.column)
+        name = f"$switch{self._current}"
+        self._consume(TokenKind.LEFT_PAREN)
+        selector = self._parse_expression()
+        self._consume(TokenKind.RIGHT_PAREN)
+        self._consume(TokenKind.LEFT_BRACE)
+        cases = []
+        while self._check(TokenKind.CASE):
+            case = self._advance()
+            value = self._parse_expression()
+            self._consume(TokenKind.COLON)
+            cases.append((SourceLocation(case.line, case.column), value, self._parse_block()))
+        if not cases:
+            self._error(self._peek(), "switch requires at least one case")
+        tail = None
+        if self._check(TokenKind.DEFAULT):
+            self._advance()
+            self._consume(TokenKind.COLON)
+            tail = self._parse_block()
+        self._consume(TokenKind.RIGHT_BRACE)
+        binding = SwitchBinding(name, NamedTypeSyntax(name, location), selector,
+                                location, tuple(label for _,label,_ in cases))
+        for loc, label, body in reversed(cases):
+            condition = BinaryExpression(NameExpression(name, loc), BinaryOperator.EQUAL, label, loc)
+            tail = Block((IfStatement(condition, body, tail, loc),))
+        return BlockStatement(Block((binding, *tail.statements)), location)
+
     def _parse_statement(self) -> Statement:
+        if self._check(TokenKind.SWITCH):
+            return self._parse_switch()
         if self._check(TokenKind.CONSTEXPR):
             return self._parse_constant_declaration()
         if self._check(TokenKind.LEFT_BRACE):
@@ -1065,6 +1121,11 @@ class _Parser:
                     arguments=tuple(arguments),
                     location=location,
                 )
+            if self._check(TokenKind.COLON) and self._tokens[self._current+1].kind is TokenKind.COLON:
+                self._advance()
+                self._advance()
+                member = self._consume(TokenKind.IDENTIFIER)
+                return NameExpression(f"{token.lexeme}::{member.lexeme}", location)
             return NameExpression(
                 name=token.lexeme,
                 location=location,

@@ -39,6 +39,13 @@ class IntegerType:
 
 
 @dataclass(frozen=True, slots=True)
+class EnumType(IntegerType):
+    """Nominal 32-bit unsigned integer with named discriminants."""
+
+    members: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class BoolType:
     """The Boolean value type."""
 

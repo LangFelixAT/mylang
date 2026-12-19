@@ -1019,3 +1019,22 @@ pointers, are errors. Recursive structures still use nominal struct names.
 Alias names disappear before ABI comparison and code generation. Aliases do
 not remove const permissions or create overloads. They are local to each
 source unit. The keyword `alias` is reserved from 1.0.
+
+## Integer enums and switches
+
+Declare an enum at file scope using `enum State { Waiting, Reading, Done }`.
+Its members are distinct names such as `State::Reading`, numbered from zero
+in declaration order. The representation is an unsigned 32-bit integer.
+Like other machine integers these are open sets of values, allowing contextual
+literals and same-type arithmetic. Distinct enum types and plain u32 require
+explicit conversions. The member list is part of the MyLang interface.
+An alias can name the type. Qualify members with the defining enum's name.
+
+A switch uses `switch (value) { case State::Reading: { ... } default: { ... } }`.
+The expression must yield an integer, enum or bool and runs once. Each case
+requires a constant of that type. Duplicate values are errors. There must be
+at least one case and at most one final default. Each body has its own scope
+and exits the switch automatically. A missing default permits execution to
+continue if no label matches. Break and continue target the enclosing loop.
+The parser lowers switches to a scoped binding and conditional branches.
+The keywords enum, switch, case and default are reserved from 1.0.

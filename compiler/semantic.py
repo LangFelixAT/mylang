@@ -17,6 +17,7 @@ from compiler.types import (
     U64,
     ArrayType,
     BoolType,
+    EnumType,
     IntegerType,
     PointerType,
     StructField,
@@ -81,6 +82,7 @@ from compiler.ast import (
     ArrayTypeSyntax,
     StructDefinition,
     AliasDeclaration,
+    SwitchBinding,
     StructLiteralExpression,
     TypeSyntax,
     UnaryExpression,
@@ -123,6 +125,7 @@ class Analysis:
     _resolving_constants: set[str] = field(default_factory=set)
     _struct_definitions: dict[str, StructDefinition] = field(default_factory=dict)
     _resolving_layouts: set[str] = field(default_factory=set)
+    _enums: dict[str, EnumType] = field(default_factory=dict)
     _aliases: dict[str, AliasDeclaration] = field(default_factory=dict)
     _resolving_aliases: set[str] = field(default_factory=set)
     _resolved_types: dict[int, Type] = field(default_factory=dict)
@@ -319,7 +322,7 @@ class Analysis:
                     result = qualified(result)
                 self._resolved_types[key] = result
                 return result
-            names: dict[str, Type] = dict(self._struct_types)
+            names: dict[str, Type] = {**self._struct_types, **self._enums}
             leaf = outer
             while isinstance(leaf, PointerTypeSyntax | ArrayTypeSyntax | ConstTypeSyntax):
                 if isinstance(leaf, PointerTypeSyntax):
@@ -532,8 +535,16 @@ def analyze(program: Program, *, require_main: bool = True) -> Analysis:
         occupied_names.add(declaration.name)
         analysis._constant_declarations[declaration.name] = declaration
     _register_struct_types(program.structs, analysis)
+    for enum in program.enums:
+        if enum.name in analysis._enums or enum.name in analysis._struct_types:
+            loc = enum.location
+            raise SemanticError(f"{loc.line}:{loc.column}: duplicate type {enum.name!r}")
+        type_ = EnumType(32, False, enum.name, enum.members)
+        analysis._enums[enum.name] = type_
+        for value, member in enumerate(enum.members):
+            analysis._named_constants[f"{enum.name}::{member}"] = ScalarConstant(type_, value)
     for alias in program.aliases:
-        if alias.name in analysis._aliases or alias.name in analysis._struct_types:
+        if alias.name in analysis._aliases or alias.name in analysis._struct_types or alias.name in analysis._enums:
             loc = alias.location
             raise SemanticError(f"{loc.line}:{loc.column}: duplicate type {alias.name!r}")
         analysis._aliases[alias.name] = alias
@@ -985,6 +996,26 @@ def _analyze_variable_declaration(
         raise SemanticError(
             f"{location.line}:{location.column}: duplicate variable {statement.name!r}"
         )
+    if isinstance(statement, SwitchBinding):
+        loc = statement.location
+        selector = _analyze_expression(statement.initializer, scopes, analysis, loc)
+        if isinstance(selector, _ContextualInteger):
+            selector = _resolve_contextual_integer(selector, I64, analysis)
+        if not isinstance(selector, IntegerType | BoolType):
+            raise SemanticError(f"{loc.line}:{loc.column}: switch requires integer, enum or bool")
+        seen = set()
+        for label in statement.labels:
+            pos = getattr(label, "location", None) or loc
+            actual = _analyze_expression(label, scopes, analysis, pos, expected_type=selector)
+            if actual != selector:
+                raise SemanticError(f"{pos.line}:{pos.column}: case type differs from selector")
+            value = _evaluate_required_constant(label, analysis, pos, "case label")
+            if value.bits in seen:
+                raise SemanticError(f"{pos.line}:{pos.column}: duplicate case value")
+            seen.add(value.bits)
+        analysis._resolved_types[id(statement.type_syntax)] = selector
+        current_scope[statement.name] = selector
+        return
     declared_type = analysis.resolve(
         statement.type_syntax, scopes, initializer=statement.initializer,
     )
