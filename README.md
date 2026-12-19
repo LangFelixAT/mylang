@@ -12,6 +12,14 @@ long-term goals.
 [Language reference](SPEC.md) · [Calling convention](ABI.md) ·
 [Build guide](BUILD.md) · [Migration and compatibility](CHANGELOG.md)
 
+## Afterglow
+
+[Trace a ray through five mirrored spheres](examples/raytracer/README.md)
+and follow one lighting function from source to x86-64 assembly.
+The native program computes every pixel with fixed-point arithmetic.
+
+[![Afterglow, rendered by MyLang](examples/raytracer/preview.png)](examples/raytracer/README.md)
+
 ## Read the compiler's output
 
 Python 3.12 or later is enough to check source and inspect the generated
