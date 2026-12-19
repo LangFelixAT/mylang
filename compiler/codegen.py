@@ -768,6 +768,8 @@ def _generate_struct_literal_into_local(
     analysis: Analysis,
     label_ids: Iterator[int],
     field_base: int = 0,
+    *,
+    stack_depth: int,
 ) -> list[str]:
     if not isinstance(expression, StructLiteralExpression):
         raise TypeError("struct values currently require a struct literal initializer")
@@ -789,6 +791,7 @@ def _generate_struct_literal_into_local(
                         local_offsets,
                         analysis,
                         label_ids,
+                        stack_depth,
                     ),
                     _local_address(
                         offset,
@@ -808,7 +811,7 @@ def _generate_struct_literal_into_local(
                     local_offsets,
                     analysis,
                     label_ids,
-                    stack_depth=1,
+                    stack_depth=stack_depth + 1,
                 ),
                 "pop rcx",
                 _store_to_address(field.type),
@@ -1927,6 +1930,7 @@ def _generate_expression(
             local_offsets,
             analysis,
             label_ids,
+            stack_depth=stack_depth,
         )
 
     if isinstance(expression, NameExpression):

@@ -168,9 +168,12 @@ def tokenize(source: str) -> list[Token]:
         prefix_length: int = 0,
     ) -> None:
         lexeme = source[start_index:index]
-        digits = lexeme[prefix_length:].replace("_", "")
-        value = int(digits, base=base)
-        if value > _U64_MAX:
+        # Limit the conversion itself so Python's decimal digit limit cannot
+        # replace a source diagnostic or reject a valid zero-padded literal.
+        digits = lexeme[prefix_length:].replace("_", "").lstrip("0") or "0"
+        max_digits = {2: 64, 10: 20, 16: 16}[base]
+        value = int(digits, base) if len(digits) <= max_digits else None
+        if value is None or value > _U64_MAX:
             raise LexerError(
                 f"{start_line}:{start_column}: "
                 f"integer literal exceeds maximum supported value {_U64_MAX}"

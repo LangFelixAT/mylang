@@ -4,6 +4,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from compiler.codegen import generate
 from compiler.lexer import tokenize
 from compiler.parser import parse
@@ -2809,3 +2811,28 @@ def test_generated_scalar_globals_program_returns_expected_result(
     result = subprocess.run([executable_path], check=False)
 
     assert result.returncode == 42
+
+
+@pytest.mark.parametrize("level", [0, 1])
+@pytest.mark.parametrize(
+    ("field", "initializer", "reservation"),
+    [
+        ("i64", "get()", 32),
+        ("[1]i64", "[get()]", 40),
+    ],
+)
+def test_struct_literal_call_respects_outer_stack_depth(
+    level: int, field: str, initializer: str, reservation: int
+) -> None:
+    program = parse(tokenize(f"""
+        struct Item {{ {field} value; }}
+        extern "win64" i64 get();
+        i64 consume(i64 first, Item item) {{ return first; }}
+        i64 main() {{ return consume(42, Item {{ value: {initializer} }}); }}
+    """))
+    assembly = generate(program, optimize=level)
+    # The first argument is on the stack. A scalar field additionally saves its
+    # destination address, while an aggregate initializer uses its own storage.
+    assert (
+        f"sub rsp, {reservation}\n    call get\n    add rsp, {reservation}" in assembly
+    )

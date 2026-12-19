@@ -567,3 +567,12 @@ def test_rejects_nondecimal_literals_above_the_u64_maximum(source: str) -> None:
     assert str(error.value) == (
         "1:1: integer literal exceeds maximum supported value 18446744073709551615"
     )
+
+
+def test_long_decimal_literals_use_language_limits() -> None:
+    padded = "0" * 5000 + "42"
+    token = tokenize(padded)[0]
+    assert token.value == 42
+    assert token.lexeme == padded
+    with pytest.raises(LexerError, match="2:3: integer literal exceeds maximum"):
+        tokenize("\n  " + "9" * 5000)
