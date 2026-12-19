@@ -1,0 +1,34 @@
+// Q16.16 coordinates held in i64, with room for wide products.
+struct Vec { i64 x; i64 y; i64 z; }
+constexpr i64 Q = 1 << 16;
+
+// Integer square root. Start above the root at a power of two,
+// then converge from above until truncation stops the descent.
+export "mylang" i64 root(i64 n) {
+    if (n <= 0) { return 0; }
+    i64 x = 1;
+    i64 t = n;
+    while (t >= 256) { t = t >> 8; x = x << 4; }
+    while (t > 0) { t = t >> 2; x = x << 1; }
+    i64 next = (x + n / x) >> 1;
+    while (next < x) {
+        x = next;
+        next = (x + n / x) >> 1;
+    }
+    return x;
+}
+
+export "mylang" Vec unit(Vec v) {
+    i64 size = root(v.x*v.x + v.y*v.y + v.z*v.z);
+    if (size == 0) { return v; }
+    return Vec { x:v.x*Q/size, y:v.y*Q/size, z:v.z*Q/size };
+}
+
+// Periodic Bhaskara approximation. A complete turn is Q ticks.
+export "mylang" i64 wave(i64 phase) {
+    i64 t = phase & (Q - 1);
+    i64 sign = 1;
+    if (t >= Q/2) { t = t - Q/2; sign = -1; }
+    i64 p = t * (Q/2 - t);
+    return sign * 16*p*Q / (5*(Q/2)*(Q/2) - 4*p);
+}

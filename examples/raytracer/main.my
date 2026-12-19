@@ -1,0 +1,67 @@
+// One process renders one frame. Request = four little-endian u32 values.
+// Output = tightly packed, top-down RGB bytes with no transport headers.
+extern "win64" u64 GetStdHandle(u32 kind);
+extern "win64" i32 ReadFile(u64 handle, *u8 data, u32 size, *u32 count, u64 overlap);
+extern "win64" i32 WriteFile(u64 handle, *u8 data, u32 size, *u32 count, u64 overlap);
+
+struct Vec { i64 x; i64 y; i64 z; }
+extern "mylang" i64 setup(i64 phase);
+extern "mylang" Vec sample(i64 u, i64 v);
+[5760]u8 row = [0; 5760];
+
+u8 channel(i64 c) {
+    if (c >= 255) { return 255; }
+    if (c <= 0) { return 0; }
+    return truncate<u8>(c);
+}
+
+Vec pixel(i64 x, i64 y, i64 side, i64 n) {
+    i64 width = side * n;
+    Vec sum = Vec { x:0, y:0, z:0 };
+    for (i64 j=0; j<n; j=j+1) {
+        for (i64 i=0; i<n; i=i+1) {
+            i64 u = (2*(x*n+i)+1-width)*65536/width;
+            i64 v = (width-2*(y*n+j)-1)*65536/width;
+            Vec c = sample(u, v);
+            sum.x = sum.x + c.x;
+            sum.y = sum.y + c.y;
+            sum.z = sum.z + c.z;
+        }
+    }
+    i64 count = n*n;
+    return Vec {x:sum.x/count, y:sum.y/count, z:sum.z/count};
+}
+
+i64 main() {
+    [4]u32 args = [0; 4];
+    u32 done = 0;
+    u32 amount = 0;
+    u64 input = GetStdHandle(0xffff_fff6);
+    u64 output = GetStdHandle(0xffff_fff5);
+    while (done < 16) {
+        if (ReadFile(input, ptrcast<*u8>(&args[0])+widen<u64>(done), 16-done, &amount, 0) == 0 || amount == 0) { return 1; }
+        done = done + amount;
+    }
+    i64 side = widen<i64>(args[0]);
+    i64 frame = widen<i64>(args[1]);
+    i64 total = widen<i64>(args[2]);
+    i64 n = widen<i64>(args[3]);
+    if (side < 1 || side > 1920 || total < 1 || total > 4096 || frame >= total || n < 1 || n > 3) { return 2; }
+    setup(frame*65536/total);
+    u32 bytes = truncate<u32>(side*3);
+    for (i64 y=0; y<side; y=y+1) {
+        for (i64 x=0; x<side; x=x+1) {
+            Vec c = pixel(x,y,side,n);
+            u64 k = bitcast<u64>(3*x);
+            row[k] = channel(c.x);
+            row[k+1] = channel(c.y);
+            row[k+2] = channel(c.z);
+        }
+        done = 0;
+        while (done < bytes) {
+            if (WriteFile(output, &row[widen<u64>(done)], bytes-done, &amount, 0) == 0 || amount == 0) { return 3; }
+            done = done + amount;
+        }
+    }
+    return 0;
+}

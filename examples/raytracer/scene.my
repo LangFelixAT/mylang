@@ -1,0 +1,174 @@
+// Afterglow • all camera, geometry, material and lighting calculations run here.
+struct Vec { i64 x; i64 y; i64 z; }
+struct Ball { Vec center; i64 radius; Vec pigment; i64 mirror; }
+extern "mylang" i64 root(i64 n);
+extern "mylang" Vec unit(Vec v);
+extern "mylang" i64 wave(i64 phase);
+constexpr i64 Q = 1 << 16;
+constexpr i64 FAR = 48*Q;
+Vec eye = Vec{x:0,y:0,z:0};
+Vec forward = Vec{x:0,y:0,z:0};
+Vec right = Vec{x:0,y:0,z:0};
+Vec up = Vec{x:0,y:0,z:0};
+Vec light = Vec{x:0,y:0,z:0};
+Vec sun = Vec{x:0,y:0,z:0};
+[5]Ball balls = [Ball{center:Vec{x:0,y:0,z:0}, radius:0, pigment:Vec{x:0,y:0,z:0}, mirror:0};5];
+
+i64 clamp(i64 x) {
+    i64 unit = 1 << 16;
+    if (x < 0) { return 0; }
+    if (x > unit) { return unit; }
+    return x;
+}
+
+Vec vec(i64 x, i64 y, i64 z) { return Vec{x:x,y:y,z:z}; }
+Vec sub(Vec a, Vec b) { return vec(a.x-b.x,a.y-b.y,a.z-b.z); }
+i64 dot(Vec a, Vec b) { return (a.x*b.x+a.y*b.y+a.z*b.z) >> 16; }
+Vec addScaled(Vec a, Vec b, i64 s) {
+    return vec(a.x+((b.x*s)>>16),a.y+((b.y*s)>>16),a.z+((b.z*s)>>16));
+}
+Vec mix(Vec a, Vec b, i64 t) { return addScaled(a,sub(b,a),t); }
+i64 sq(i64 x) { return (x*x)>>16; }
+i64 abs64(i64 x) { if (x<0) { return -x; } return x; }
+
+Ball ball(i64 x, i64 y, i64 z, i64 r, Vec c, i64 m) {
+    return Ball{center:vec(x,y,z), radius:r, pigment:c, mirror:m};
+}
+
+export "mylang" i64 setup(i64 phase) {
+    i64 s = wave(phase);
+    i64 c = wave(phase+Q/4);
+    eye = vec(2*s, 2*Q+c/4, 6*Q+c/5);
+    forward = unit(vec(-eye.x, Q*6/5-eye.y, -eye.z));
+    right = unit(vec(-forward.z,0,forward.x));
+    up = vec(-(forward.y*right.z)>>16,root(forward.x*forward.x+forward.z*forward.z), (forward.y*right.x)>>16);
+    up = unit(up);
+    light = unit(vec(-Q+s/2, 2*Q, Q+c));
+    sun = unit(vec(Q, Q*4/5, -8*Q));
+    balls[0] = ball(0,Q*5/4+s/9,0,Q,vec(182,213,244),60000);
+    balls[1] = ball(-Q*13/10,Q*3/5,Q*9/10,Q*3/5,vec(255,73,28),10000);
+    balls[2] = ball(Q*5/4,Q/2,Q,Q/2,vec(24,205,216),15000);
+    balls[3] = ball(-Q/5,Q/3, Q*17/10,Q/3,vec(255,174,38),28000);
+    balls[4] = ball(Q*13/10,2*Q+c/4,-Q/2,Q/4,vec(255,200,125),36000);
+    return 0;
+}
+
+// Direction is a unit vector. Compute the discriminant in Q32.
+i64 intersect(Vec origin, Vec dir, Ball b) {
+    Vec delta = sub(b.center,origin);
+    i64 projection = dot(delta,dir);
+    if (projection <= 0) { return FAR; }
+    i64 h = b.radius*b.radius+projection*projection
+        -delta.x*delta.x-delta.y*delta.y-delta.z*delta.z;
+    if (h < 0) { return FAR; }
+    i64 t = projection-root(h);
+    if (t <= 60) { return FAR; }
+    return t;
+}
+
+// Approximate a soft shadow from the clearance of the closest blocker.
+// The second term darkens the points where spheres touch the floor.
+i64 exposure(Vec p, u64 skip) {
+    i64 vis = Q;
+    for (u64 k=0; k<len(balls); k=k+1) {
+        if (k == skip) { continue; }
+        Vec d = sub(balls[k].center,p);
+        i64 along = dot(d,light);
+        i64 radius = balls[k].radius;
+        i64 gap = dot(d,d)-sq(radius);
+        if (gap < Q) { vis = (vis*(Q/3+clamp(gap)*2/3))>>16; }
+        if (along > 0) {
+            i64 clearance = gap - sq(along);
+            i64 softness = (along*radius)>>18;
+            i64 factor = clamp(Q/2 + clearance*Q/(softness+100));
+            vis = (vis*factor)>>16;
+        }
+    }
+    return vis;
+}
+
+Vec horizon() { return vec(255,155,113); }
+Vec sky(Vec dir) {
+    i64 height = clamp(dir.y);
+    Vec base = mix(horizon(),vec(126,55,143),clamp(height*6));
+    base = mix(base,vec(5,14,53),clamp(height*3));
+    i64 delta = Q-dot(dir,sun);
+    if (delta < 0) { delta = 0; }
+    i64 glow = Q*870/(delta+870);
+    base = mix(base,vec(255,162,68),glow);
+    if (delta < 245) {
+        i64 band = dir.y - sun.y;
+        if (band >= 0 || (band & 1023) > (-band >> 3)) {
+            return mix(vec(255,252,205),vec(255,200,105),clamp(-band*11));
+        }
+    }
+    // Two silhouettes at the horizon, with parallax-free angular profiles.
+    if (height < 4300) {
+        i64 az = dir.x + dir.z/2;
+        i64 a = abs64((az & 8191)-4096);
+        i64 b = abs64(((az+2800) & 16383)-8192);
+        i64 ridge = 500 + b/4 + a/4 + abs64((az & 2047)-1024)/4;
+        if (height < ridge) {
+            base = mix(horizon(),vec(123,53,117),clamp(height*11));
+        }
+        if (height < 500 + (4096-a)/3) {
+            base = mix(horizon(),vec(46,27,83),clamp(height*24));
+        }
+    }
+    // Long studio lights above the field of view, visible in the mirrors.
+    if (dir.y > Q/3 && dir.y < 7*Q/8 && dir.z > 0) {
+        if (dir.x > -49000 && dir.x < -32000) { return vec(255,242,219); }
+        if (dir.x > 25000 && dir.x < 32000) { return vec(174,240,255); }
+    }
+    return base;
+}
+
+Vec trace(Vec origin, Vec dir, i64 depth) {
+    i64 t = FAR;
+    u64 id = len(balls);
+    if (dir.y < -100) { t = -origin.y*Q/dir.y; }
+    for (u64 k=0; k<len(balls); k=k+1) {
+        i64 hit = intersect(origin,dir,balls[k]);
+        if (hit < t && hit < FAR) { t = hit; id = k; }
+    }
+    if (t >= FAR) { return sky(dir); }
+    Vec point = addScaled(origin,dir,t);
+    Vec normal = vec(0,Q,0);
+    Vec color = vec(25,27,64);
+    i64 mirror = 14000;
+    if (id == len(balls)) {
+        if ((((point.x >> 16) ^ (point.z >> 16)) & 1) == 1) {
+            color = vec(98,89,141);
+        }
+    } else {
+        normal = unit(sub(point,balls[id].center));
+        color = balls[id].pigment;
+        mirror = balls[id].mirror;
+    }
+    i64 cosine = clamp(-dot(normal,dir));
+    Vec bounce = addScaled(dir,normal,2*cosine);
+    i64 visibility = exposure(point,id);
+    i64 diffuse = (clamp(dot(normal,light))*visibility)>>16;
+    i64 shine = clamp(dot(bounce,light));
+    for (i64 n=0; n<6; n=n+1) { shine = sq(shine); }
+    i64 spec = (shine*visibility)>>25;
+    i64 gain = Q/5 + diffuse + visibility/5;
+    Vec result = vec((color.x*gain)>>16,(color.y*gain)>>16,(color.z*gain)>>16);
+    if (depth > 0) {
+        i64 edge = sq(sq(Q-cosine));
+        i64 reflect = mirror+(((Q-mirror)*edge)>>16);
+        Vec other = trace(addScaled(point,normal,90),bounce,depth-1);
+        result = mix(result,other,reflect);
+    }
+    result = vec(result.x+spec,result.y+spec,result.z+spec);
+    if (id == len(balls)) {
+        i64 mist = clamp((t-6*Q)/23);
+        result = mix(result,horizon(),mist);
+    }
+    return result;
+}
+
+export "mylang" Vec sample(i64 u, i64 v) {
+    Vec ray = addScaled(addScaled(forward,right,u*2/5),up,v*2/5);
+    return trace(eye,unit(ray),3);
+}
